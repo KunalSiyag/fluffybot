@@ -36,10 +36,15 @@ OpenDots (MIT) and our remote-dev container. Inference and compute run on GMI Cl
 ## Order
 
 1. Fork, strip enterprise, GMI inference config. **(done)**
-2. Discord bridge against a local server.
-3. Sandbox image + `agentbox` backend with pixel tools.
-4. `desktop` control mode with agent-desktop.
-5. Deploy on GMI; `/live` and public @mention mode; rebrand.
+2. Discord bridge against a local server. **(done: `server/discord-bridge`, docs/dotbox/DISCORD.md)**
+3. Sandbox image + `agentbox` backend with pixel tools. **(adapter done: `server/agentbox`; image: `sandbox/`)**
+4. `desktop` control mode with agent-desktop. **(done: `server/desktop-tools.ts`, `!desktop`)**
+5. Deploy on GMI; rebrand. **(launcher + `--target dotbox` + compose.dotbox.yml, docs/dotbox/DEPLOY.md; rebrand in
+   docs/dotbox/BRANDING.md)**
+
+Verified locally with no keys: bridge (client token) → server → fake GMI tool call → approval card → adapter → fake
+Agentbox ran `agent-desktop list-apps`; pixel turns offer no desktop tools. Still to verify with real keys: Agentbox
+port-to-URL mapping for the live view, resume boot time, Discord on a phone.
 
 ## Known limits
 

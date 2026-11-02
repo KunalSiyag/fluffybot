@@ -1,0 +1,61 @@
+# Dotbox on one host: the server, the GMI Agentbox adapter and the Discord bridge in one container
+# (server/dotbox-launcher.ts starts each part that is configured). See docs/dotbox/DEPLOY.md.
+#
+#   cp .env.example .env   # fill the GMI and Discord values
+#   docker compose -f compose.dotbox.yml up -d --build
+name: ${COMPOSE_PROJECT_NAME:-dotbox}
+services:
+  dotbox:
+    init: true
+    shm_size: 512m
+    build:
+      context: .
+      target: dotbox
+    image: ${DOTBOX_IMAGE:-dotbox:local}
+    restart: unless-stopped
+    volumes:
+      - data:/data
+    # The server listens on the container's loopback only; Caddy (below, same network namespace) serves the web app.
+    # For this computer only by default. Discord needs no inbound port at all.
+    ports:
+      - "${OMB_BIND_ADDRESS:-127.0.0.1}:${DOTBOX_HTTP_PORT:-8080}:80"
+    environment:
+      OMB_PORT: "8799"
+      OMB_PUBLIC_URL: ${OMB_PUBLIC_URL:-http://localhost:${DOTBOX_HTTP_PORT:-8080}}
+      # Inference: GMI Cloud, OpenAI-compatible
+      OPENAI_COMPAT_URL: ${OPENAI_COMPAT_URL:-https://api.gmi-serving.com/v1}
+      OPENAI_COMPAT_API_KEY: ${OPENAI_COMPAT_API_KEY:-}
+      OPENAI_COMPAT_MODEL: ${OPENAI_COMPAT_MODEL:-x-ai/grok-4.5}
+      # Cloud computers: GMI Agentbox sandboxes (both values, or neither)
+      GMI_AGENTBOX_API_KEY: ${GMI_AGENTBOX_API_KEY:-}
+      DOTBOX_AGENTBOX_AGENT: ${DOTBOX_AGENTBOX_AGENT:-}
+      DOTBOX_AGENTBOX_INSTANCE: ${DOTBOX_AGENTBOX_INSTANCE:-gmi.sandbox.small}
+      DOTBOX_AGENTBOX_RESUME_CMD: ${DOTBOX_AGENTBOX_RESUME_CMD:-/usr/local/bin/dotbox-desktop-start}
+      # Discord (all three, or none)
+      DISCORD_BOT_TOKEN: ${DISCORD_BOT_TOKEN:-}
+      DISCORD_APP_ID: ${DISCORD_APP_ID:-}
+      DISCORD_OWNER_IDS: ${DISCORD_OWNER_IDS:-}
+      DISCORD_GUILD_IDS: ${DISCORD_GUILD_IDS:-}
+      DISCORD_RATE_LIMIT: ${DISCORD_RATE_LIMIT:-5}
+      DOTBOX_BOT_ID: ${DOTBOX_BOT_ID:-}
+      DOTBOX_PUBLIC_BOT_ID: ${DOTBOX_PUBLIC_BOT_ID:-}
+  caddy:
+    image: ${CADDY_IMAGE:-caddy:2}
+    restart: unless-stopped
+    network_mode: service:dotbox
+    environment:
+      OMB_HTTPS_HOST: ${OMB_HTTPS_HOST:-}
+      OMB_BIND_ADDRESS: ${OMB_BIND_ADDRESS:-127.0.0.1}
+      OMB_UPSTREAM_SCHEME: http
+    command: ["caddy", "run", "--config", "/etc/caddy/Caddyfile", "--adapter", "caddyfile"]
+    depends_on:
+      dotbox:
+        condition: service_healthy
+    volumes:
+      - ./deploy/local/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+volumes:
+  data:
+  caddy_data:
+  caddy_config:
