@@ -6,6 +6,7 @@ import type { AppConfig } from "./config.ts";
 import { controlRefusal, type ControlState } from "./control-client.ts";
 import { HARNESS_CALL_BUDGET_MS } from "./harness-budget.ts";
 import { compileToolSchema } from "./mcp-schema-validator.ts";
+import { DESKTOP_MODE_OFF, DESKTOP_TOOL_NAMES, DESKTOP_TOOLS, desktopCommand, desktopResult } from "./desktop-tools.ts";
 
 const coordinate = { type: "integer", minimum: 0, maximum: 32767 };
 const tool = (name: string, description: string, properties: Record<string, unknown> = {}, required: string[] = []) =>
@@ -34,7 +35,7 @@ let validators: Map<string, ValidateFunction> | undefined;
 /** x and y reach the remote shell unquoted, so only the advertised integer schema stands between a model's arguments and a command line.
  * A cloud computer browses from a data centre, so it never opens Reddit. */
 export function cloudComputerCallProblem(name: unknown, args: unknown): string | null {
-  validators ??= new Map(CLOUD_COMPUTER_TOOLS.map(entry => [entry.name, compileToolSchema(entry.inputSchema)]));
+  validators ??= new Map([...CLOUD_COMPUTER_TOOLS, ...DESKTOP_TOOLS].map(entry => [entry.name, compileToolSchema(entry.inputSchema)]));
   const validate = typeof name === "string" ? validators.get(name) : undefined;
   if (!validate) return "Unknown cloud computer tool. Use one of the advertised computer tools.";
   if (!args || typeof args !== "object" || Array.isArray(args) || !validate(args)) {
@@ -60,6 +61,11 @@ export async function runCloudComputerTool(
   const problem = cloudComputerCallProblem(name, args);
   if (problem) return { isError: true, content: [{ type: "text", text: problem }] };
   signal.throwIfAborted();
+  if (DESKTOP_TOOL_NAMES.has(name)) {
+    const result = await runCommand(cfg, boxId, isolatedRemoteCommand(desktopCommand(name, args)), { signal });
+    signal.throwIfAborted();
+    return desktopResult(result);
+  }
   if (name === "screenshot") {
     const shot = await screenshotBoat(cfg, "", boxId, { signal, nativeSize: true });
     signal.throwIfAborted();
@@ -99,18 +105,21 @@ export async function cloudComputerRpc(
     signal: AbortSignal;
     /** The whole call, the gate's wait included, answers within this. */
     budgetMs?: number;
+    /** Dotbox: the person asked for desktop (accessibility-tree) control in this turn. */
+    desktopMode?(): boolean;
   },
-): Promise<{ tools: typeof CLOUD_COMPUTER_TOOLS } | CloudComputerResult> {
+): Promise<{ tools: Array<(typeof CLOUD_COMPUTER_TOOLS)[number] | (typeof DESKTOP_TOOLS)[number]> } | CloudComputerResult> {
   const deadline = Date.now() + (deps.budgetMs ?? HARNESS_CALL_BUDGET_MS);
   if (request?.method === "tools/list") {
     deps.assertActive();
-    return { tools: CLOUD_COMPUTER_TOOLS };
+    return { tools: deps.desktopMode?.() ? [...CLOUD_COMPUTER_TOOLS, ...DESKTOP_TOOLS] : CLOUD_COMPUTER_TOOLS };
   }
   if (request?.method !== "tools/call") throw Object.assign(new Error("unsupported computer method"), { status: 400 });
   const params = (request.params && typeof request.params === "object" ? request.params : {}) as { name?: unknown; arguments?: unknown };
   const args = params.arguments ?? {};
   const problem = cloudComputerCallProblem(params.name, args);
   if (problem) return { isError: true, content: [{ type: "text", text: problem }] };
+  if (DESKTOP_TOOL_NAMES.has(params.name as string) && !deps.desktopMode?.()) return { isError: true, content: [{ type: "text", text: DESKTOP_MODE_OFF }] };
   const control = await deps.gate();
   deps.assertActive();
   if (control.held) return { isError: true, content: [{ type: "text", text: controlRefusal(control) }] };

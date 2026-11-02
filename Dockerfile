@@ -193,3 +193,9 @@ HEALTHCHECK --interval=30s --timeout=5s --start-period=20s --retries=3 \
 # (a copied workspace committing, server/restart.ts), so the container, and a
 # Caddy sharing its network, stays up through that restart.
 CMD ["node", "dist-server/server-launcher.js"]
+
+# Dotbox: the server plus the GMI Agentbox adapter and the Discord bridge, each started when configured
+# (server/dotbox-launcher.ts). Build with --target dotbox; see docs/dotbox/DEPLOY.md.
+FROM server AS dotbox
+LABEL org.opencontainers.image.title="Dotbox"
+CMD ["node", "dist-server/dotbox-launcher.js"]

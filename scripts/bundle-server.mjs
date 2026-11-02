@@ -61,6 +61,10 @@ const ENTRY_POINTS = [
   "bot-box/box-bridge.ts",
   "bot-box/box-probe.ts",
   "bot-box/box-check.ts",
+  // Dotbox: the Discord bridge and the GMI Agentbox adapter, each its own process
+  "discord-bridge/main.ts",
+  "agentbox/main.ts",
+  "dotbox-launcher.ts",
 ];
 
 await build({

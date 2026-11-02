@@ -89,6 +89,7 @@ import { finishedWithoutSummaryLine, ROOM_SUMMARY_REASK, roomTurnNarrationIds, r
 import { pickComputer } from "./computer-selection.ts";
 import * as boat from "./boat.ts"; import { keyHint, keyStatus, nestedKeyStatus, withoutKeyHints } from "./key-hint.ts";
 import { cloudComputerRpc } from "./cloud-computer-tools.ts";
+import { desktopModeRequested } from "./desktop-tools.ts";
 import { chartRenderer, compileChart, dataEngine, validateVegaLite } from "./data/deps.ts";
 import { BUILT_IN_DATA_SYSTEM_PROMPT } from "./data/instructions.ts";
 import { DATA_INTERNAL_MCP_PATH, dataRpc } from "./data/rpc.ts";
@@ -13312,6 +13313,7 @@ const handleRequest = async (req: IncomingMessage, res: ServerResponse) => {
           boxId: () => internalCapability.boxId ?? claimedBoatId(internalCapability),
           gate: () => computerCallGate(internalCapability, abort.signal),
           assertActive: requireActiveInternalCapability,
+          desktopMode: () => desktopModeRequested(store.activePath(internalCapability.threadId)),
         }) });
       }
       // DuckDB runs here on the bot's own database; the agent process holds only the turn's capability.
