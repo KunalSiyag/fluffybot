@@ -1,0 +1,13 @@
+ .env.example                   |  21 ++++++++
+ README.md                      |   2 +
+ src/server/app.ts              |   3 ++
+ src/server/computer-service.ts |  43 +++++++++++----
+ src/server/computer-store.ts   |   3 +-
+ src/server/computer-tools.ts   |  11 +++-
+ src/server/dot-agent.ts        | 115 ++++++++++++++++++++++++++++++++---------
+ src/server/index.ts            |  19 ++++++-
+ src/server/platform-config.ts  |   8 +++
+ src/server/platform.ts         |  65 +++++++++++++++++++++++
+ src/server/workspace.ts        |  31 +++++++++++
+ src/shared/computer-types.ts   |   4 +-
+ 12 files changed, 286 insertions(+), 39 deletions(-)
