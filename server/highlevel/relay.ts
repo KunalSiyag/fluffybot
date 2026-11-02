@@ -7,10 +7,11 @@ export const HIGHLEVEL_RELAY_ENV = "OMB_HIGHLEVEL_RELAY_URL";
 const RELAY_TIMEOUT_MS = 20_000;
 const MAX_RELAY_BYTES = 64_000;
 
-/** The relay URL, or null when the integration is switched off (`OMB_HIGHLEVEL_RELAY_URL=off`) or misconfigured. */
+/** The relay URL, or null when the integration is switched off (unset in Dotbox, or `off`) or misconfigured. The upstream's
+ * relay, HIGHLEVEL_RELAY_URL_DEFAULT, is used only when named. */
 export function highlevelRelayUrl(env: NodeJS.ProcessEnv = process.env): string | null {
   const raw = env[HIGHLEVEL_RELAY_ENV]?.trim();
-  if (raw === undefined || raw === "") return HIGHLEVEL_RELAY_URL_DEFAULT;
+  if (raw === undefined || raw === "") return null;
   if (/^(off|none|0|false)$/iu.test(raw)) return null;
   try {
     const url = new URL(raw);

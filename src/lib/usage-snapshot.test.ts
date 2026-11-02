@@ -39,6 +39,7 @@ const memoryStorage = {
 
 beforeEach(() => {
   storage.clear();
+  storage.set("omb-analytics-opt-out", "0");
   ph.captured = [];
   vi.stubGlobal("localStorage", memoryStorage);
 });
@@ -237,13 +238,12 @@ describe("the daily usage snapshot", () => {
     expect(snapshots()).toEqual([]);
   });
 
-  it("sends once per page load when storage throws, through the page's own memory", async () => {
+  it("sends nothing when storage throws: the opt-in cannot be read", async () => {
     const { snapshot } = await freshModules();
     vi.stubGlobal("localStorage", { getItem: () => { throw new Error("denied"); }, setItem: () => { throw new Error("denied"); } });
-    expect(await snapshot.sendDailySnapshot(hostileState(), hostileSources(), DAY)).toBe(true);
-    expect(await snapshot.sendDailySnapshot(hostileState(), hostileSources(), DAY + 1_000)).toBe(false);
-    expect(await snapshot.sendDailySnapshot(hostileState(), hostileSources(), NEXT_DAY)).toBe(true);
-    expect(snapshots()).toHaveLength(2);
+    expect(await snapshot.sendDailySnapshot(hostileState(), hostileSources(), DAY)).toBe(false);
+    expect(await snapshot.sendDailySnapshot(hostileState(), hostileSources(), NEXT_DAY)).toBe(false);
+    expect(snapshots()).toHaveLength(0);
   });
 
   it("waits for the config without spending the day", async () => {

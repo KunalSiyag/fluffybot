@@ -176,12 +176,15 @@
      light skins that leaves little room below the secondary ink, so there
      size carries the hierarchy. Measured by pnpm check:contrast. */
   --color-ink-tertiary: #f5f5f591;
-  --color-accent: #1084fe;
-  --color-accent-border: #459ffe;
+  /* Dotbox indigo. The brand tone #5b6cff carries white at only 4.17:1, so
+     the filled accent is one step deeper (4.82:1) and the brand tone lives on
+     as the border and the focus ring. */
+  --color-accent: #4c5eff;
+  --color-accent-border: #5b6cff;
   /* the ring a keyboard user follows; sits on the accent so focus reads as
      "the app is talking to you", not as a browser default */
-  --color-focus: #459ffe;
-  --color-accent-text: #7fc0ff;
+  --color-focus: #5b6cff;
+  --color-accent-text: #8e9aff;
   --color-bubble-user: #5a5a5a;
   --color-success: #38d591;
   --color-danger: #ff5667;
@@ -255,10 +258,10 @@
    (rather than relying on the `@theme` defaults) so that a `[data-skin]`
    subtree can switch *back* to it — the picker needs that.
 
-   Two upstream contrast gaps are preserved deliberately, because this skin's
-   job is to be the original: white on the accent fill measures 3.65:1 and
-   white on the danger fill 3.32:1, both short of AA for the 13–15px labels
-   they carry. Atelier and Foundry fix this via --color-accent-ink.
+   Dotbox swaps the upstream blue for its indigo (accessible variants, so
+   white on the accent fill clears AA). One upstream gap is preserved: white
+   on the danger fill measures 3.10:1, short of AA for the 13–15px labels it
+   carries. Atelier and Foundry fix this via --color-danger-ink.
    ───────────────────────────────────────────────────────────────────────── */
 [data-skin="midnight"] {
   --code-color-scheme: dark;
@@ -278,9 +281,10 @@
   --color-ink: #f5f5f5;
   --color-ink-secondary: #f5f5f5a8;
   --color-ink-tertiary: #f5f5f591;
-  --color-accent: #1084fe;
-  --color-accent-border: #459ffe;
-  --color-accent-text: #7fc0ff;
+  --color-accent: #4c5eff;        /* Dotbox #5b6cff deepened → white 4.82:1 */
+  --color-accent-border: #5b6cff; /* the brand tone */
+  --color-focus: #5b6cff;         /* 3.53:1 on the control fill */
+  --color-accent-text: #8e9aff;   /* links on dark — 6.45:1 on a card */
   --color-accent-ink: #ffffff;
   --color-bubble-user: #5a5a5a;
   --color-bubble-user-ink: #f5f5f5;   /* = ink: unchanged */
@@ -773,10 +777,10 @@
   --color-ink-secondary: #1c1c1cad;
   --color-ink-tertiary: #1c1c1ca6;
 
-  --color-accent: #126fd4;
-  --color-accent-border: #1680f3;
-  --color-accent-text: #0b69cc;
-  --color-focus: #0b6dd3;
+  --color-accent: #4c5eff;        /* Dotbox #5b6cff deepened → white 4.82:1 */
+  --color-accent-border: #5b6cff; /* the brand tone */
+  --color-accent-text: #374cff;   /* links on light — 5.02:1 on a card */
+  --color-focus: #4c5eff;         /* 3.76:1 on the control fill */
   --color-accent-ink: #ffffff;
   --color-composer: #ffffff;
   --color-composer-ring: #1c1c1c1f;
@@ -820,7 +824,7 @@
 }
 
 /* ── Meadow ───────────────────────────────────────────────────────────────
-   The MausBot brand look: a white page, a sidebar washed in the faintest
+   The upstream's green look: a white page, a sidebar washed in the faintest
    green, mint for the selected row and a calm green accent. The brand
    green #1f8a52 carries white at only 4.3:1, so the filled accent is one
    step deeper; the brand green stays as the accent border.

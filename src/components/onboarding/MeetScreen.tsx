@@ -1,11 +1,10 @@
 import { useEffect, useMemo, useState } from "react";
 import { ArrowUp, Check, Plus } from "lucide-react";
-import { BotAvatar, MausAvatar } from "@/components/Avatar";
+import { DotboxMark } from "@/components/dotbox-mark";
 import { engineReady } from "@/components/EngineLibrary";
 import { usePrefersReducedMotion } from "@/components/mascot-clock";
 import { brand, productName } from "@/lib/brand";
 import { cn } from "@/lib/cn";
-import { DEFAULT_BOT_NAME, myDefaultBot, useViewerEmail } from "@/lib/default-bot";
 import { activeLocale, t } from "@/lib/i18n";
 import { aiChoices, aiWorks } from "@/lib/onboarding";
 import { useStore } from "@/state/store";
@@ -53,12 +52,11 @@ function DemoComposer({ reduced, onTyping }: { reduced: boolean; onTyping: (typi
   );
 }
 
-/** The first run's first screen: the app's name, its mascot and a composer typing one sentence, then one pill. With
+/** The first run's first screen: the app's name, its mark and a composer typing one sentence, then one pill. With
  * no AI working yet the pill is the sign-in, and Next comes once the AI has answered its test message. */
 export function MeetScreen({ hosted, onNext }: { hosted: boolean; onNext: () => void }) {
   const { state } = useStore();
   const reduced = usePrefersReducedMotion();
-  const maus = myDefaultBot(state.bots, useViewerEmail());
   // An AI counts once it answered a test message (or cannot be sent one); OpenCode's free model never does.
   const tested = useWelcomeAi(state.instances, !hosted);
   const ready = aiWorks(tested);
@@ -73,7 +71,6 @@ export function MeetScreen({ hosted, onNext }: { hosted: boolean; onNext: () => 
   const [typing, setTyping] = useState(false);
 
   const logo = brand().logo;
-  const face = typing ? "listening" : "idle";
   const failure = pill.error ?? (tested?.state === "failed" ? tested.error ?? t("onboarding.engines.noAnswer", { name: tested.instance.displayName }) : null);
   const signingIn = asking && !ready;
   return (
@@ -84,10 +81,8 @@ export function MeetScreen({ hosted, onNext }: { hosted: boolean; onNext: () => 
       <span className="absolute left-1/2 top-[calc(50%-75px)] flex -translate-x-1/2 -translate-y-1/2" style={{ width: MASCOT_SIZE, height: MASCOT_SIZE }}>
         {logo ? (
           <img src={logo} alt="" width={MASCOT_SIZE} height={MASCOT_SIZE} className="size-full object-contain" />
-        ) : maus ? (
-          <BotAvatar bot={maus} size={MASCOT_SIZE} state={face} animated={!reduced} />
         ) : (
-          <MausAvatar color="chrome" size={MASCOT_SIZE} state={face} animated={!reduced} label={DEFAULT_BOT_NAME} />
+          <DotboxMark size={MASCOT_SIZE} className={cn("size-full transition-transform duration-200 ease-out motion-reduce:transition-none", typing && "scale-105")} />
         )}
       </span>
       <DemoComposer reduced={reduced} onTyping={setTyping} />

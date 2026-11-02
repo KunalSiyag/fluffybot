@@ -14,9 +14,10 @@ export interface BrandStatus {
   notice?: string;
 }
 
-export const DEFAULT_BRAND: Brand = { name: "OpenMausBot" };
-/** The product's name wherever a person reads it. OpenMausBot names only the open-source project and its repository. */
-export const PRODUCT_NAME = "MausBot";
+/** The welcome screen draws the Dotbox mark itself when the brand has no logo. */
+export const DEFAULT_BRAND: Brand = { name: "Dotbox", tagline: "Your agent, with its own computer.", accent: "#5B6CFF" };
+/** The product's name wherever a person reads it. */
+export const PRODUCT_NAME = "Dotbox";
 
 let current: BrandStatus = { brand: DEFAULT_BRAND, source: "default", file: "" };
 
@@ -24,7 +25,7 @@ export function brand(): Brand {
   return current.brand;
 }
 
-/** The name a person reads: a white-label brand file's own name, else MausBot. `brand().name` stays the project's name. */
+/** The name a person reads: a white-label brand file's own name, else Dotbox. */
 export function productName(): string {
   return current.source === "file" ? current.brand.name : PRODUCT_NAME;
 }
@@ -98,6 +99,9 @@ export function applyBrand(status: BrandStatus): void {
   for (const name of ["--color-accent", "--color-accent-border", "--color-focus", "--color-accent-text", "--color-accent-ink"]) {
     root.style.removeProperty(name);
   }
+  // The default brand's accent ships in the default skins' palettes, with variants that keep text on it readable in
+  // light and dark; written inline here it would replace them. A brand file's accent overrides every skin.
+  if (status.source !== "file") return;
   for (const [name, value] of Object.entries(brandVars(status.brand))) root.style.setProperty(name, value);
 }
 

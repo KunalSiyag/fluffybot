@@ -1,9 +1,10 @@
 {
   "id": "/",
-  "name": "OpenMausBot",
-  "short_name": "OpenMausBot",
+  "name": "Dotbox",
+  "short_name": "Dotbox",
   "start_url": "/",
   "scope": "/",
+  "description": "Your agent, with its own computer.",
   "display": "standalone",
   "background_color": "#070707",
   "theme_color": "#070707",

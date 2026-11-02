@@ -99,8 +99,8 @@ async function main(): Promise<void> {
     port: config.port,
     log: (line) => console.log(`[agentbox-adapter] ${line}`),
   });
-  console.log(`[agentbox-adapter] Boat API on ${url} -> Agentbox ${client.baseUrl} (agent ${config.adapter.agent})`);
-  console.log(`[agentbox-adapter] run the server with OMB_BOAT_API=${url} and DOTBOX_ADAPTER_TOKEN as its Boat API key`);
+  console.log(`[agentbox-adapter] cloud computer API on ${url} -> Agentbox ${client.baseUrl} (agent ${config.adapter.agent})`);
+  console.log(`[agentbox-adapter] run the server with OMB_BOAT_API=${url} and BOX_TOKEN set to DOTBOX_ADAPTER_TOKEN`);
   const stop = () => server.close(() => process.exit(0));
   process.once("SIGINT", stop);
   process.once("SIGTERM", stop);

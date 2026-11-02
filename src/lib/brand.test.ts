@@ -39,10 +39,10 @@ describe("brand", () => {
     expect(brand()).toEqual(DEFAULT_BRAND);
   });
 
-  it("names the product MausBot, or a white-label brand file by its own name", () => {
+  it("names the product Dotbox, or a white-label brand file by its own name", () => {
     applyBrand({ brand: DEFAULT_BRAND, source: "default", file: "" });
-    expect(productName()).toBe("MausBot");
-    expect(brand().name).toBe("OpenMausBot");
+    expect(productName()).toBe("Dotbox");
+    expect(brand().name).toBe("Dotbox");
     applyBrand({ brand: { name: "Acme Bots" }, source: "file", file: "/data/brand.json" });
     expect(productName()).toBe("Acme Bots");
     applyBrand({ brand: DEFAULT_BRAND, source: "default", file: "" });
@@ -70,4 +70,19 @@ describe("the tab icon", () => {
 it.each(["index.html", "rail.html"])("%s starts with the product's name as its title", (page) => {
   const html = readFileSync(new URL(`../../${page}`, import.meta.url), "utf8");
   expect(html).toContain(`<title>${PRODUCT_NAME}</title>`);
+});
+
+// The default brand's accent is not written inline (applyBrand): the default skins carry it, with readable variants.
+describe("the default accent", () => {
+  const css = readFileSync(new URL("../styles.css", import.meta.url), "utf8");
+  const block = (selector: string) => css.slice(css.indexOf(selector), css.indexOf("}", css.indexOf(selector)));
+
+  it.each(["@theme {", '[data-skin="midnight"] {', '[data-skin="daylight"] {'])("is the brand tone in %s", (selector) => {
+    expect(block(selector).toLowerCase()).toContain(`--color-accent-border: ${DEFAULT_BRAND.accent!.toLowerCase()};`);
+  });
+
+  it("stays a skin's own unless a brand file names one", () => {
+    expect(DEFAULT_BRAND.accent).toBe("#5B6CFF");
+    expect(brandVars(DEFAULT_BRAND)["--color-accent"]).toBe("#5B6CFF");
+  });
 });

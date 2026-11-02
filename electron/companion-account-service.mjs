@@ -12,7 +12,9 @@ import {
   withoutManagedCompanionTunnelAccess,
 } from "./managed-companion-tunnel.mjs";
 
-export const DEFAULT_COMPANION_CONTROL_PLANE_URL = "https://accounts.openmausbot.com";
+/** Dotbox has no control plane of its own, and the upstream's (https://accounts.openmausbot.com) is not ours to use:
+ * phone pairing over it, the managed tunnel and email sign-in stay off unless OMB_CONTROL_PLANE_URL names one. */
+export const DEFAULT_COMPANION_CONTROL_PLANE_URL = "";
 
 export const COMPANION_CLIENT_INSTANCE_FIELD = "companionClientInstanceId";
 export const COMPANION_ACCOUNT_TOKEN_FIELD = "companionAccountToken";

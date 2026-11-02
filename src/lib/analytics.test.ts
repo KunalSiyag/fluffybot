@@ -63,6 +63,7 @@ vi.stubGlobal("localStorage", baseStorage);
 
 beforeEach(() => {
   store.clear();
+  store.set("omb-analytics-opt-out", "0");
   ph.loads = 0;
   ph.fail = false;
   ph.initThrows = false;
@@ -105,7 +106,10 @@ describe("optAction", () => {
 });
 
 describe("the stored choice", () => {
-  it("is on for a fresh install", () => {
+  it("is off for a fresh install, and on once opted in", () => {
+    store.delete("omb-analytics-opt-out");
+    expect(analyticsEnabled()).toBe(false);
+    store.set("omb-analytics-opt-out", "0");
     expect(analyticsEnabled()).toBe(true);
   });
 

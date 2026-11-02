@@ -178,8 +178,10 @@ describe("Boat's credit offer on the Boat card", () => {
   const offer = () => row("box")!.querySelector<HTMLElement>("[data-boat-offer]");
   const buttons = () => [...offer()!.querySelectorAll<HTMLButtonElement>("button")];
   const openComputers = () => flushSync(() => section("computers").querySelector<HTMLButtonElement>("button[aria-expanded]")!.click());
+  const shipped = BOAT_OFFER.until;
+  beforeEach(() => { BOAT_OFFER.until = null; });
   afterEach(() => {
-    BOAT_OFFER.until = null;
+    BOAT_OFFER.until = shipped;
     applyBrand({ brand: DEFAULT_BRAND, source: "default", file: "" });
     delete (window as unknown as { ogb?: unknown }).ogb;
     vi.unstubAllGlobals();

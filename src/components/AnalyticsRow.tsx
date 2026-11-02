@@ -3,9 +3,15 @@ import { analyticsEnabled, setAnalyticsEnabled } from "@/lib/analytics";
 import { t } from "@/lib/i18n";
 import { SettingRow, Switch } from "./SettingsPrimitives";
 
+/** analytics.ts sends to the upstream project's PostHog project, so Dotbox offers no switch and analytics stay off. */
+export const ANALYTICS_OFFERED = false;
 const ANALYTICS_DOC_URL = "https://github.com/milind-soni/OpenMausBot/blob/main/docs/analytics.md";
 
 export function AnalyticsRow({ simple = false }: { simple?: boolean }) {
+  return ANALYTICS_OFFERED ? <AnalyticsSwitchRow simple={simple} /> : null;
+}
+
+function AnalyticsSwitchRow({ simple }: { simple: boolean }) {
   const [on, setOn] = useState(analyticsEnabled);
   const subtitle = (
     <>

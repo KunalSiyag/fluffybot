@@ -122,10 +122,12 @@ const settle = async () => {
 beforeEach(() => {
   localOriginModule.setLocalOrigin(LOCAL);
   vi.useFakeTimers();
+  vi.stubEnv("DOTBOX_AUTO_UPDATE", "1");
 });
 afterEach(() => {
   vi.clearAllTimers();
   vi.useRealTimers();
+  vi.unstubAllEnvs();
 });
 
 function bridgeFor(origin, { clicked = false, rule = null } = {}) {
