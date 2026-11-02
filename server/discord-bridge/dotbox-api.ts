@@ -97,3 +97,21 @@ export function httpDotboxApi(baseUrl: string, token: string | undefined, fetche
     },
   };
 }
+
+/** One `GET /api/bots` per `ttlMs` however many requests are being followed: followers poll it for busy state. */
+export function withBotsCache(api: DotboxApi, ttlMs: number, now: () => number = Date.now): DotboxApi {
+  let cached: { at: number; bots: Promise<WireBot[]> } | undefined;
+  return {
+    ...api,
+    bots() {
+      if (!cached || now() - cached.at >= ttlMs) {
+        const bots = api.bots();
+        cached = { at: now(), bots };
+        bots.catch(() => {
+          if (cached?.bots === bots) cached = undefined;
+        });
+      }
+      return cached.bots;
+    },
+  };
+}

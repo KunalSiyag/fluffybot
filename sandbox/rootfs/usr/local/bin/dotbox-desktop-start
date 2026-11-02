@@ -1,0 +1,57 @@
+#!/bin/bash
+# Idempotent: bring the desktop stack up (again) and wait until dotbox-health passes.
+# Safe to call when everything is already up. Used after an Agentbox resume, which
+# does not re-run the image's start command.
+#   dotbox-desktop-start [timeout-seconds, default 60]
+# Prints the dotbox-health JSON; exits 0 when healthy, 1 on timeout.
+set -u
+if [ "$(id -u)" != 0 ]; then exec sudo -n "$0" "$@"; fi
+timeout="${1:-60}"
+conf=/etc/dotbox/supervisord.conf
+ctl() { supervisorctl -c "$conf" "$@"; }
+
+wait_healthy() { # <seconds>
+  local end=$((SECONDS + $1))
+  while [ "$SECONDS" -lt "$end" ]; do
+    /usr/local/bin/dotbox-health >/dev/null 2>&1 && return 0
+    sleep 1
+  done
+  return 1
+}
+
+supervisord_alive() {
+  local pid
+  pid="$(cat /run/dotbox/supervisord.pid 2>/dev/null)" || return 1
+  [ -n "$pid" ] && kill -0 "$pid" 2>/dev/null && ctl pid >/dev/null 2>&1
+}
+
+if /usr/local/bin/dotbox-health >/dev/null 2>&1; then
+  exec /usr/local/bin/dotbox-health
+fi
+
+if supervisord_alive; then
+  # `status` exits 0 only when every program is RUNNING: then start would be a no-op.
+  if ctl status >/dev/null 2>&1; then
+    ctl restart all >/dev/null 2>&1
+    wait_healthy "$timeout"
+  else
+    ctl start all >/dev/null 2>&1
+    if ! wait_healthy $((timeout / 3)); then
+      ctl restart all >/dev/null 2>&1
+      wait_healthy $((timeout * 2 / 3))
+    fi
+  fi
+else
+  # Stale state from before the pause: processes are gone, files are not.
+  pkill -x supervisord 2>/dev/null
+  for p in Xvfb dbus-daemon at-spi-bus-launcher at-spi2-registryd xfce4-session xfwm4 \
+           xfce4-panel xfdesktop xfsettingsd xfconfd Thunar thunar x11vnc websockify; do
+    pkill -u bot -x "$p" 2>/dev/null
+  done
+  rm -f /run/dotbox/supervisord.pid /run/dotbox/supervisor.sock
+  install -d -m 0755 /var/log/dotbox
+  setsid -f /usr/local/bin/dotbox-entrypoint >>/var/log/dotbox/entrypoint.log 2>&1 </dev/null
+  wait_healthy "$timeout"
+fi
+
+/usr/local/bin/dotbox-health

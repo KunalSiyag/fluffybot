@@ -87,10 +87,11 @@ function cardOf(threadId: string, message: WireMessage): PendingCard | null {
   };
 }
 
-/** The messages that belong to the request sent with `sendId`: from it up to the next thing a person typed. */
-export function requestWindow(messages: readonly WireMessage[], sendId: string): WireMessage[] | null {
+/** The messages that belong to the request sent with `sendId`: from it up to the next thing a person typed. Once the
+ * request has been seen, a page that no longer reaches back to it (a long turn) is all newer than it. */
+export function requestWindow(messages: readonly WireMessage[], sendId: string, seen = false): WireMessage[] | null {
   const start = messages.findIndex((message) => message.sendId === sendId && message.role === "user");
-  if (start === -1) return null;
+  if (start === -1 && !seen) return null;
   const rest = messages.slice(start + 1);
   const next = rest.findIndex((message) => message.role === "user" && !message.steered && !message.peerAsk);
   return next === -1 ? rest : rest.slice(0, next);
@@ -117,6 +118,7 @@ export async function followRequest(
   let lastProgress = "";
   let lastScreen: WireMessage | undefined;
   let quietPolls = 0;
+  let seen = false;
 
   const finish = async (outcome: Outcome, note?: string) => {
     await sink.finished(outcome, note);
@@ -131,7 +133,8 @@ export async function followRequest(
     // Busy first, then the transcript: words read after the turn was seen idle are final, never a streaming prefix.
     const busy = await threadBusy(api, request.botId, request.threadId);
     const { messages } = await api.messages(request.threadId, 80);
-    const window = requestWindow(messages, request.sendId);
+    const window = requestWindow(messages, request.sendId, seen);
+    if (window) seen = true;
     if (!window) {
       await reportProgress({ phase: "queued", steps: 0, elapsedMs: now() - started });
       await sleep(options.pollMs);
@@ -177,7 +180,8 @@ export async function followRequest(
     if (quietPolls >= 3) return finish(sentTexts.size ? "done" : "stopped", sentTexts.size ? undefined : "The bot stopped without replying.");
 
     await reportProgress({ phase: openCards ? "waiting" : "working", step, steps, elapsedMs: now() - started });
-    await sleep(options.pollMs);
+    // A long job is followed less eagerly: every pollMs for the first minute, then at most every 5 s.
+    await sleep(now() - started > 60_000 ? Math.max(options.pollMs, Math.min(options.pollMs * 3, 5_000)) : options.pollMs);
   }
 
   async function reportProgress(progress: Progress) {

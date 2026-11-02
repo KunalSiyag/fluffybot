@@ -29,6 +29,8 @@ import type { ComputerMode, Link, LinkStore } from "./state.ts";
 const BUTTON_PREFIX = "dbx:";
 const EDIT_EVERY_MS = 2_500;
 const TYPING_EVERY_MS = 8_000;
+/** Requests followed at once, per audience; a public user gets one at a time. */
+const MAX_FOLLOWING = { owner: 8, public: 6 } as const;
 
 export const SLASH_COMMANDS = [
   {
@@ -154,6 +156,8 @@ export function createDiscordBridge(deps: BridgeDeps) {
   const buttons = new Map<string, ButtonAction>();
   /** Discord thread id -> requests being followed, so /stop can end them. */
   const following = new Map<string, Set<AbortController>>();
+  const active = { owner: 0, public: 0 };
+  const publicUsersBusy = new Set<string>();
 
   const registerCard = (card: PendingCard): MessageCreateOptions => {
     const keys: string[] = [];
@@ -167,8 +171,22 @@ export function createDiscordBridge(deps: BridgeDeps) {
     return payload;
   };
 
+  /** Why this request can't start now, or null. Public load is bounded so mentions can't storm the server. */
+  function capacityRefusal(audience: Audience, userId: string): string | null {
+    if (audience === "public" && publicUsersBusy.has(userId)) return "I'm still on your last request. Ask again when it's done.";
+    if (active[audience] >= MAX_FOLLOWING[audience]) return "I'm busy with other requests right now. Try again in a minute.";
+    return null;
+  }
+
   /** Sends one message into the linked conversation and follows it in `channel`. */
-  async function run(discordId: string, link: Link, channel: SendableChannels, text: string, source: string, replyTo?: Message) {
+  async function run(discordId: string, link: Link, channel: SendableChannels, text: string, source: string, userId: string, replyTo?: Message) {
+    const refused = capacityRefusal(link.audience, userId);
+    if (refused) {
+      await (replyTo ? replyTo.reply({ embeds: [noticeEmbed(refused, "warn")], allowedMentions: { repliedUser: false } }) : channel.send({ embeds: [noticeEmbed(refused, "warn")] }));
+      return;
+    }
+    active[link.audience] += 1;
+    if (link.audience === "public") publicUsersBusy.add(userId);
     const sendId = sendIdFor(source);
     const sink = new ChannelSink(channel, link.mode, registerCard, replyTo);
     const controller = new AbortController();
@@ -186,13 +204,18 @@ export function createDiscordBridge(deps: BridgeDeps) {
     } finally {
       sink.close();
       set.delete(controller);
+      if (!set.size) following.delete(discordId);
+      active[link.audience] -= 1;
+      if (link.audience === "public") publicUsersBusy.delete(userId);
     }
   }
 
-  async function newLink(discordId: string, botId: string, audience: Audience, title: string, mode: ComputerMode): Promise<Link> {
+  /** A new Dotbox conversation; `keep` false answers once without linking the Discord channel to it. */
+  async function newLink(discordId: string, botId: string, audience: Audience, title: string, mode: ComputerMode, createdBy: string, keep = true): Promise<Link> {
     const { threadId } = await api.createTask(botId, title);
-    const link: Link = { botId, threadId, audience, mode, createdAt: Date.now() };
-    links.set(discordId, link);
+    // Only owners steer the computer; the public bot never gets desktop control.
+    const link: Link = { botId, threadId, audience, mode: audience === "owner" ? mode : "pixel", createdAt: Date.now(), createdBy };
+    if (keep) links.set(discordId, link);
     return link;
   }
 
@@ -209,7 +232,8 @@ export function createDiscordBridge(deps: BridgeDeps) {
     }
     // A thread an owner's computer bot works in is the owners' alone.
     if (existing && existing.audience === "owner" && admission.audience !== "owner") return;
-    const text = stripMention(message.content, client.user.id);
+    const typed = stripMention(message.content, client.user.id);
+    const text = admission.audience === "owner" ? typed : typed.replace(/^!desktop\b\s*/i, "");
     if (!text) {
       await message.reply({ embeds: [noticeEmbed("Tell me what to do, for example: `@Dotbox find the cheapest flight to Goa next Friday`.")], allowedMentions: { repliedUser: false } });
       return;
@@ -217,15 +241,18 @@ export function createDiscordBridge(deps: BridgeDeps) {
     const desktop = /^!desktop\b/i.test(text);
     const mode: ComputerMode = desktop ? "desktop" : "pixel";
 
-    if (existing) return run(message.channelId, existing, message.channel as SendableChannels, text, message.id);
+    const userId = message.author.id;
+    if (existing) return run(message.channelId, existing, message.channel as SendableChannels, text, message.id, userId);
     if (dm) {
-      const link = await newLink(message.channelId, admission.botId, admission.audience, titleFrom(text), mode);
-      return run(message.channelId, link, message.channel as SendableChannels, text, message.id, message);
+      const link = await newLink(message.channelId, admission.botId, admission.audience, titleFrom(text), mode, userId);
+      return run(message.channelId, link, message.channel as SendableChannels, text, message.id, userId, message);
     }
-    // A mention in a channel: answer in a thread of its own, like a reply under a post.
+    // A mention in a channel: answer in a thread of its own, like a reply under a post. Where no thread can be opened
+    // (already in a thread, a forum post, no permission) answer once in place and link nothing, so the rest of that
+    // channel's talk never reaches Dotbox.
     const thread = await message.startThread({ name: titleFrom(text).slice(0, 95), autoArchiveDuration: 1440 }).catch(() => null);
-    const link = await newLink(thread?.id ?? message.channelId, admission.botId, admission.audience, titleFrom(text), mode);
-    return run(thread?.id ?? message.channelId, link, (thread ?? message.channel) as SendableChannels, text, message.id, thread ? undefined : message);
+    const link = await newLink(thread?.id ?? message.channelId, admission.botId, admission.audience, titleFrom(text), mode, userId, Boolean(thread));
+    return run(thread?.id ?? message.channelId, link, (thread ?? message.channel) as SendableChannels, text, message.id, userId, thread ? undefined : message);
   }
 
   async function onButton(interaction: ButtonInteraction) {
@@ -258,25 +285,33 @@ export function createDiscordBridge(deps: BridgeDeps) {
     if (interaction.commandName === "ask") {
       const admission = policy.admit({ userId: interaction.user.id, guildId: interaction.guildId, isBot: false });
       if (!admission.ok) return say(admission.reason === "refused" ? admission.message : "Not here.", "warn");
-      const prompt = interaction.options.getString("prompt", true);
+      if (link && link.audience === "owner" && admission.audience !== "owner") return say("Only Dotbox's owners can do that here.", "warn");
+      const prompt = admission.audience === "owner" ? interaction.options.getString("prompt", true) : interaction.options.getString("prompt", true).replace(/^!desktop\b\s*/i, "");
       const mode: ComputerMode = interaction.options.getBoolean("desktop") && admission.audience === "owner" ? "desktop" : "pixel";
       const response = await interaction.reply({ content: `> ${prompt.slice(0, 1800)}`, allowedMentions: { parse: [] }, withResponse: true });
+      const channel = interaction.channel as SendableChannels | null;
+      if (!channel) return;
+      // In a Dotbox thread, /ask continues it; it never re-points a thread at another bot.
+      if (link) return run(here, mode === "desktop" ? { ...link, mode } : link, channel, prompt, interaction.id, interaction.user.id);
       const opener = response.resource?.message;
       const thread = opener && interaction.channel?.type === ChannelType.GuildText
         ? await opener.startThread({ name: titleFrom(prompt).slice(0, 95), autoArchiveDuration: 1440 }).catch(() => null)
         : null;
-      const target = (thread ?? interaction.channel) as SendableChannels | null;
-      if (!target) return;
-      const discordId = thread?.id ?? here;
-      const created = await newLink(discordId, admission.botId, admission.audience, titleFrom(prompt), mode);
-      return run(discordId, created, target, prompt, interaction.id);
+      const created = await newLink(thread?.id ?? here, admission.botId, admission.audience, titleFrom(prompt), mode, interaction.user.id, Boolean(thread));
+      return run(thread?.id ?? here, created, thread ?? channel, prompt, interaction.id, interaction.user.id);
     }
     if (!link) return say("This channel isn't a Dotbox thread. Start one with `/ask` or by mentioning me.");
     if (link.audience === "owner" && !owner) return say("Only Dotbox's owners can do that here.", "warn");
+    // In a public thread, only an owner or the person who opened it may reset or stop it, within their rate limit.
+    if (!owner && (interaction.commandName === "new" || interaction.commandName === "stop")) {
+      if (link.createdBy !== interaction.user.id) return say("Only the person who started this thread can do that.", "warn");
+      const admission = policy.admit({ userId: interaction.user.id, guildId: interaction.guildId, isBot: false });
+      if (!admission.ok) return say(admission.reason === "refused" ? admission.message : "Not here.", "warn");
+    }
 
     switch (interaction.commandName) {
       case "new": {
-        const created = await newLink(here, link.botId, link.audience, "Fresh start from Discord", link.mode);
+        const created = await newLink(here, link.botId, link.audience, "Fresh start from Discord", link.mode, link.createdBy ?? interaction.user.id);
         return say(`Fresh conversation started. Anything you say here now goes to it (\`${created.threadId}\`).`);
       }
       case "stop": {
@@ -296,7 +331,7 @@ export function createDiscordBridge(deps: BridgeDeps) {
         if (!owner) return say("Only owners can see the computer.", "warn");
         await interaction.reply({ embeds: [noticeEmbed("Taking a look…")] });
         const channel = interaction.channel as SendableChannels | null;
-        if (channel) await run(here, { ...link, mode: "pixel" }, channel, "Take a screenshot of your computer right now and tell me in one line what is on screen. Don't change anything.", interaction.id);
+        if (channel) await run(here, { ...link, mode: "pixel" }, channel, "Take a screenshot of your computer right now and tell me in one line what is on screen. Don't change anything.", interaction.id, interaction.user.id);
         return;
       }
       case "status": {

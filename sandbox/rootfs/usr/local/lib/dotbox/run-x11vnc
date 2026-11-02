@@ -1,0 +1,10 @@
+#!/bin/bash
+# VNC server on 127.0.0.1:5900 for display :0; only websockify (noVNC) talks to it.
+. /usr/local/lib/dotbox/common.sh
+wait_for "X display" 30 x_up || exit 1
+auth=(-nopw)
+[ -s /var/lib/dotbox/vncpasswd ] && auth=(-rfbauth /var/lib/dotbox/vncpasswd)
+view=()
+[ "${VNC_VIEW_ONLY:-0}" = 1 ] && view=(-viewonly)
+exec x11vnc -display "$DISPLAY" -rfbport 5900 -localhost -noipv6 -forever -shared \
+  -noxdamage -nowf -quiet "${auth[@]}" "${view[@]}"

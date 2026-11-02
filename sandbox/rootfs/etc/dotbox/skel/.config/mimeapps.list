@@ -1,0 +1,7 @@
+[Default Applications]
+text/html=dotbox-browser.desktop
+application/xhtml+xml=dotbox-browser.desktop
+x-scheme-handler/http=dotbox-browser.desktop
+x-scheme-handler/https=dotbox-browser.desktop
+x-scheme-handler/about=dotbox-browser.desktop
+x-scheme-handler/unknown=dotbox-browser.desktop

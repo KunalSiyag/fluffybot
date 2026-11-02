@@ -87,6 +87,20 @@ describe("followRequest", () => {
     expect(events.filter((e) => e.type === "reply").map((e) => (e.value as { text: string }).text)).toEqual(["Cheapest is X."]);
   });
 
+  it("keeps following a long turn after its message scrolls out of the page", async () => {
+    const steps = Array.from({ length: 80 }, (_, i) => msg({ id: `a${i}`, role: "bot", kind: "activity", text: `step ${i}` }));
+    const card = msg({ id: "c1", role: "bot", kind: "options", card: { requestId: "late", tool: "click", title: "Click", subtitle: "", options: ["Allow", "Deny"] } as never });
+    const { api } = scriptedApi([
+      { busy: true, messages: [user, ...steps.slice(0, 5)] },
+      { busy: true, messages: [...steps, card] },
+      { busy: false, messages: [...steps, { ...card, card: { ...card.card!, answered: "Allow" } } as WireMessage, msg({ id: "r1", role: "bot", kind: "text", text: "Done after 80 steps.", turnTerminal: true })] },
+    ]);
+    const { sink, events } = recordingSink();
+    expect(await followRequest(api, { botId: "b1", threadId: "t1", sendId: user.sendId! }, sink, fast)).toBe("done");
+    expect(events.some((e) => e.type === "card" && (e.value as PendingCard).requestId === "late")).toBe(true);
+    expect(events.some((e) => e.type === "reply" && (e.value as { text: string }).text === "Done after 80 steps.")).toBe(true);
+  });
+
   it("reports a failed turn", async () => {
     const { api } = scriptedApi([{ busy: false, messages: [user, msg({ id: "r1", role: "bot", kind: "text", text: "The model refused.", turnTerminal: true, turnSucceeded: false })] }]);
     const { sink } = recordingSink();

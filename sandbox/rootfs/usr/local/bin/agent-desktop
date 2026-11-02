@@ -1,0 +1,20 @@
+#!/bin/bash
+# agent-desktop must run as the user who owns the desktop session (bot):
+# AT-SPI matches apps per user. Root callers (exec API) are switched to bot.
+# Set DOTBOX_AGENT_DESKTOP_AS_ROOT=1 to skip the switch.
+# Session values always win: callers (e.g. the server's `env -i` wrapper) may pass
+# XDG_RUNTIME_DIR=/run/user/0 or an XAUTHORITY the bot cannot read.
+if [ -r /run/dotbox/session.env ]; then
+  set -a
+  # shellcheck disable=SC1091
+  . /run/dotbox/session.env
+  set +a
+fi
+real=/usr/bin/agent-desktop
+if [ "$(id -u)" = 0 ] && [ "${DOTBOX_AGENT_DESKTOP_AS_ROOT:-0}" != 1 ]; then
+  # Keep the caller's directory when bot can use it (relative output paths).
+  unset XAUTHORITY
+  /usr/sbin/runuser -u bot -- test -x "$PWD" 2>/dev/null || cd /tmp
+  exec /usr/sbin/runuser -u bot -- "$real" "$@"
+fi
+exec "$real" "$@"

@@ -1,0 +1,17 @@
+#!/bin/bash
+# Run a command inside the Dotbox desktop session:
+#   dotbox-exec agent-desktop snapshot --app google-chrome -i --compact
+# Values from /run/dotbox/session.env override the caller's environment.
+if [ $# -eq 0 ]; then
+  echo "usage: dotbox-exec <command> [args...]" >&2
+  exit 2
+fi
+if [ -r /run/dotbox/session.env ]; then
+  set -a
+  # shellcheck disable=SC1091
+  . /run/dotbox/session.env
+  set +a
+else
+  echo "dotbox-exec: /run/dotbox/session.env missing (desktop not started?)" >&2
+fi
+exec "$@"

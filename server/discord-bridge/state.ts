@@ -14,6 +14,8 @@ export interface Link {
   audience: Audience;
   mode: ComputerMode;
   createdAt: number;
+  /** The Discord user who opened it; may reset or stop a public thread. */
+  createdBy?: string;
 }
 
 interface StateFile {
@@ -51,7 +53,12 @@ export function fileLinkStore(path: string): LinkStore {
     if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw new Error(`${path} is not a Dotbox Discord state file`);
   }
   const memory = memoryLinkStore(links);
+  const MAX_LINKS = 5_000;
   const save = () => {
+    const ids = Object.keys(links);
+    if (ids.length > MAX_LINKS) {
+      for (const id of ids.sort((a, b) => links[a]!.createdAt - links[b]!.createdAt).slice(0, ids.length - MAX_LINKS)) delete links[id];
+    }
     mkdirSync(dirname(path), { recursive: true, mode: 0o700 });
     const temp = `${path}.${process.pid}.tmp`;
     writeFileSync(temp, JSON.stringify({ version: 1, links } satisfies StateFile, null, 2), { mode: 0o600 });

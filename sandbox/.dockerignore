@@ -1,0 +1,6 @@
+legacy/
+README.md
+docker-compose.yml
+gmi-template.json
+.env
+.env.*

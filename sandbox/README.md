@@ -1,91 +1,89 @@
-# GMI Cloud — 24/7 Remote Dev Template (Container Instance)
+# Dotbox sandbox image
 
-Your Azure setup, ported to GMI: one always-on container = your PC in the cloud.
-Code from phone (Termius + browser + Expo Go + OpenCode Mobile) over Tailscale.
-Websites still deploy free on Vercel.
+The bot's computer: a GMI Cloud Agentbox sandbox launched from this image. The server drives it
+through the Agentbox exec API (pixel tools, agent-desktop, agent-browser) and hands out a noVNC
+live-view link.
 
-## What's inside (one image, all over websockets where it matters)
+## What's inside
 
-| Service | Port | URL / use | Mobile |
-|---|---|---|---|
-| SSH (Termius) | 22 | `ssh root@<EIP or tailnet IP>` | Termius app |
-| code-server (VS Code) | 8080 | `http://<ip>:8080` | any mobile browser |
-| opencode serve | 4096 | `http://<ip>:4096` | OpenCode Mobile (`user=opencode`) |
-| ttyd terminal (websocket) | 7681 | `http://<ip>:7681` | mobile browser, no SSH client needed |
-| noVNC desktop (websocket→VNC) | 6080 → 5901 | `http://<ip>:6080/vnc.html` | mobile browser, full XFCE |
-| App previews / Expo Metro | 3000, 5173, 8081, 19000-19002 | your dev servers | Expo Go scans Metro QR |
+| Piece | Details |
+|---|---|
+| Base | `ubuntu:24.04`, amd64 (arm64 builds, but without a browser) |
+| Desktop | Xvfb on `DISPLAY=:0` (`SCREEN_GEOMETRY`, default `1440x900x24`, no X auth, no TCP), XFCE with xfwm4 compositing **off**, D-Bus session bus, AT-SPI bus |
+| User | `bot` (uid 1000, passwordless sudo, `HOME=/home/bot`); the desktop runs as `bot` |
+| Pixel tools | `xdotool`, `xclip`, `scrot`, `imagemagick` (`import`), `xdg-open`, `base64`, `curl` |
+| Browser | Google Chrome stable via `/usr/local/bin/dotbox-browser`, which is also the default browser (`xdg-open`, `x-www-browser`, `$BROWSER`, XFCE menu) |
+| Agents | Node 22, `agent-desktop@1.0.2`, `agent-browser@0.37.0` |
+| Live view | x11vnc on `127.0.0.1:5900`, noVNC/websockify on `:6080` (`/` redirects to `vnc.html?autoconnect=1&resize=scale`) |
+| Supervision | supervisord (`supervisord.conf`): Xvfb → dbus → at-spi → xfce → x11vnc → websockify; logs in `/var/log/dotbox/` |
 
-Preinstalled: Node 20, npm/pnpm/yarn, typescript, gh, tmux/mosh, Tailscale, cloudflared, code-server, opencode, ttyd, minimal XFCE+Xvfb+x11vnc+noVNC. No Jupyter, no bun — heavy CLIs (`vercel`, `expo`, `eas`) run via `npx` on demand. Supervisord keeps everything alive 24/7.
+## Contract for the server
 
-## 1) Build + push to a registry (once, from any PC)
+- **Session env:** `/run/dotbox/session.env` (0644, no secrets) has `DISPLAY=:0`,
+  `DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/1000/bus` and `XDG_RUNTIME_DIR=/run/user/1000`, plus
+  the accessibility variables (`GTK_MODULES`, `NO_AT_BRIDGE`, `QT_ACCESSIBILITY`, `ACCESSIBILITY_ENABLED`).
+- **`/usr/local/bin/dotbox-exec <cmd...>`** sources that file, overriding the caller's values, and
+  execs the command. It works under `env -i` and as root. Run desktop tools as
+  `dotbox-exec agent-desktop ...`. Pixel tools (`xdotool`, `scrot`, `xclip`) need only `DISPLAY=:0`.
+- **`agent-desktop`** (`/usr/local/bin` shim) always runs as `bot`, because AT-SPI matches apps per
+  user. Root callers are switched automatically. Use output paths that `bot` can write (e.g. `/tmp`).
+  Chrome's app name in `list-apps` is `chrome`.
+- **Browser:** `dotbox-browser [url]` starts Chrome as `bot` and returns at once (log:
+  `~bot/.cache/dotbox/chrome.log`). Chrome runs with `--force-renderer-accessibility`,
+  `--remote-debugging-port=9222 --remote-debugging-address=127.0.0.1`,
+  `--user-data-dir=/home/bot/.config/dotbox-chrome` and `--password-store=basic`. If Chrome is
+  already running, the call opens the URL in it. Connect with `agent-browser --cdp 9222 ...`.
+- **`/usr/local/bin/dotbox-health`** prints `{"display","dbus","atspi","vnc"}` and exits 0 when
+  all four are up. It is also the Docker `HEALTHCHECK`.
+- **`/usr/local/bin/dotbox-desktop-start [timeout=60]`** is idempotent: it (re)starts the stack and
+  returns 0 once health passes. An Agentbox resume does not re-run the image command, so call it
+  after every resume (`DOTBOX_AGENTBOX_RESUME_CMD`). Launch settings (geometry, VNC password hash)
+  persist in `/var/lib/dotbox/`, so it needs no env.
+- Login shells (`/etc/profile.d/dotbox.sh`), interactive bash and `BASH_ENV` also load the
+  session env, as a convenience. `env -i` wrappers bypass all of these, which is why `dotbox-exec`
+  exists.
 
-GMI pulls your template straight from a registry — Docker Hub (public or private) or GHCR.
+## Environment
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `VNC_PASSWORD` | unset | Live-view password. **Set it whenever 6080 is reachable from outside.** When set, x11vnc uses `-rfbauth` and noVNC listens on `0.0.0.0:6080`. When unset, noVNC binds `127.0.0.1` only, so nothing is exposed. VNC auth uses the first 8 characters. |
+| `VNC_VIEW_ONLY` | `0` | `1` = viewers cannot send input |
+| `SCREEN_GEOMETRY` | `1440x900x24` | Xvfb `WxHxDepth` |
+| `DOTBOX_CHROME_SANDBOX` | `auto` | `auto` uses Chrome's sandbox when user namespaces work, else `--no-sandbox --test-type` (Docker's default seccomp blocks the sandbox); `1`/`0` force it |
+
+Startup needs no secrets. The noVNC client asks for the password; a link can also pass it as
+`vnc.html?autoconnect=1&password=...`, but that puts it in URLs and logs.
+
+## Build and test locally
 
 ```bash
-cd remote-dev-template
-cp .env.example .env   # fill secrets locally for test only
-mkdir -p workspace
-docker compose up --build -d
-# test: http://localhost:8080  http://localhost:7681  http://localhost:6080/vnc.html  http://localhost:4096/global/health
-docker compose down
-
-# Docker Hub (public: free; private: fill credential in gmi-template.json)
-docker tag remote-dev:local docker.io/YOUR_USER/remote-dev-247:latest
-docker push docker.io/YOUR_USER/remote-dev-247:latest
-
-# ...or GHCR (good if your code already lives on GitHub)
-# docker tag remote-dev:local ghcr.io/YOUR_USER/remote-dev-247:latest
-# echo $GHCR_PAT | docker login ghcr.io -u YOUR_USER --password-stdin
-# docker push ghcr.io/YOUR_USER/remote-dev-247:latest
+docker build -t dotbox-sandbox:dev sandbox/
+VNC_PASSWORD=change-me docker compose -f sandbox/docker-compose.yml up -d   # 127.0.0.1:6080 only
+docker exec dotbox-sandbox dotbox-health
+docker exec dotbox-sandbox bash -c 'exec env -i PATH=/usr/local/bin:/usr/bin:/bin DISPLAY=:0 \
+  /bin/bash -c "dotbox-browser https://example.com; sleep 6; dotbox-exec agent-desktop snapshot --app chrome -i --compact"'
+# open http://127.0.0.1:6080/
+docker compose -f sandbox/docker-compose.yml down
 ```
 
-Keep the image lean: it's ~5.3GB (`:latest`) or ~3.9GB (`:slim` — minimal XFCE, no bun, heavy CLIs via npx). That fits the 10GB ephemeral OS disk, but every rebuild re-pushes layers — use `--cache` and don't `apt-get upgrade` inside.
+Without `VNC_PASSWORD`, noVNC listens only inside the container, so the published port does not answer.
 
-Tags at `kunalsiyag1/remote-dev-247`: `:latest` (full) and `:slim` (recommended for the 4GB box). Same services, same phone setup — slim just pulls faster.
+## Push and register on GMI Agentbox
 
-## 2) Register as GMI template
-
-Console → **Container → Templates → Add**, fill from `gmi-template.json`:
-- **name**: `remote-dev-247`, **path**: your image URI (`docker.io/...` or `ghcr.io/...`), creds if private → **Add → Publish**.
-- Declare ports: `22, 8080, 4096, 7681, 6080` (+ `3000, 5173, 8081, 19000-19002` for web/Expo previews).
-- API alternative: `POST https://console.gmicloud.ai/api/v1/templates` with that JSON + `Authorization: Bearer <key>`.
-
-## 3) Launch on the CPU box + network (order matters)
-
-Your screen has exactly one sane 24/7-dev target: **Container → CPU → `gmi.container.intel.x4660.large`** (2 vCPU, 4GB RAM, Iowa). The H200/B200 clusters are 8-GPU monsters — not dev PCs. Bare Metal is gated (contact support), ignore it for now.
-
-1. Launch `gmi.container.intel.x4660.large` **from your `remote-dev-247` template**. Set env: `SSH_PASSWORD / SSH_PUBLIC_KEY / PASSWORD / OPENCODE_SERVER_PASSWORD / VNC_PASSWORD / TAILSCALE_AUTHKEY`.
-   Tight on RAM? Add `ENABLE_DESKTOP=0` (kills VNC+noVNC, saves ~500MB). ttyd + code-server + opencode always stay up.
-   Workspace auto-lands on the 30GB data disk if GMI mounts one (`/data/...`), else `/workspace`.
-2. **Elastic IP → Allocate → Associate** to the container (public IP). Check the price on the EIP page — keep it attached 24/7 only if it's cheap/free; otherwise Tailscale-only (step 4) needs no EIP at all.
-3. **Firewall**: if you attached an EIP, create `remote-dev-lockdown` allowing `22,8080,4096,7681,6080` from your IP only. **EIP first, then firewall** (GMI requirement). Avoid `All Open` except for 5-min tests. Tailscale-only setup needs no firewall rules.
-4. Note: **Reconfigure wipes the container** and the 10GB OS disk is ephemeral. Never store sole copies inside — push to Git constantly (`backup-workspace.sh`). Treat the 30GB data disk as scratch too until proven persistent.
-
-## 4) Connect from phone (Tailscale primary — zero open ports)
-
-On container: `setup-tailscale.sh <tskey-auth-...>` (or env autostart). Install Tailscale on phone, same account, then:
-- **Termius**: `root@100.x.y.z:22` (key or `SSH_PASSWORD`).
-- **Browser**: code-server `:8080`, terminal `:7681`, desktop `:6080/vnc.html`.
-- **OpenCode Mobile**: `http://100.x.y.z:4096`, user `opencode`, `OPENCODE_SERVER_PASSWORD`. Verify: `/global/health`.
-- **Expo Go**: `cd /workspace && setup-expo.sh`, then `npx expo start --tunnel`, scan QR.
-
-Fallbacks (no Tailscale): same URLs via Elastic IP (needs firewall open), or `cloudflared tunnel --url http://127.0.0.1:4096` for a public HTTPS URL.
-
-## 5) Websites → Vercel (free, as before)
-
-Inside container or phone browser terminal:
 ```bash
-npx vercel login && npx vercel --prod   # run from your web project dir in /workspace
+docker build --platform linux/amd64 -t docker.io/<you>/dotbox-sandbox:<tag> sandbox/
+docker push docker.io/<you>/dotbox-sandbox:<tag>
 ```
-Anything non-static (APIs, bots, cron): keep running inside this container under tmux/supervisord, expose via Tailscale/Cloudflare — no paid hosting needed.
 
-## 6) Daily habits (keeps the 24/7 PC safe)
+Register it as an Agentbox Agent with the image path above and **port 6080**. `gmi-template.json`
+holds the fields; update `path`. Set `VNC_PASSWORD` (and optionally `SCREEN_GEOMETRY`) as agent env.
+For a private registry, enter its credentials in the GMI console; never put them in this repo.
 
-- `git push` after every session; `backup-workspace.sh` on a timer.
-- Rotate `PASSWORD / OPENCODE_SERVER_PASSWORD / VNC_PASSWORD` if ever exposed via public IP.
-- Prefer Tailscale IPs in Termius/OpenCode Mobile over the public EIP.
-- `docker compose` file here mirrors GMI so you can rehearse upgrades locally first.
+## Known limits
 
-## Files
-
-`Dockerfile  supervisord.conf  entrypoint.sh  docker-compose.yml  .env.example  gmi-template.json  scripts/{setup-tailscale,backup-workspace,setup-expo}.sh`
+- Chrome runs with `--no-sandbox` unless the runtime allows user namespaces.
+- agent-desktop on Linux cannot read terminal text. Under compositing, full-screen capture fails,
+  which is why it is off here.
+- `legacy/` holds the old remote-dev container and the agentbox Python experiments. It is not
+  part of the build (`.dockerignore`).

@@ -60,6 +60,9 @@ export function readConfig(env: NodeJS.ProcessEnv = process.env): BridgeConfig {
     if (value && !/^[\w-]+$/.test(value)) throw new Error(`${name} must be a Dotbox bot id`);
     return value || undefined;
   };
+  if (botId("DOTBOX_PUBLIC_BOT_ID") && botId("DOTBOX_PUBLIC_BOT_ID") === botId("DOTBOX_BOT_ID")) {
+    throw new Error("DOTBOX_PUBLIC_BOT_ID must be a separate bot with no computer, not DOTBOX_BOT_ID");
+  }
   const publicAppUrl = env.DOTBOX_PUBLIC_APP_URL?.trim();
   if (publicAppUrl && !/^https:\/\/[^/\s]+$/.test(publicAppUrl.replace(/\/$/, ""))) {
     throw new Error("DOTBOX_PUBLIC_APP_URL must be an https origin, such as https://dotbox.example.com");

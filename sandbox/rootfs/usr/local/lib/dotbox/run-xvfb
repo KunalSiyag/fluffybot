@@ -1,0 +1,4 @@
+#!/bin/bash
+# Virtual X display (no TCP; no X auth: only local users of this container can reach the socket).
+. /usr/local/lib/dotbox/common.sh
+exec Xvfb "$DISPLAY" -screen 0 "${SCREEN_GEOMETRY}" -nolisten tcp -ac -dpi 96 +extension RANDR

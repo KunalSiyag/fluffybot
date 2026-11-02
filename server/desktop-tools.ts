@@ -5,9 +5,10 @@ import type { WireMessage } from "../shared/wire.ts";
 
 export const DESKTOP_MARKER = "!desktop";
 
-/** True when the latest thing the person typed in this conversation asked for desktop control. */
-export function desktopModeRequested(messages: readonly Pick<WireMessage, "role" | "kind" | "text" | "peerAsk">[]): boolean {
-  const latest = messages.findLast((message) => message.role === "user" && message.kind === "text" && !message.peerAsk);
+/** True when the latest thing the person typed in this conversation asked for desktop control. Words an app sent
+ * (fromApp), another bot asked (peerAsk) or a relay carried (relayed) are not the person typing. */
+export function desktopModeRequested(messages: readonly Pick<WireMessage, "role" | "kind" | "text" | "peerAsk" | "fromApp" | "relayed">[]): boolean {
+  const latest = messages.findLast((message) => message.role === "user" && message.kind === "text" && !message.peerAsk && !message.fromApp && !message.relayed);
   return Boolean(latest?.text?.trimStart().toLowerCase().startsWith(DESKTOP_MARKER));
 }
 

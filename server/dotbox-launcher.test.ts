@@ -38,6 +38,17 @@ describe("launchPlan", () => {
     expect(plan.bridge?.env.BOX_TOKEN).toBeUndefined();
   });
 
+  it("passes children an allowlist, so other secrets and a stray admin token never reach them", () => {
+    const plan = launchPlan({ ...base, PATH: "/usr/bin", ANTHROPIC_API_KEY: "a", OPENMAUSBOT_TOKEN: "admin", GMI_AGENTBOX_API_KEY: "c", DOTBOX_AGENTBOX_AGENT: "x", DISCORD_BOT_TOKEN: "d", DISCORD_OWNER_IDS: "1" }, "/d", "s");
+    for (const env of [plan.bridge!.env, plan.adapter!.env]) {
+      expect(env.ANTHROPIC_API_KEY).toBeUndefined();
+      expect(env.OPENMAUSBOT_TOKEN).toBeUndefined();
+      expect(env.PATH).toBe("/usr/bin");
+    }
+    expect(plan.bridge!.env.DISCORD_OWNER_IDS).toBe("1");
+    expect(plan.serverEnv.ANTHROPIC_API_KEY).toBe("a");
+  });
+
   it("refuses half an Agentbox setup with a note instead of failing", () => {
     const plan = launchPlan({ ...base, GMI_AGENTBOX_API_KEY: "compute" }, "/d", "s");
     expect(plan.adapter).toBeNull();

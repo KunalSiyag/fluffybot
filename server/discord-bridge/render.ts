@@ -91,31 +91,42 @@ export function answeredCard(original: EmbedBuilder | { toJSON(): object }, labe
   return { embeds: [embed], components: [] };
 }
 
-/** Splits a reply into Discord-sized messages on paragraph, line, then word boundaries, keeping code fences balanced. */
+/** At most this many Discord messages for one reply; the rest stays in Dotbox. */
+export const MAX_CHUNKS = 10;
+
+/** The fence a continued chunk reopens: three backticks and a short language tag, never the whole opening line. */
+const reopenFence = (line: string) => `\`\`\`${/^```([\w+#.-]{0,16})/.exec(line)?.[1] ?? ""}`;
+
+/** Splits a reply into Discord-sized messages on paragraph, line, then word boundaries, keeping code fences balanced.
+ * Every pass consumes text, so no input can make it loop; very long replies end with a pointer to Dotbox. */
 export function chunkText(text: string, max = MAX_CONTENT): string[] {
   const chunks: string[] = [];
   let rest = text.trim();
   let openFence: string | null = null;
   while (rest.length) {
+    if (chunks.length === MAX_CHUNKS - 1 && rest.length > max) {
+      chunks.push(`${openFence ? `${openFence}\n…\n\`\`\`\n` : ""}…the rest is too long for Discord. Open this conversation in Dotbox to read all of it.`);
+      break;
+    }
     const prefix = openFence ? `${openFence}\n` : "";
-    const room = max - prefix.length - 4;
+    const room = Math.max(200, max - prefix.length - 4);
     let piece: string;
     if (rest.length <= room) {
       piece = rest;
       rest = "";
     } else {
       const window = rest.slice(0, room);
-      const cut = [window.lastIndexOf("\n\n"), window.lastIndexOf("\n"), window.lastIndexOf(" ")].find((at) => at > room * 0.5) ?? room;
+      const boundary = [window.lastIndexOf("\n\n"), window.lastIndexOf("\n"), window.lastIndexOf(" ")].find((at) => at > room * 0.5);
+      const cut = Math.max(1, boundary ?? room);
       piece = rest.slice(0, cut);
       rest = rest.slice(cut).replace(/^\s+/, "");
     }
     let body = prefix + piece;
-    const fences = piece.match(/^```[^\n]*$/gm) ?? [];
     let fence: string | null = openFence;
-    for (const line of fences) fence = fence ? null : line;
+    for (const line of piece.match(/^```[^\n]*$/gm) ?? []) fence = fence ? null : reopenFence(line);
     openFence = fence;
     if (openFence && rest.length) body += "\n```";
-    chunks.push(body);
+    chunks.push(body.length > 2000 ? `${body.slice(0, 1996)}…` : body);
   }
   return chunks;
 }

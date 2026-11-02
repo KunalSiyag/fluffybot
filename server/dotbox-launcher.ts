@@ -20,6 +20,17 @@ export interface LaunchPlan {
 
 const ADAPTER_PORT = "8790";
 
+/** What every child keeps from the container: how to run, never a credential. */
+const RUNTIME = /^(PATH|HOME|USER|LANG|LC_[A-Z]+|TZ|TMPDIR|NODE_[A-Z_]+|DO_NOT_TRACK|SSL_CERT_(FILE|DIR)|HTTPS?_PROXY|NO_PROXY|https?_proxy|no_proxy)$/;
+
+/** The environment a child sees: the runtime plus the names it needs, so a new secret never leaks into it by default. */
+export function only(env: NodeJS.ProcessEnv, keep: RegExp): NodeJS.ProcessEnv {
+  return Object.fromEntries(Object.entries(env).filter(([name, value]) => value !== undefined && (RUNTIME.test(name) || keep.test(name))));
+}
+
+const ADAPTER_ENV = /^(GMI_AGENTBOX_[A-Z_]+|DOTBOX_AGENTBOX_[A-Z_]+|DOTBOX_ADAPTER_[A-Z_]+)$/;
+const BRIDGE_ENV = /^(DISCORD_[A-Z_]+|DOTBOX_BOT_ID|DOTBOX_PUBLIC_BOT_ID|DOTBOX_PUBLIC_APP_URL|DOTBOX_DISCORD_[A-Z_]+)$/;
+
 /** What to run, from the environment alone; `adapterToken` is the saved (or new) adapter secret. */
 export function launchPlan(env: NodeJS.ProcessEnv, stateDir: string, adapterToken: string): LaunchPlan {
   const notes: string[] = [];
@@ -30,7 +41,7 @@ export function launchPlan(env: NodeJS.ProcessEnv, stateDir: string, adapterToke
     notes.push("GMI_AGENTBOX_API_KEY is set but DOTBOX_AGENTBOX_AGENT is not: cloud computers stay off (see sandbox/README.md).");
   } else if (wantsAgentbox) {
     const port = env.DOTBOX_ADAPTER_PORT?.trim() || ADAPTER_PORT;
-    adapter = { env: { ...env, DOTBOX_ADAPTER_HOST: "127.0.0.1", DOTBOX_ADAPTER_PORT: port, DOTBOX_ADAPTER_TOKEN: adapterToken } };
+    adapter = { env: { ...only(env, ADAPTER_ENV), DOTBOX_ADAPTER_HOST: "127.0.0.1", DOTBOX_ADAPTER_PORT: port, DOTBOX_ADAPTER_TOKEN: adapterToken } };
     serverEnv.OMB_BOAT_API = `http://127.0.0.1:${port}`;
     serverEnv.BOX_TOKEN = adapterToken;
     notes.push("Cloud computers: GMI Agentbox through the local adapter.");
@@ -43,23 +54,17 @@ export function launchPlan(env: NodeJS.ProcessEnv, stateDir: string, adapterToke
   let bridge: LaunchPlan["bridge"] = null;
   if (env.DISCORD_BOT_TOKEN?.trim()) {
     const tokenFile = env.OPENMAUSBOT_TOKEN_FILE?.trim() || join(stateDir, "discord-client-token");
+    // Never OPENMAUSBOT_TOKEN: the bridge holds the client-scope token minted for it, whatever else the container has.
     const bridgeEnv: NodeJS.ProcessEnv = {
-      ...env,
+      ...only(env, BRIDGE_ENV),
       OPENMAUSBOT_URL: `http://127.0.0.1:${env.OMB_PORT?.trim() || "8799"}`,
       OPENMAUSBOT_TOKEN_FILE: tokenFile,
       DOTBOX_DISCORD_STATE: env.DOTBOX_DISCORD_STATE?.trim() || join(stateDir, "discord-state.json"),
     };
-    delete bridgeEnv.GMI_AGENTBOX_API_KEY;
-    delete bridgeEnv.OPENAI_COMPAT_API_KEY;
-    delete bridgeEnv.BOX_TOKEN;
     bridge = { env: bridgeEnv, tokenFile };
     notes.push("Discord: on.");
   } else {
     notes.push("Discord: off (set DISCORD_BOT_TOKEN, DISCORD_APP_ID and DISCORD_OWNER_IDS).");
-  }
-  if (adapter) {
-    delete adapter.env.DISCORD_BOT_TOKEN;
-    delete adapter.env.OPENAI_COMPAT_API_KEY;
   }
   return { serverEnv, adapter, bridge, notes };
 }
@@ -135,13 +140,18 @@ async function main() {
   if (plan.bridge) {
     const port = env.OMB_PORT?.trim() || "8799";
     if (!(await waitForServer(port))) log("the server did not answer within 3 minutes; starting the Discord bridge anyway");
-    if (!existsSync(plan.bridge.tokenFile)) {
-      // A client-scope session for the bridge, minted by this server for itself (never printed).
-      const minted = spawnSync(process.execPath, [join(here, "openmausbot.js"), "connect", `http://127.0.0.1:${port}`, "--client", "--out", plan.bridge.tokenFile],
-        { env: { ...plan.serverEnv, OMB_PORT: port }, stdio: ["ignore", "ignore", "inherit"] });
-      if (minted.status !== 0) log("could not mint the Discord bridge's client token; the bridge will retry on its next start");
-    }
-    children.push(supervise("discord bridge", node("discord-bridge/main.js", plan.bridge.env), log));
+    const { tokenFile, env: bridgeEnv } = plan.bridge;
+    const startBridge = node("discord-bridge/main.js", bridgeEnv);
+    children.push(supervise("discord bridge", () => {
+      // A client-scope session for the bridge, minted by this server for itself (never printed), on every start that
+      // finds none: the first boot, or after the file was removed because the session expired.
+      if (!existsSync(tokenFile)) {
+        const minted = spawnSync(process.execPath, [join(here, "openmausbot.js"), "connect", `http://127.0.0.1:${port}`, "--client", "--out", tokenFile],
+          { env: { ...plan.serverEnv, OMB_PORT: port }, stdio: ["ignore", "ignore", "inherit"] });
+        if (minted.status !== 0) log("could not mint the Discord bridge's client token; trying again when the bridge restarts");
+      }
+      return startBridge();
+    }, log));
   }
 
   const stop = () => {

@@ -4,7 +4,7 @@ import { readFileSync, statSync } from "node:fs";
 
 import { readConfig } from "./config.ts";
 import { createDiscordBridge } from "./discord.ts";
-import { httpDotboxApi } from "./dotbox-api.ts";
+import { httpDotboxApi, withBotsCache } from "./dotbox-api.ts";
 import { AccessPolicy } from "./policy.ts";
 import { fileLinkStore } from "./state.ts";
 
@@ -25,7 +25,7 @@ async function main() {
   const env = process.env;
   const config = readConfig(env);
   config.serverToken ??= tokenFromFile(env);
-  const api = httpDotboxApi(config.serverUrl, config.serverToken);
+  const api = withBotsCache(httpDotboxApi(config.serverUrl, config.serverToken), config.pollMs);
 
   let ownerBotId = config.ownerBotId;
   const refreshOwnerBot = async () => {

@@ -1,81 +1,110 @@
-# GMI Cloud — 24/7 Remote Dev Template (Container Instance)
-# Base: Ubuntu 22.04 (matches GMI default OS). Small + fast pull.
-# If you need CUDA for AI training, swap FROM to:
-#   FROM nvidia/cuda:12.4.1-devel-ubuntu22.04
-FROM ubuntu:22.04
+# Dotbox sandbox: the bot's "computer", launched as a GMI Cloud Agentbox sandbox.
+# Xvfb :0 + XFCE (no compositing) + D-Bus session + AT-SPI, Google Chrome with
+# CDP on 127.0.0.1:9222, agent-desktop / agent-browser, and a noVNC live view on :6080.
+# Build: docker build -t dotbox-sandbox:dev sandbox/
+FROM ubuntu:24.04
 
-ENV DEBIAN_FRONTEND=noninteractive \
-    TZ=UTC \
-    LANG=C.UTF-8 \
-    WORKSPACE=/workspace
+ARG DEBIAN_FRONTEND=noninteractive
+ARG NODE_MAJOR=22
+# Pin together with the server (OpenMausBot ../Dockerfile pins agent-browser 0.37.0).
+ARG AGENT_BROWSER_VERSION=0.37.0
+ARG AGENT_DESKTOP_VERSION=1.0.2
 
-# ---------- skip docs/man in every apt install below (saves ~150MB) ----------
-RUN mkdir -p /etc/dpkg/dpkg.cfg.d \
-    && printf 'path-exclude=/usr/share/doc/*\npath-exclude=/usr/share/man/*\npath-exclude=/usr/share/info/*\n' > /etc/dpkg/dpkg.cfg.d/01-excludes
+# Skip docs/man/locales in every apt install below.
+RUN printf '%s\n' 'path-exclude=/usr/share/doc/*' 'path-include=/usr/share/doc/*/copyright' \
+      'path-exclude=/usr/share/man/*' 'path-exclude=/usr/share/info/*' \
+      'path-exclude=/usr/share/locale/*' 'path-include=/usr/share/locale/locale.alias' \
+      > /etc/dpkg/dpkg.cfg.d/01-dotbox-excludes
 
-# ---------- base OS (lean: minimal XFCE set, minimal python for websockify only) ----------
+# Desktop, accessibility, pixel-control tools, live view, supervision.
+# No dbus-x11: its dbus-launch lets a root client with an empty DBUS_SESSION_BUS_ADDRESS
+# (the server's `env -i` wrapper) autolaunch a second bus that hijacks AT_SPI_BUS.
 RUN apt-get update && apt-get install -y --no-install-recommends \
-    ca-certificates curl wget git git-lfs jq unzip zip \
-    openssh-server sudo vim nano tmux mosh htop ncdu tree \
-    python3 \
-    build-essential pkg-config \
-    xfce4-session xfwm4 xfce4-panel xfdesktop4 xfce4-terminal thunar adwaita-icon-theme \
-    xvfb x11vnc \
-    novnc websockify \
-    supervisor \
-    net-tools iproute2 iputils-ping dnsutils \
-    gnupg lsb-release \
+      ca-certificates curl gnupg sudo procps less nano jq unzip xz-utils git \
+      supervisor dbus dbus-bin \
+      xvfb x11-xserver-utils x11-utils \
+      xfce4-session xfwm4 xfce4-panel xfdesktop4 xfce4-settings xfconf thunar mousepad xfce4-terminal \
+      adwaita-icon-theme hicolor-icon-theme fonts-dejavu-core fonts-liberation \
+      at-spi2-core libatk-adaptor libatk-bridge2.0-0t64 \
+      xdotool xclip scrot imagemagick xdg-utils coreutils \
+      x11vnc novnc python3-websockify \
     && rm -rf /var/lib/apt/lists/*
 
-# ---------- Node 20 LTS + JS tooling (heavy CLIs via npx on demand, not baked in) ----------
-RUN mkdir -p /etc/apt/keyrings \
+# Google Chrome stable (Ubuntu's chromium is a snap and does not run in containers).
+# amd64 only; on other arches the image still builds, without a browser.
+RUN arch="$(dpkg --print-architecture)"; \
+    if [ "$arch" = amd64 ]; then \
+      install -d -m 0755 /etc/apt/keyrings \
+      && curl -fsSL https://dl.google.com/linux/linux_signing_key.pub | gpg --dearmor -o /etc/apt/keyrings/google-chrome.gpg \
+      && echo "deb [arch=amd64 signed-by=/etc/apt/keyrings/google-chrome.gpg] https://dl.google.com/linux/chrome/deb/ stable main" > /etc/apt/sources.list.d/google-chrome.list \
+      && apt-get update && apt-get install -y --no-install-recommends google-chrome-stable \
+      && rm -f /etc/apt/sources.list.d/google-chrome.list /etc/cron.daily/google-chrome \
+      && rm -rf /var/lib/apt/lists/*; \
+    else echo "WARNING: no Google Chrome build for $arch; skipping browser"; fi
+
+# Node 22 LTS + pinned agent-desktop / agent-browser (prebuilt native binaries).
+RUN install -d -m 0755 /etc/apt/keyrings \
     && curl -fsSL https://deb.nodesource.com/gpgkey/nodesource-repo.gpg.key | gpg --dearmor -o /etc/apt/keyrings/nodesource.gpg \
-    && echo "deb [signed-by=/etc/apt/keyrings/nodesource.gpg] https://deb.nodesource.com/node_20.x nodistro main" > /etc/apt/sources.list.d/nodesource.list \
+    && echo "deb [signed-by=/etc/apt/keyrings/nodesource.gpg] https://deb.nodesource.com/node_${NODE_MAJOR}.x nodistro main" > /etc/apt/sources.list.d/nodesource.list \
     && apt-get update && apt-get install -y --no-install-recommends nodejs \
     && rm -rf /var/lib/apt/lists/* \
-    && npm i -g pnpm yarn typescript ts-node
-# vercel / expo / eas run via npx when needed: npx vercel, npx expo, npx eas-cli
+    && npm install -g --cache /tmp/npm-cache agent-desktop@${AGENT_DESKTOP_VERSION} agent-browser@${AGENT_BROWSER_VERSION} \
+    && case "$(dpkg --print-architecture)" in amd64) other=arm64;; arm64) other=x64;; *) other=none;; esac \
+    && for d in /usr/lib/node_modules/agent-browser/bin /usr/lib/node_modules/agent-desktop/bin; do \
+         rm -f "$d"/*-darwin-* "$d"/*-win32-* "$d"/*-linux-musl-* "$d"/*-linux-"$other" "$d"/*-linux-"$other".sha256; \
+       done \
+    && /usr/bin/agent-desktop version \
+    && agent-browser --version \
+    && rm -rf /tmp/npm-cache /root/.npm /tmp/node-compile-cache
 
-# ---------- code-server (VS Code in browser, :8080) ----------
-RUN curl -fsSL https://code-server.dev/install.sh | sh \
-    && code-server --version
+# Runtime user bot (uid 1000; the base image's "ubuntu" user is removed to free the uid).
+RUN userdel -r ubuntu 2>/dev/null || true \
+    && useradd -u 1000 -U -m -d /home/bot -s /bin/bash bot \
+    && echo 'bot ALL=(ALL) NOPASSWD:ALL' > /etc/sudoers.d/bot && chmod 0440 /etc/sudoers.d/bot
 
-# ---------- opencode (agent + serve :4096) ----------
-RUN curl -fsSL https://opencode.ai/install | bash \
-    && (export PATH="$HOME/.opencode/bin:$PATH"; command -v opencode >/dev/null && cp "$(command -v opencode)" /usr/local/bin/opencode || cp "$HOME/.opencode/bin/opencode" /usr/local/bin/opencode) \
-    && opencode --version || echo "opencode installed (version check skipped)"
+COPY rootfs/ /
+COPY supervisord.conf /etc/dotbox/supervisord.conf
+# Wire every entry point to the desktop session: shells (profile.d, bashrc, BASH_ENV),
+# root on the AT-SPI bus, and the CDP/a11y browser wrapper as the default browser.
+RUN set -eu; \
+    chmod 0755 /usr/local/bin/dotbox-* /usr/local/bin/agent-desktop /usr/local/lib/dotbox/*; \
+    echo '[ -r /etc/dotbox/session-env.sh ] && . /etc/dotbox/session-env.sh' >> /etc/bash.bashrc; \
+    echo 'BASH_ENV=/etc/dotbox/session-env.sh' >> /etc/environment; \
+    sed -i 's#</busconfig>#  <policy context="default"><allow user="root"/></policy>\n</busconfig>#' \
+      /usr/share/defaults/at-spi2/accessibility.conf; \
+    grep -q 'allow user="root"' /usr/share/defaults/at-spi2/accessibility.conf; \
+    if [ -f /usr/share/applications/google-chrome.desktop ]; then \
+      sed -e 's#^Exec=/usr/bin/google-chrome-stable#Exec=/usr/local/bin/dotbox-browser#' \
+        /usr/share/applications/google-chrome.desktop > /usr/local/share/applications/google-chrome.desktop; \
+    fi; \
+    for alt in x-www-browser gnome-www-browser; do \
+      update-alternatives --install /usr/bin/$alt $alt /usr/local/bin/dotbox-browser 300; \
+      update-alternatives --set $alt /usr/local/bin/dotbox-browser; \
+    done; \
+    if [ ! -e /usr/share/novnc/index.html ]; then cp /usr/local/lib/dotbox/novnc-index.html /usr/share/novnc/index.html; fi; \
+    install -d -m 0700 -o bot -g bot /home/bot/.agent-desktop; \
+    cp -a /etc/dotbox/skel/. /home/bot/; \
+    chown -R bot:bot /home/bot; \
+    chmod 0700 /home/bot/.agent-desktop
 
-# ---------- ttyd (websocket terminal :7681, Termius fallback in browser) ----------
-RUN TTYD_VER=1.7.7 \
-    && wget -qO /usr/local/bin/ttyd "https://github.com/tsl0922/ttyd/releases/download/${TTYD_VER}/ttyd.x86_64" \
-    && chmod +x /usr/local/bin/ttyd
+ENV LANG=C.UTF-8 \
+    TZ=UTC \
+    DISPLAY=:0 \
+    DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/1000/bus \
+    BASH_ENV=/etc/dotbox/session-env.sh \
+    SCREEN_GEOMETRY=1440x900x24 \
+    GTK_MODULES=gail:atk-bridge \
+    NO_AT_BRIDGE=0 \
+    QT_ACCESSIBILITY=1 \
+    QT_LINUX_ACCESSIBILITY_ALWAYS_ON=1 \
+    ACCESSIBILITY_ENABLED=1 \
+    BROWSER=/usr/local/bin/dotbox-browser \
+    AGENT_BROWSER_EXECUTABLE_PATH=/opt/google/chrome/chrome
 
-# ---------- Tailscale + cloudflared (tunnels, started on demand) ----------
-RUN curl -fsSL https://pkgs.tailscale.com/stable/ubuntu/jammy.noarmor.gpg > /usr/share/keyrings/tailscale-archive-keyring.gpg \
-    && curl -fsSL https://pkgs.tailscale.com/stable/ubuntu/jammy.tailscale-keyring.list > /etc/apt/sources.list.d/tailscale.list \
-    && apt-get update && apt-get install -y --no-install-recommends tailscale \
-    && rm -rf /var/lib/apt/lists/* \
-    && wget -qO /usr/local/bin/cloudflared "https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-linux-amd64" \
-    && chmod +x /usr/local/bin/cloudflared
+WORKDIR /home/bot
+EXPOSE 6080
 
-# ---------- GitHub CLI ----------
-RUN curl -fsSL https://cli.github.com/packages/githubcli-archive-keyring.gpg | dd of=/usr/share/keyrings/githubcli-archive-keyring.gpg \
-    && echo "deb [arch=$(dpkg --print-architecture) signed-by=/usr/share/keyrings/githubcli-archive-keyring.gpg] https://cli.github.com/packages stable main" > /etc/apt/sources.list.d/github-cli.list \
-    && apt-get update && apt-get install -y --no-install-recommends gh \
-    && rm -rf /var/lib/apt/lists/*
+HEALTHCHECK --interval=30s --timeout=10s --start-period=30s --retries=3 \
+    CMD /usr/local/bin/dotbox-health >/dev/null || exit 1
 
-# ---------- users / dirs ----------
-RUN mkdir -p /workspace /var/run/sshd /root/.vnc /root/.config/code-server \
-    && echo 'root:devpass' | chpasswd || true
-
-COPY supervisord.conf /etc/supervisor/conf.d/supervisord.conf
-COPY entrypoint.sh /usr/local/bin/entrypoint.sh
-COPY scripts/ /usr/local/bin/remote-scripts/
-RUN chmod +x /usr/local/bin/entrypoint.sh /usr/local/bin/remote-scripts/*.sh
-
-EXPOSE 22 8080 4096 7681 6080 5901 3000 5173 8081 19000 19001 19002
-
-HEALTHCHECK --interval=60s --timeout=10s --retries=3 \
-    CMD curl -fsS http://127.0.0.1:8080/healthz || curl -fsS http://127.0.0.1:8080/ || exit 1
-
-CMD ["/usr/local/bin/entrypoint.sh"]
+CMD ["/usr/local/bin/dotbox-entrypoint"]

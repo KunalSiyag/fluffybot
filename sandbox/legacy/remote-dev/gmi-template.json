@@ -1,0 +1,10 @@
+{
+  "name": "remote-dev-247",
+  "description": "Lean 24/7 remote dev for CPU containers (x4660.large): SSH :22, code-server :8080, opencode :4096, ttyd :7681, noVNC desktop :6080. Node20/Expo/Vercel/GH. Tailscale-first, no open ports needed.",
+  "path": "docker.io/kunalsiyag1/remote-dev-247:latest",
+  "status": "published",
+  "credential": {
+    "username": "",
+    "secret": ""
+  }
+}

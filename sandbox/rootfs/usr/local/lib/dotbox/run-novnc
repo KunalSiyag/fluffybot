@@ -1,0 +1,8 @@
+#!/bin/bash
+# noVNC web client + websocket proxy on :${NOVNC_PORT:-6080} -> x11vnc 127.0.0.1:5900.
+# Public (0.0.0.0) only when a VNC password is configured; otherwise 127.0.0.1.
+. /usr/local/lib/dotbox/common.sh
+wait_for "x11vnc" 60 port_up 5900 || exit 1
+listen=127.0.0.1
+[ -s /var/lib/dotbox/vncpasswd ] && listen=0.0.0.0
+exec websockify --web /usr/share/novnc "${listen}:${NOVNC_PORT:-6080}" 127.0.0.1:5900

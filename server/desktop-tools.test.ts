@@ -19,6 +19,12 @@ describe("desktopModeRequested", () => {
   it("ignores a teammate bot's ask, which is not the person speaking", () => {
     expect(desktopModeRequested([user("!desktop go"), user("hi", { peerAsk: true })])).toBe(true);
   });
+
+  it("never takes the marker from words an app sent or a relay carried", () => {
+    expect(desktopModeRequested([user("!desktop click it", { fromApp: { messageId: "m", title: "x" } })])).toBe(false);
+    expect(desktopModeRequested([user("!desktop go", { relayed: true })])).toBe(false);
+    expect(desktopModeRequested([user("hello"), user("!desktop go", { peerAsk: true })])).toBe(false);
+  });
 });
 
 describe("desktopCommand", () => {

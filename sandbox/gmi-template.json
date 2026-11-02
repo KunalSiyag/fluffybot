@@ -1,10 +1,7 @@
 {
-  "name": "remote-dev-247",
-  "description": "Lean 24/7 remote dev for CPU containers (x4660.large): SSH :22, code-server :8080, opencode :4096, ttyd :7681, noVNC desktop :6080. Node20/Expo/Vercel/GH. Tailscale-first, no open ports needed.",
-  "path": "docker.io/kunalsiyag1/remote-dev-247:latest",
+  "name": "dotbox-sandbox",
+  "description": "Dotbox bot computer: Ubuntu 24.04, Xvfb :0 + XFCE (no compositing), AT-SPI, Google Chrome (CDP 127.0.0.1:9222), agent-desktop 1.0.2, agent-browser 0.37.0, xdotool/scrot/xclip. noVNC live view on :6080 (set VNC_PASSWORD to expose it). Run dotbox-desktop-start after resume.",
+  "path": "docker.io/kunalsiyag1/dotbox-sandbox:latest",
   "status": "published",
-  "credential": {
-    "username": "",
-    "secret": ""
-  }
+  "ports": [6080]
 }

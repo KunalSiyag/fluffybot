@@ -1,0 +1,25 @@
+services:
+  remote-dev:
+    build: .
+    image: remote-dev:local
+    container_name: gmi-remote-dev
+    cap_add:
+      - NET_ADMIN
+    devices:
+      - /dev/net/tun:/dev/net/tun
+    ports:
+      - "2222:22"
+      - "8080:8080"
+      - "4096:4096"
+      - "7681:7681"
+      - "6080:6080"
+      - "3000:3000"
+      - "5173:5173"
+      - "8081:8081"
+      - "19000-19002:19000-19002"
+    volumes:
+      - ./workspace:/workspace
+    env_file:
+      - path: .env
+        required: false
+    restart: unless-stopped

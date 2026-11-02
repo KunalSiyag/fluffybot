@@ -1,0 +1,14 @@
+#!/bin/bash
+# XFCE session for the bot user, compositing off (agent-desktop full-screen capture
+# fails under a compositor).
+. /usr/local/lib/dotbox/common.sh
+wait_for "X display" 30 x_up || exit 1
+wait_for "session bus" 30 bus_up || exit 1
+wait_for "accessibility bus" 30 a11y_up || log "AT-SPI bus not answering yet; continuing"
+export XDG_MENU_PREFIX=xfce- XFCE_PANEL_MIGRATE_DEFAULT=1
+xset -display "$DISPLAY" s off -dpms s noblank 2>/dev/null || true
+dbus-update-activation-environment DISPLAY XDG_RUNTIME_DIR XDG_CURRENT_DESKTOP XDG_SESSION_TYPE \
+  XDG_MENU_PREFIX GTK_MODULES NO_AT_BRIDGE QT_ACCESSIBILITY QT_LINUX_ACCESSIBILITY_ALWAYS_ON \
+  ACCESSIBILITY_ENABLED BROWSER HOME USER LOGNAME || true
+xfconf-query -c xfwm4 -p /general/use_compositing -n -t bool -s false || true
+exec xfce4-session

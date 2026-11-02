@@ -1,0 +1,6 @@
+#!/bin/bash
+# AT-SPI accessibility bus launcher (owns org.a11y.Bus on the session bus).
+. /usr/local/lib/dotbox/common.sh
+wait_for "X display" 30 x_up || exit 1
+wait_for "session bus" 30 bus_up || exit 1
+exec /usr/libexec/at-spi-bus-launcher --launch-immediately

@@ -2,7 +2,8 @@ import { describe, expect, it } from "vitest";
 
 import { readConfig } from "./config.ts";
 import { AccessPolicy, RateLimiter } from "./policy.ts";
-import { cardMessage, chunkText, MAX_CONTENT } from "./render.ts";
+import { withBotsCache, type DotboxApi } from "./dotbox-api.ts";
+import { cardMessage, chunkText, MAX_CHUNKS, MAX_CONTENT } from "./render.ts";
 import { memoryLinkStore } from "./state.ts";
 
 describe("chunkText", () => {
@@ -27,6 +28,35 @@ describe("chunkText", () => {
       expect((chunk.match(/^```/gm) ?? []).length % 2).toBe(0);
     }
     expect(chunks[1]!.startsWith("```ts\n")).toBe(true);
+  });
+});
+
+describe("chunkText on hostile input", () => {
+  it("terminates on a fence whose opening line fills a whole message", () => {
+    for (const fence of [1892, 1895, 1896, 1900, 5000]) {
+      const chunks = chunkText(`\`\`\`${"a".repeat(fence)}\n${"b".repeat(5000)}`);
+      expect(chunks.length).toBeLessThanOrEqual(MAX_CHUNKS);
+      for (const chunk of chunks) expect(chunk.length).toBeLessThanOrEqual(2000);
+    }
+  });
+
+  it("sends at most MAX_CHUNKS messages and points to Dotbox for the rest", () => {
+    const chunks = chunkText("word ".repeat(20_000));
+    expect(chunks).toHaveLength(MAX_CHUNKS);
+    expect(chunks.at(-1)).toMatch(/Open this conversation in Dotbox/);
+  });
+});
+
+describe("withBotsCache", () => {
+  it("asks the server once per interval however many followers poll", async () => {
+    let calls = 0;
+    let now = 0;
+    const api = withBotsCache({ bots: async () => { calls += 1; return []; } } as unknown as DotboxApi, 1000, () => now);
+    await Promise.all([api.bots(), api.bots(), api.bots()]);
+    expect(calls).toBe(1);
+    now = 1000;
+    await api.bots();
+    expect(calls).toBe(2);
   });
 });
 
@@ -92,6 +122,10 @@ describe("readConfig", () => {
     expect(config.ownerIds).toEqual(["111111", "222222"]);
     expect(config.serverUrl).toBe("http://127.0.0.1:8799");
     expect(config.rateLimit).toBe(5);
+  });
+
+  it("refuses a public bot that is the owners' computer bot", () => {
+    expect(() => readConfig({ ...env, DOTBOX_BOT_ID: "b1", DOTBOX_PUBLIC_BOT_ID: "b1" })).toThrow(/separate bot/);
   });
 
   it("refuses plain http to another computer, and a setup with no owner", () => {
