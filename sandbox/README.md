@@ -12,6 +12,7 @@ live-view link.
 | Desktop | Xvfb on `DISPLAY=:0` (`SCREEN_GEOMETRY`, default `1440x900x24`, no X auth, no TCP), XFCE with xfwm4 compositing **off**, D-Bus session bus, AT-SPI bus |
 | User | `bot` (uid 1000, passwordless sudo, `HOME=/home/bot`); the desktop runs as `bot` |
 | Pixel tools | `xdotool`, `xclip`, `scrot`, `imagemagick` (`import`), `xdg-open`, `base64`, `curl` |
+| Fonts | DejaVu, Liberation, Noto CJK, Noto Color Emoji, Indic (`fonts-indic`), so pages in those scripts are readable in screenshots |
 | Browser | Google Chrome stable via `/usr/local/bin/dotbox-browser`, which is also the default browser (`xdg-open`, `x-www-browser`, `$BROWSER`, XFCE menu) |
 | Agents | Node 22, `agent-desktop@1.0.2`, `agent-browser@0.37.0` |
 | Live view | x11vnc on `127.0.0.1:5900`, noVNC/websockify on `:6080` (`/` redirects to `vnc.html?autoconnect=1&resize=scale`) |
@@ -32,7 +33,8 @@ live-view link.
   `~bot/.cache/dotbox/chrome.log`). Chrome runs with `--force-renderer-accessibility`,
   `--remote-debugging-port=9222 --remote-debugging-address=127.0.0.1`,
   `--user-data-dir=/home/bot/.config/dotbox-chrome` and `--password-store=basic`. If Chrome is
-  already running, the call opens the URL in it. Connect with `agent-browser --cdp 9222 ...`.
+  already running, the call opens the URL in it. If it is not, the call first clears the profile's
+  stale `Singleton*` lock, which after a resume can name another host and block Chrome. Connect with `agent-browser --cdp 9222 ...`.
 - **`/usr/local/bin/dotbox-health`** prints `{"display","dbus","atspi","vnc"}` and exits 0 when
   all four are up. It is also the Docker `HEALTHCHECK`.
 - **`/usr/local/bin/dotbox-desktop-start [timeout=60]`** is idempotent: it (re)starts the stack and

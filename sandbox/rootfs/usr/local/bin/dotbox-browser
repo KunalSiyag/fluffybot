@@ -37,6 +37,12 @@ fi
 
 profile="$HOME/.config/dotbox-chrome"
 mkdir -p "$profile" "$HOME/.cache/dotbox"
+# Chrome's profile lock records hostname and pid. After an Agentbox pause/resume
+# (or a disk restored on another host) no Chrome is running but the lock names the
+# old host, and Chrome refuses the profile as "in use on another computer".
+if ! pgrep -u "$(id -u)" -x chrome >/dev/null 2>&1; then
+  rm -f "$profile"/SingletonLock "$profile"/SingletonCookie "$profile"/SingletonSocket
+fi
 flags=(
   --force-renderer-accessibility
   --no-first-run

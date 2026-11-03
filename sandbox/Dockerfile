@@ -25,6 +25,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
       xvfb x11-xserver-utils x11-utils \
       xfce4-session xfwm4 xfce4-panel xfdesktop4 xfce4-settings xfconf thunar mousepad xfce4-terminal \
       adwaita-icon-theme hicolor-icon-theme fonts-dejavu-core fonts-liberation \
+      fonts-noto-cjk fonts-noto-color-emoji fonts-indic \
       at-spi2-core libatk-adaptor libatk-bridge2.0-0t64 \
       xdotool xclip scrot imagemagick xdg-utils coreutils \
       x11vnc novnc python3-websockify \
