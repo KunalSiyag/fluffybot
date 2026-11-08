@@ -77,7 +77,28 @@ DOTBOX_BOT_TITLE=Dotbox            # optional; the first-boot bot's name
 
 The inference key arrives as `GMI_MAAS_API_KEY` (and the endpoint as `GMI_MAAS_BASE_URL`), injected by GMI into every
 container task; the launcher maps them onto `OPENAI_COMPAT_API_KEY`/`OPENAI_COMPAT_URL`. Off GMI, set those two
-yourself.
+yourself. (The task object's `maas_key_injected` flag reads `false` even when injection happened — trust the
+launcher's `Inference:` log line, not the flag.)
+
+On GMI the deploy is two v1 calls (the v2 SDK manages sandboxes, not long-running containers):
+
+```sh
+# once: the deployment (image + env)
+curl -X POST https://api.gmi-serving.com/v1/agents/deployments \
+  -H "Authorization: Bearer $GMI_AGENTBOX_API_KEY" -H 'content-type: application/json' -d '{
+    "title": "dotbox", "image_url": "docker.io/<you>/dotbox:<tag>",
+    "idc": "us-central-iowa1", "instance_type": "gmi.container.intel.x4660.large",
+    "runtime": "container", "deployment_type": "gmi-ce", "assign_public_ip": false,
+    "env": [{"name": "DISCORD_BOT_TOKEN", "value": "…", "secret": true}, …]}'
+
+# the running container (bills until the task is deleted)
+curl -X POST https://api.gmi-serving.com/v1/agents/deployments/dotbox/tasks \
+  -H "Authorization: Bearer $GMI_AGENTBOX_API_KEY" -H 'content-type: application/json' -d '{
+    "idc_name": "us-central-iowa1", "instance_type": "gmi.container.intel.x4660.large",
+    "display_name": "dotbox-1", "assign_public_ip": false}'
+
+# watch it: GET /v1/agents/deployments/dotbox/tasks, then GET /v1/agents/tasks/<task_id>/logs
+```
 
 No inbound port is needed for Discord. To reach the web app, use Tailscale or a tunnel. Don't expose port 8799.
 
