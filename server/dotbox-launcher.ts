@@ -48,8 +48,18 @@ export function launchPlan(env: NodeJS.ProcessEnv, stateDir: string, adapterToke
   } else {
     notes.push("Cloud computers: off (set GMI_AGENTBOX_API_KEY and DOTBOX_AGENTBOX_AGENT to turn them on).");
   }
-  // The server never needs the Agentbox key or the Discord token; keep each secret in the one process that uses it.
-  for (const name of ["GMI_AGENTBOX_API_KEY", "DISCORD_BOT_TOKEN"]) delete serverEnv[name];
+  // GMI injects the inference key into every container task; the server speaks OPENAI_COMPAT_*.
+  if (!env.OPENAI_COMPAT_API_KEY?.trim() && env.GMI_MAAS_API_KEY?.trim()) {
+    serverEnv.OPENAI_COMPAT_API_KEY = env.GMI_MAAS_API_KEY.trim();
+    notes.push("Inference: the injected GMI_MAAS_API_KEY supplies OPENAI_COMPAT_API_KEY.");
+  }
+  if (!env.OPENAI_COMPAT_URL?.trim() && env.GMI_MAAS_BASE_URL?.trim()) {
+    serverEnv.OPENAI_COMPAT_URL = env.GMI_MAAS_BASE_URL.trim();
+  }
+
+  // The server never needs the Agentbox key, the Discord token, or the injected key under its GMI name; keep each
+  // secret in the one process that uses it.
+  for (const name of ["GMI_AGENTBOX_API_KEY", "DISCORD_BOT_TOKEN", "GMI_MAAS_API_KEY"]) delete serverEnv[name];
 
   let bridge: LaunchPlan["bridge"] = null;
   if (env.DISCORD_BOT_TOKEN?.trim()) {
@@ -108,6 +118,44 @@ export function supervise(name: string, start: () => ChildProcess, log: (line: s
   };
 }
 
+/** The one bot this container exists to run, created on a fresh home. The marker keeps a bot the owner deleted deleted. */
+export async function ensureBot(port: string, env: NodeJS.ProcessEnv, markerFile: string, log: (line: string) => void): Promise<void> {
+  if (existsSync(markerFile)) return;
+  const api = `http://127.0.0.1:${port}`;
+  try {
+    const listed = await fetch(`${api}/api/bots`, { signal: AbortSignal.timeout(10_000) });
+    if (!listed.ok) {
+      log(`bot provisioning: listing bots failed (${listed.status}); retrying on the next start`);
+      return;
+    }
+    const body = (await listed.json()) as { bots?: unknown[] };
+    if (!Array.isArray(body.bots)) {
+      log("bot provisioning: unexpected /api/bots response; retrying on the next start");
+      return;
+    }
+    if (body.bots.length > 0) {
+      writeFileSync(markerFile, "present\n", { mode: 0o600 });
+      return;
+    }
+    const title = env.DOTBOX_BOT_TITLE?.trim() || "Dotbox";
+    const model = env.OPENAI_COMPAT_MODEL?.trim();
+    const created = await fetch(`${api}/api/bots`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ name: title, ...(model ? { model: `openaiCompat/${model}` } : {}), approvalMode: "ask", computer: "cloud" }),
+      signal: AbortSignal.timeout(10_000),
+    });
+    if (created.ok) {
+      log(`created the "${title}" bot: cloud computer, ask approvals${model ? `, model ${model}` : ""}.`);
+      writeFileSync(markerFile, "created\n", { mode: 0o600 });
+    } else {
+      log(`bot provisioning: creation failed (${created.status}): ${(await created.text()).slice(0, 200)}`);
+    }
+  } catch (error) {
+    log(`bot provisioning failed: ${error instanceof Error ? error.message : String(error)}`);
+  }
+}
+
 async function waitForServer(port: string, budgetMs = 180_000): Promise<boolean> {
   const deadline = Date.now() + budgetMs;
   while (Date.now() < deadline) {
@@ -137,9 +185,21 @@ async function main() {
   if (plan.adapter) children.push(supervise("agentbox adapter", node("agentbox/main.js", plan.adapter.env), log));
   children.push(supervise("server", node("server-launcher.js", plan.serverEnv), log));
 
+  const stop = () => {
+    for (const child of children) child.stop();
+    setTimeout(() => process.exit(0), 5_000).unref();
+  };
+  process.once("SIGTERM", stop);
+  process.once("SIGINT", stop);
+
+  const port = env.OMB_PORT?.trim() || "8799";
+  if (await waitForServer(port)) {
+    await ensureBot(port, plan.serverEnv, join(stateDir, "bot-provisioned"), log);
+  } else {
+    log("the server did not answer within 3 minutes; continuing without bot provisioning");
+  }
+
   if (plan.bridge) {
-    const port = env.OMB_PORT?.trim() || "8799";
-    if (!(await waitForServer(port))) log("the server did not answer within 3 minutes; starting the Discord bridge anyway");
     const { tokenFile, env: bridgeEnv } = plan.bridge;
     const startBridge = node("discord-bridge/main.js", bridgeEnv);
     children.push(supervise("discord bridge", () => {
@@ -153,13 +213,6 @@ async function main() {
       return startBridge();
     }, log));
   }
-
-  const stop = () => {
-    for (const child of children) child.stop();
-    setTimeout(() => process.exit(0), 5_000).unref();
-  };
-  process.once("SIGTERM", stop);
-  process.once("SIGINT", stop);
 }
 
 if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {

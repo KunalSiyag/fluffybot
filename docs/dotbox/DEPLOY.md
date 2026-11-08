@@ -18,7 +18,7 @@ Phone (Discord) ─► dotbox container ─► GMI inference (api.gmi-serving.co
 
 | Key | Where to get it | Goes in |
 |---|---|---|
-| GMI **inference** API key | Console → Inference → API Keys | `OPENAI_COMPAT_API_KEY` |
+| GMI **inference** API key | Console → Inference → API Keys | `OPENAI_COMPAT_API_KEY` — on a GMI container deployment the platform injects it as `GMI_MAAS_API_KEY` and the launcher maps it; don't set it yourself |
 | GMI **compute** API key | Console → Compute → Access → API Keys | `GMI_AGENTBOX_API_KEY` |
 | Discord bot token and app id | Discord developer portal (see [DISCORD.md](DISCORD.md)) | `DISCORD_BOT_TOKEN`, `DISCORD_APP_ID` |
 | Your Discord user id | Discord → Developer Mode → Copy User ID | `DISCORD_OWNER_IDS` |
@@ -64,8 +64,7 @@ at `/data` and these env vars:
 
 ```sh
 OPENAI_COMPAT_URL=https://api.gmi-serving.com/v1
-OPENAI_COMPAT_API_KEY=…            # inference key
-OPENAI_COMPAT_MODEL=x-ai/grok-4.5
+OPENAI_COMPAT_MODEL=openai/gpt-6-astra
 GMI_AGENTBOX_API_KEY=…             # compute key
 GMI_AGENTBOX_API_VERSION=v2        # default; v1 is the legacy Agentbox gateway
 DOTBOX_AGENTBOX_AGENT=…            # template name from step 1
@@ -73,8 +72,12 @@ DOTBOX_AGENTBOX_RESUME_CMD=/usr/local/bin/dotbox-desktop-start
 DISCORD_BOT_TOKEN=…
 DISCORD_APP_ID=…
 DISCORD_OWNER_IDS=…
-OMB_LOOPBACK_TRUST=service         # recommended once your bot exists: see "Hardening"
+DOTBOX_BOT_TITLE=Dotbox            # optional; the first-boot bot's name
 ```
+
+The inference key arrives as `GMI_MAAS_API_KEY` (and the endpoint as `GMI_MAAS_BASE_URL`), injected by GMI into every
+container task; the launcher maps them onto `OPENAI_COMPAT_API_KEY`/`OPENAI_COMPAT_URL`. Off GMI, set those two
+yourself.
 
 No inbound port is needed for Discord. To reach the web app, use Tailscale or a tunnel. Don't expose port 8799.
 
@@ -82,24 +85,28 @@ No inbound port is needed for Discord. To reach the web app, use Tailscale or a 
 The web app is at <http://localhost:8080>.
 
 The launcher logs what it turned on, for example `Cloud computers: GMI Agentbox through the local adapter.` and
-`Discord: on.`. On first boot it mints the bridge's client-scope token into `/data/.openmausbot/dotbox/`.
+`Discord: on.`. On first boot it mints the bridge's client-scope token into `/data/.openmausbot/dotbox/` and, on a
+home with no bots, creates the Dotbox bot (name from `DOTBOX_BOT_TITLE`, model from `OPENAI_COMPAT_MODEL`, computer
+**Cloud**, approvals **Ask**) — GMI containers have no exec, so this can't be a manual step. A marker file keeps a bot
+the owner deleted from being recreated.
 
 ## 4. Make the bot
 
-Open the web app, or use the CLI inside the container:
+First boot makes it (above). To make another one by hand, open the web app, or use the CLI inside the container:
 
 ```sh
-node dist-server/openmausbot.js new-bot Dotbox --title "Your agent, with its own computer" --model openaiCompat/x-ai/grok-4.5
+node dist-server/openmausbot.js new-bot Dotbox --title "Your agent, with its own computer" --model openaiCompat/openai/gpt-6-astra
 ```
 
 In the bot's settings, set **Computer → Cloud** and the approval mode to **Ask**. Then mention the bot on Discord.
 
 ## Hardening
 
-- **Loopback trust.** The server trusts loopback callers as the owner by default. After setup, set
-  `OMB_LOOPBACK_TRUST=service` so a process inside the container gets only the service routes (docs/self-hosting.md).
-  The bridge uses its own client token, so it keeps working. The launcher can only mint that token while loopback is
-  trusted: mint it first, or pair with a code from Settings → Phone into `OPENMAUSBOT_TOKEN_FILE`.
+- **Loopback trust.** The server trusts loopback callers as the owner by default, and first boot depends on that: the
+  launcher mints the bridge's token and creates the bot over loopback, and on GMI there is no exec to do either by
+  hand. With no inbound port published, loopback is reachable only from inside the container, so leave
+  `OMB_LOOPBACK_TRUST` unset there. On a Docker host you control, you can set `OMB_LOOPBACK_TRUST=service` after the
+  token file and the bot exist (docs/self-hosting.md); the bridge keeps working on its own client token.
 - **Ask, always, from Discord.** Every conversation the bridge opens uses approval mode Ask. Owners' taps are the only
   approvals.
 - **The public bot gets no computer.** If you set `DOTBOX_PUBLIC_BOT_ID`, keep that bot's computer off.

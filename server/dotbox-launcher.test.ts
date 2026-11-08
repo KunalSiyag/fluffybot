@@ -1,10 +1,11 @@
-import { mkdtempSync, readFileSync, statSync } from "node:fs";
+import { createServer } from "node:http";
+import { existsSync, mkdtempSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import { describe, expect, it } from "vitest";
 
-import { launchPlan, readOrCreateSecret } from "./dotbox-launcher.ts";
+import { ensureBot, launchPlan, readOrCreateSecret } from "./dotbox-launcher.ts";
 
 const base = { OPENAI_COMPAT_URL: "https://api.gmi-serving.com/v1", OPENAI_COMPAT_API_KEY: "gmi-inference" };
 
@@ -73,3 +74,96 @@ describe("readOrCreateSecret", () => {
     expect(readFileSync(path, "utf8").trim()).toBe(first);
   });
 });
+
+describe("launchPlan inference key", () => {
+  it("maps the GMI-injected key and base URL onto OPENAI_COMPAT_* when those are unset", () => {
+    const plan = launchPlan({ GMI_MAAS_API_KEY: " maas-key ", GMI_MAAS_BASE_URL: "https://maas.example/v1" }, "/d", "s");
+    expect(plan.serverEnv.OPENAI_COMPAT_API_KEY).toBe("maas-key");
+    expect(plan.serverEnv.OPENAI_COMPAT_URL).toBe("https://maas.example/v1");
+    expect(plan.serverEnv.GMI_MAAS_API_KEY).toBeUndefined();
+    expect(plan.notes.join(" ")).toMatch(/GMI_MAAS_API_KEY/);
+  });
+
+  it("keeps an explicit OPENAI_COMPAT_API_KEY and never leaks the injected key to a child", () => {
+    const plan = launchPlan(
+      { ...base, GMI_MAAS_API_KEY: "maas-key", GMI_AGENTBOX_API_KEY: "compute", DOTBOX_AGENTBOX_AGENT: "a", DISCORD_BOT_TOKEN: "d" }, "/d", "s");
+    expect(plan.serverEnv.OPENAI_COMPAT_API_KEY).toBe("gmi-inference");
+    expect(plan.serverEnv.GMI_MAAS_API_KEY).toBeUndefined();
+    expect(plan.adapter?.env.GMI_MAAS_API_KEY).toBeUndefined();
+    expect(plan.bridge?.env.GMI_MAAS_API_KEY).toBeUndefined();
+  });
+});
+
+describe("ensureBot", () => {
+  function fakeServer(handler: (req: { method: string; body: unknown }, res: import("node:http").ServerResponse) => void) {
+    const requests: Array<{ method: string; body: unknown }> = [];
+    const server = createServer((req, res) => {
+      let raw = "";
+      req.on("data", (chunk) => (raw += chunk));
+      req.on("end", () => {
+        const parsed = { method: req.method ?? "", body: raw ? JSON.parse(raw) : undefined };
+        requests.push(parsed);
+        handler(parsed, res);
+      });
+    });
+    return new Promise<{ port: string; requests: typeof requests; close(): void }>((resolve) => {
+      server.listen(0, "127.0.0.1", () => {
+        const address = server.address();
+        if (!address || typeof address === "string") throw new Error("no port");
+        resolve({ port: String(address.port), requests, close: () => server.close() });
+      });
+    });
+  }
+
+  it("creates the Dotbox bot on a fresh home and marks the home provisioned", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "dotbox-"));
+    const marker = join(dir, "bot-provisioned");
+    const srv = await fakeServer((req, res) => {
+      if (req.method === "GET") { res.end(JSON.stringify({ bots: [] })); return; }
+      res.statusCode = 200;
+      res.end(JSON.stringify({ bot: { id: "b1" } }));
+    });
+    const lines: string[] = [];
+    await ensureBot(srv.port, { DOTBOX_BOT_TITLE: "Dotbox", OPENAI_COMPAT_MODEL: "openai/gpt-6-astra" }, marker, (l) => lines.push(l));
+    expect(srv.requests.map((r) => r.method)).toEqual(["GET", "POST"]);
+    expect(srv.requests[1].body).toEqual({ name: "Dotbox", model: "openaiCompat/openai/gpt-6-astra", approvalMode: "ask", computer: "cloud" });
+    expect(readFileSync(marker, "utf8").trim()).toBe("created");
+    expect(lines.join(" ")).toMatch(/created the "Dotbox" bot/);
+    srv.close();
+  });
+
+  it("does nothing when the home already has a bot, and remembers that", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "dotbox-"));
+    const marker = join(dir, "bot-provisioned");
+    const srv = await fakeServer((_req, res) => res.end(JSON.stringify({ bots: [{ id: "b1" }] })));
+    await ensureBot(srv.port, {}, marker, () => {});
+    expect(srv.requests.map((r) => r.method)).toEqual(["GET"]);
+    expect(readFileSync(marker, "utf8").trim()).toBe("present");
+    srv.close();
+  });
+
+  it("leaves no marker when creation fails, so the next start retries", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "dotbox-"));
+    const marker = join(dir, "bot-provisioned");
+    const srv = await fakeServer((req, res) => {
+      if (req.method === "GET") { res.end(JSON.stringify({ bots: [] })); return; }
+      res.statusCode = 500;
+      res.end("boom");
+    });
+    const lines: string[] = [];
+    await ensureBot(srv.port, {}, marker, (l) => lines.push(l));
+    expect(existsSync(marker)).toBe(false);
+    expect(lines.join(" ")).toMatch(/creation failed \(500\)/);
+    srv.close();
+  });
+
+  it("never touches the server when the marker says the home was provisioned", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "dotbox-"));
+    const marker = join(dir, "bot-provisioned");
+    writeFileSync(marker, "created\n");
+    await ensureBot("1", {}, marker, () => {
+      throw new Error("must not log");
+    });
+  });
+});
+
