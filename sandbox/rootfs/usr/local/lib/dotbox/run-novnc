@@ -1,6 +1,7 @@
 #!/bin/bash
 # noVNC web client + websocket proxy on :${NOVNC_PORT:-6080} -> x11vnc 127.0.0.1:5900.
-# Public (0.0.0.0) only when a VNC password is configured; otherwise 127.0.0.1.
+# Public (0.0.0.0) only when a VNC password is configured; otherwise 127.0.0.1. Note
+# 127.0.0.1 is still reachable through GMI's per-port proxy: the password is the lock.
 . /usr/local/lib/dotbox/common.sh
 wait_for "x11vnc" 60 port_up 5900 || exit 1
 listen=127.0.0.1

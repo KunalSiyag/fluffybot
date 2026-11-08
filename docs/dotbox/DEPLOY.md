@@ -156,9 +156,12 @@ In the bot's settings, set **Computer → Cloud** and the approval mode to **Ask
   phone links — leave off).
 - **Size.** On v2, `DOTBOX_AGENTBOX_INSTANCE` is ignored: sizing is fixed by the Template's product.
 - **Egress.** Sandboxes share a data-center egress IP, and some sites block cloud IPs.
-- **The noVNC link is view-only-ish on GMI.** The per-port URL `https://6080-…` serves plain HTTPS but the proxy
-  drops WebSocket upgrades, so noVNC's "connect" fails there. Watch the bot's screen from the app's screen panel
-  instead; for the raw VNC desktop, put the sandbox on your tailnet (sandbox/README.md).
+- **The noVNC link works on GMI — and is public.** `https://6080-{sandbox_key}.{domain}/vnc.html` reaches the
+  sandbox's VNC, keyboard and mouse included, for anyone who has the URL; the proxy even reaches loopback-bound
+  listeners. The image therefore always locks VNC with a password: `DOTBOX_VNC_PASSWORD` when the launch
+  environment carries it, otherwise a random one printed to the sandbox's logs (account-private). VNC auth uses
+  only the password's first 8 characters. The app's screen panel stays the primary view; prefer it, and treat the
+  6080 URL itself as a secret.
 
 ## Test without keys
 

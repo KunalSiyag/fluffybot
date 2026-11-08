@@ -81,9 +81,12 @@ header, which a phone browser cannot add, so a link needs a proxy that adds it.
 - Pause took 3 s, resume was immediate, and in this IDC running processes survived the pause (the desktop was still
   healthy; `dotbox-desktop-start` returned in 220 ms). Do not rely on it: the docs say a resume is a cold start.
 - The detail response carries `lifecycle:{auto_resume, on_timeout:"kill"}`, `end_at` and `latest_operation`.
-- The per-port URL `https://{port}-{sandbox_key}.{domain}` proxies plain HTTPS only: WebSocket upgrades fail
-  (h1 upgrade → 502; over h2 the upgrade headers are dropped, so websockify answers its file-server 404). noVNC's
-  `/websockify` therefore never connects through it (seen 2026-11-08).
+- The per-port URL `https://{port}-{sandbox_key}.{domain}` passes WebSocket upgrades (h1 → 101, binary subprotocol
+  flows; noVNC's `/websockify` connects, seen 2026-11-08). It also reaches **loopback-bound** listeners: binding a
+  service to 127.0.0.1 in the sandbox does NOT hide it from the public per-port URL. Treat every listening port as
+  public and give each its own auth — a passwordless x11vnc on 127.0.0.1 was reachable and offered RFB security
+  type 1 (None) to the internet until the image was fixed to always set a password. Chrome's CDP (127.0.0.1:9222)
+  is saved only by Chrome's own Host-header guard (500 "Host header is specified..."), not by the binding.
 - Template limits seen live: `description` ≤ 256 chars (400 otherwise); delete is 409 `still referenced by an active
   resource` while any sandbox launched from it exists, even paused; after a delete the name stays reserved for ~10 s.
 

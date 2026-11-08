@@ -1,5 +1,8 @@
 #!/bin/bash
 # VNC server on 127.0.0.1:5900 for display :0; only websockify (noVNC) talks to it.
+# -nopw is a fallback for a missing password file, not a mode: on GMI the per-port
+# proxy reaches loopback, so a passwordless VNC would be world-readable. The
+# entrypoint always writes the file (random password when VNC_PASSWORD is unset).
 . /usr/local/lib/dotbox/common.sh
 wait_for "X display" 30 x_up || exit 1
 auth=(-nopw)
