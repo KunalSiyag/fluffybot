@@ -156,6 +156,32 @@ export async function ensureBot(port: string, env: NodeJS.ProcessEnv, markerFile
   }
 }
 
+/** A remote browser signs in with a one-time code typed at /pair. Log one per boot: the task logs are the only
+ * console a GMI container has. Whoever redeems a code first gets the session, so the logs stay account-private —
+ * the same trust as `openmausbot serve` printing it on a host terminal. */
+export async function logPairingCode(port: string, log: (line: string) => void): Promise<void> {
+  try {
+    const res = await fetch(`http://127.0.0.1:${port}/api/auth/pairing`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ label: "dotbox owner" }),
+      signal: AbortSignal.timeout(10_000),
+    });
+    if (!res.ok) {
+      log(`pairing code: minting failed (${res.status})`);
+      return;
+    }
+    const body = (await res.json()) as { code?: string; expiresAt?: number };
+    if (!body.code) {
+      log("pairing code: the server answered without a code");
+      return;
+    }
+    log(`pairing code for the web app: ${body.code} (single use, expires ${new Date(body.expiresAt ?? 0).toLocaleTimeString()}) — open /pair on this server's address and type it`);
+  } catch (error) {
+    log(`pairing code: ${error instanceof Error ? error.message : String(error)}`);
+  }
+}
+
 async function waitForServer(port: string, budgetMs = 180_000): Promise<boolean> {
   const deadline = Date.now() + budgetMs;
   while (Date.now() < deadline) {
@@ -195,6 +221,7 @@ async function main() {
   const port = env.OMB_PORT?.trim() || "8799";
   if (await waitForServer(port)) {
     await ensureBot(port, plan.serverEnv, join(stateDir, "bot-provisioned"), log);
+    await logPairingCode(port, log);
   } else {
     log("the server did not answer within 3 minutes; continuing without bot provisioning");
   }

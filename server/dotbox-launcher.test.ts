@@ -5,7 +5,7 @@ import { join } from "node:path";
 
 import { describe, expect, it } from "vitest";
 
-import { ensureBot, launchPlan, readOrCreateSecret } from "./dotbox-launcher.ts";
+import { ensureBot, launchPlan, logPairingCode, readOrCreateSecret } from "./dotbox-launcher.ts";
 
 const base = { OPENAI_COMPAT_URL: "https://api.gmi-serving.com/v1", OPENAI_COMPAT_API_KEY: "gmi-inference" };
 
@@ -164,6 +164,38 @@ describe("ensureBot", () => {
     await ensureBot("1", {}, marker, () => {
       throw new Error("must not log");
     });
+  });
+});
+
+describe("logPairingCode", () => {
+  it("posts a labelled pairing request and logs the code with its expiry", async () => {
+    const requests: Array<{ method: string; body: unknown }> = [];
+    const server = createServer((req, res) => {
+      let raw = "";
+      req.on("data", (chunk) => (raw += chunk));
+      req.on("end", () => {
+        requests.push({ method: req.method ?? "", body: raw ? JSON.parse(raw) : undefined });
+        res.end(JSON.stringify({ code: "ABCD-EFGH", expiresAt: Date.now() + 300_000 }));
+      });
+    });
+    const port = await new Promise<string>((resolve) => {
+      server.listen(0, "127.0.0.1", () => {
+        const address = server.address();
+        if (!address || typeof address === "string") throw new Error("no port");
+        resolve(String(address.port));
+      });
+    });
+    const lines: string[] = [];
+    await logPairingCode(port, (l) => lines.push(l));
+    expect(requests).toEqual([{ method: "POST", body: { label: "dotbox owner" } }]);
+    expect(lines.join(" ")).toMatch(/pairing code for the web app: ABCD-EFGH/);
+    server.close();
+  });
+
+  it("logs a failure line instead of throwing", async () => {
+    const lines: string[] = [];
+    await logPairingCode("1", (l) => lines.push(l));
+    expect(lines.join(" ")).toMatch(/pairing code:/);
   });
 });
 
