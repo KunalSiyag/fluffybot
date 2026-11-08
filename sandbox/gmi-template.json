@@ -6,6 +6,6 @@
     "source": { "type": "image", "image": "docker.io/<you>/dotbox-sandbox:<tag>" },
     "envs": { "VNC_PASSWORD": "change-me", "SCREEN_GEOMETRY": "1440x900x24" }
   },
-  "description": "Dotbox bot computer: Ubuntu 24.04, Xvfb :0 + XFCE (no compositing), AT-SPI, Google Chrome (CDP 127.0.0.1:9222), agent-desktop 1.0.2, agent-browser 0.37.0, xdotool/scrot/xclip. noVNC live view on port 6080 (VNC_PASSWORD is the only lock). Run dotbox-desktop-start after resume.",
+  "description": "Dotbox bot computer: Ubuntu 24.04, Xvfb :0 + XFCE, AT-SPI, Chrome (CDP 127.0.0.1:9222), agent-desktop, agent-browser. noVNC on 6080; VNC_PASSWORD is the only lock. Run dotbox-desktop-start after resume.",
   "labels": { "dotbox": "sandbox" }
 }
