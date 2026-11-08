@@ -195,7 +195,12 @@ HEALTHCHECK --interval=30s --timeout=5s --start-period=20s --retries=3 \
 CMD ["node", "dist-server/server-launcher.js"]
 
 # Dotbox: the server plus the GMI Agentbox adapter and the Discord bridge, each started when configured
-# (server/dotbox-launcher.ts). Build with --target dotbox; see docs/dotbox/DEPLOY.md.
+# (server/dotbox-launcher.ts). The launcher also runs the Caddy edge (deploy/dotbox/Caddyfile) on
+# 0.0.0.0:8080, the only port a platform proxy may map. Build with --target dotbox; see docs/dotbox/DEPLOY.md.
 FROM server AS dotbox
 LABEL org.opencontainers.image.title="Dotbox"
+COPY --from=edge /caddy /usr/local/bin/caddy
+COPY deploy/dotbox/Caddyfile /app/dotbox.Caddyfile
+RUN caddy validate --config /app/dotbox.Caddyfile --adapter caddyfile
+EXPOSE 8080
 CMD ["node", "dist-server/dotbox-launcher.js"]

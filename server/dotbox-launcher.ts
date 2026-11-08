@@ -15,6 +15,8 @@ export interface LaunchPlan {
   serverEnv: NodeJS.ProcessEnv;
   adapter: { env: NodeJS.ProcessEnv } | null;
   bridge: { env: NodeJS.ProcessEnv; tokenFile: string } | null;
+  /** The Caddy edge: the only listener the network may reach (deploy/dotbox/Caddyfile). */
+  edge: { port: string };
   notes: string[];
 }
 
@@ -76,7 +78,7 @@ export function launchPlan(env: NodeJS.ProcessEnv, stateDir: string, adapterToke
   } else {
     notes.push("Discord: off (set DISCORD_BOT_TOKEN, DISCORD_APP_ID and DISCORD_OWNER_IDS).");
   }
-  return { serverEnv, adapter, bridge, notes };
+  return { serverEnv, adapter, bridge, edge: { port: env.DOTBOX_EDGE_PORT?.trim() || "8080" }, notes };
 }
 
 export function readOrCreateSecret(path: string): string {
@@ -210,6 +212,23 @@ async function main() {
   const children: Array<{ stop(): void }> = [];
   if (plan.adapter) children.push(supervise("agentbox adapter", node("agentbox/main.js", plan.adapter.env), log));
   children.push(supervise("server", node("server-launcher.js", plan.serverEnv), log));
+
+  // The edge runs as this user with no secrets: it only ever forwards to loopback.
+  const edgeBin = env.DOTBOX_EDGE_BIN?.trim() || "/usr/local/bin/caddy";
+  if (existsSync(edgeBin)) {
+    children.push(supervise("edge", () => spawn(edgeBin, ["run", "--config", join(here, "..", "dotbox.Caddyfile"), "--adapter", "caddyfile"], {
+      env: {
+        PATH: env.PATH ?? "/usr/local/bin:/usr/bin:/bin",
+        HOME: "/tmp/omb-edge",
+        XDG_DATA_HOME: "/tmp/omb-edge/data",
+        XDG_CONFIG_HOME: "/tmp/omb-edge/config",
+        DOTBOX_EDGE_PORT: plan.edge.port,
+      },
+      stdio: "inherit",
+    }), log));
+  } else {
+    log(`edge: ${edgeBin} is not in this image; the web app stays on loopback`);
+  }
 
   const stop = () => {
     for (const child of children) child.stop();

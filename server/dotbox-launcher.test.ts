@@ -56,6 +56,11 @@ describe("launchPlan", () => {
     expect(plan.notes.join(" ")).toMatch(/DOTBOX_AGENTBOX_AGENT/);
   });
 
+  it("always runs the edge on 8080 unless DOTBOX_EDGE_PORT says otherwise", () => {
+    expect(launchPlan(base, "/d", "s").edge.port).toBe("8080");
+    expect(launchPlan({ ...base, DOTBOX_EDGE_PORT: "9090" }, "/d", "s").edge.port).toBe("9090");
+  });
+
   it("gives the bridge the local server, a token file and a state file on the data volume", () => {
     const plan = launchPlan({ ...base, DISCORD_BOT_TOKEN: "discord", OMB_PORT: "9000" }, "/data/dotbox", "s");
     expect(plan.bridge?.env.OPENMAUSBOT_URL).toBe("http://127.0.0.1:9000");
