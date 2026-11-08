@@ -91,16 +91,23 @@ curl -X POST https://api.gmi-serving.com/v1/agents/deployments \
     "runtime": "container", "deployment_type": "gmi-ce", "assign_public_ip": false,
     "env": [{"name": "DISCORD_BOT_TOKEN", "value": "…", "secret": true}, …]}'
 
-# the running container (bills until the task is deleted)
+# the running container (bills until the task is deleted); the web port gives the task its public URL
 curl -X POST https://api.gmi-serving.com/v1/agents/deployments/dotbox/tasks \
   -H "Authorization: Bearer $GMI_AGENTBOX_API_KEY" -H 'content-type: application/json' -d '{
     "idc_name": "us-central-iowa1", "instance_type": "gmi.container.intel.x4660.large",
-    "display_name": "dotbox-1", "assign_public_ip": false}'
+    "display_name": "dotbox-1", "assign_public_ip": true}'
+
+# the deployment carries the port map (PATCH it in, or include it in the create body):
+#   "ports": [{"container_port": 8080, "application_name": "web", "protocol": "HTTPS/1.1"}]
 
 # watch it: GET /v1/agents/deployments/dotbox/tasks, then GET /v1/agents/tasks/<task_id>/logs
 ```
 
-No inbound port is needed for Discord. To reach the web app, use Tailscale or a tunnel. Don't expose port 8799.
+No inbound port is needed for Discord. The web app — where you create more bots with their own instructions, watch
+the screen panel and approve cards — is served by the image's own Caddy edge on **8080** (the server itself stays on
+loopback; never map 8799). On GMI, map 8080 as the `web` port with `assign_public_ip` (below); the endpoint URL the
+task gets is the app. Remote sign-in is a one-time pairing code: the launcher logs one at every boot (`pairing code
+for the web app: …` in the task logs), you open `<endpoint>/pair` and type it. Off GMI, use Tailscale or a tunnel.
 
 **On any Docker host:** `cp .env.example .env`, fill it in, then `docker compose -f compose.dotbox.yml up -d --build`.
 The web app is at <http://localhost:8080>.
@@ -141,6 +148,9 @@ In the bot's settings, set **Computer → Cloud** and the approval mode to **Ask
   phone links — leave off).
 - **Size.** On v2, `DOTBOX_AGENTBOX_INSTANCE` is ignored: sizing is fixed by the Template's product.
 - **Egress.** Sandboxes share a data-center egress IP, and some sites block cloud IPs.
+- **The noVNC link is view-only-ish on GMI.** The per-port URL `https://6080-…` serves plain HTTPS but the proxy
+  drops WebSocket upgrades, so noVNC's "connect" fails there. Watch the bot's screen from the app's screen panel
+  instead; for the raw VNC desktop, put the sandbox on your tailnet (sandbox/README.md).
 
 ## Test without keys
 
