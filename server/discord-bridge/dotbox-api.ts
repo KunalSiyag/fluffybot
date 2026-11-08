@@ -32,6 +32,10 @@ export interface DotboxApi {
   image(threadId: string, messageId: string): Promise<{ bytes: Buffer; mime: string } | null>;
   /** An attachment by the /api/attachments/<name> path a message carries. */
   attachment(path: string): Promise<{ bytes: Buffer; mime: string } | null>;
+  /** Mint a one-time web sign-in code. Sent WITHOUT the bridge token on purpose: bearer auth takes
+   * precedence over owner loopback trust, and the client-scoped bridge token would be refused. Only a
+   * same-host server in owner loopback trust (the deployment the bridge runs in) answers this. */
+  mintPairingCode(label: string): Promise<{ code: string; expiresAt: number; url: string | null }>;
 }
 
 export function httpDotboxApi(baseUrl: string, token: string | undefined, fetcher: typeof fetch = fetch): DotboxApi {
@@ -84,6 +88,21 @@ export function httpDotboxApi(baseUrl: string, token: string | undefined, fetche
       if (res.status === 404) return null;
       if (!res.ok) throw new DotboxApiError(res.status, `Dotbox answered ${res.status}`);
       return { bytes: Buffer.from(await res.arrayBuffer()), mime: res.headers.get("content-type") ?? "image/png" };
+    },
+    async mintPairingCode(label) {
+      const res = await fetcher(`${baseUrl}/api/auth/pairing`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ label }),
+        signal: AbortSignal.timeout(10_000),
+      });
+      const body = (await res.json().catch(() => undefined)) as
+        | { code?: string; expiresAt?: number; url?: string | null; error?: string }
+        | undefined;
+      if (!res.ok || typeof body?.code !== "string" || typeof body.expiresAt !== "number") {
+        throw new DotboxApiError(res.status, typeof body?.error === "string" ? body.error : `Dotbox answered ${res.status}`);
+      }
+      return { code: body.code, expiresAt: body.expiresAt, url: typeof body.url === "string" ? body.url : null };
     },
     async attachment(path) {
       // Only the server's own attachment route: a message cannot point the bridge at another URL.

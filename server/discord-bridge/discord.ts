@@ -238,6 +238,19 @@ export function createDiscordBridge(deps: BridgeDeps) {
       await message.reply({ embeds: [noticeEmbed("Tell me what to do, for example: `@Dotbox find the cheapest flight to Goa next Friday`.")], allowedMentions: { repliedUser: false } });
       return;
     }
+    // An owner DM of just "pair" mints a web-app sign-in code instead of starting a conversation.
+    if (dm && admission.audience === "owner" && /^pair$/i.test(text)) {
+      try {
+        const pairing = await api.mintPairingCode("discord owner");
+        const where = pairing.url
+          ? `Open ${pairing.url} — or in the desktop app, Settings → Connect to a server.`
+          : "Open your server's /pair page and type it there, or in the desktop app, Settings → Connect to a server.";
+        await message.reply({ embeds: [noticeEmbed(`Web app sign-in code: \`${pairing.code}\` — single use, expires ${new Date(pairing.expiresAt).toLocaleTimeString()}. ${where}`)], allowedMentions: { repliedUser: false } });
+      } catch (error) {
+        await message.reply({ embeds: [noticeEmbed(`I could not mint a sign-in code: ${error instanceof Error ? error.message : String(error)}`, "warn")], allowedMentions: { repliedUser: false } });
+      }
+      return;
+    }
     const desktop = /^!desktop\b/i.test(text);
     const mode: ComputerMode = desktop ? "desktop" : "pixel";
 

@@ -110,7 +110,12 @@ No inbound port is needed for Discord. The web app — where you create more bot
 the screen panel and approve cards — is served by the image's own Caddy edge on **8080** (the server itself stays on
 loopback; never map 8799). On GMI, map 8080 as the `web` port with `assign_public_ip` (below); the endpoint URL the
 task gets is the app. Remote sign-in is a one-time pairing code: the launcher logs one at every boot (`pairing code
-for the web app: …` in the task logs), you open `<endpoint>/pair` and type it. Off GMI, use Tailscale or a tunnel.
+for the web app: …` in the task logs), you open `<endpoint>/pair` and type it. A code expires five minutes after it
+is minted; when the boot code is gone, DM the Discord bot `pair` and it answers with a fresh one (owner-only; minted
+over owner loopback trust, never through the bridge's client token). Off GMI, use Tailscale or a tunnel.
+
+The desktop app (AppImage from `pnpm package:linux`) connects to the same server: Settings → Connect to a server
+accepts the endpoint address or a full `<endpoint>/pair#code=…` link.
 
 **On any Docker host:** `cp .env.example .env`, fill it in, then `docker compose -f compose.dotbox.yml up -d --build`.
 The web app is at <http://localhost:8080>.

@@ -24,6 +24,7 @@ function scriptedApi(frames: Array<{ messages: WireMessage[]; busy: boolean }>) 
     interrupt: async () => undefined,
     image: async (_thread, id) => ({ bytes: Buffer.from(`png:${id}`), mime: "image/png" }),
     attachment: async () => null,
+    mintPairingCode: async () => ({ code: "AAAA-BBBB-CCCC", expiresAt: Date.now() + 300_000, url: null }),
   };
   return { api, responses };
 }
