@@ -1452,9 +1452,9 @@
   "settings.experimental.skillAuthoringAria": "Дозволити ботам створювати навички",
   "settings.experimental.browser": "Вбудований браузер",
   "settings.experimental.browserOff": "Вимкнено за замовчуванням. Увімкніть, щоб боти використовували вкладку браузера, яку ви спостерігаєте.",
-  "settings.experimental.browserWindows": "Ще недоступно на цій машині Windows: встановіть браузер командою `openmausbot browser install`.",
+  "settings.experimental.browserWindows": "На цій машині з Windows поки недоступно: встановіть браузер у Налаштуваннях застосунку → Пристрої на тій машині.",
   "settings.experimental.browserAria": "Увімкнути вбудований браузер",
-  "browser.notInstalled": "Браузер тут ще не встановлено. Увімкніть перемикачі браузера в Налаштування застосунку → Пристрої та в налаштуваннях Access бота, потім відкрийте Екран бота → Браузер, щоб установити його. Або виконайте `openmausbot browser install` там, де працює застосунок.",
+  "browser.notInstalled": "Браузер тут ще не встановлено. Увімкніть перемикачі браузера в Налаштування застосунку → Пристрої та в налаштуваннях Access бота, потім відкрийте Екран бота → Браузер, щоб установити його.",
   "browser.panel.engineNotInstalled": "Браузер не встановлено",
   "browser.panel.installEngine": "Установити браузер",
   "browser.noEngine": "Браузер тут недоступний.",
@@ -2300,7 +2300,7 @@
   "computer.android.allowUsbDebugging": "Дозволити налагодження USB",
   "computer.android.step3b": "на телефоні. Можете обрати «Завжди дозволяти» для цього довіреного комп'ютера.",
   "computer.android.agentNote": "Керування агентом використовує те саме авторизоване USB-підключення. Companion-застосунок телефона, акаунт, Tailscale чи бездротова прив'язка не потрібні.",
-  "computer.android.harnessNote": "Після підключення попросіть будь-якого сумісного Maus відкрити Android-застосунок або виконати завдання на вашому телефоні. Вбудована навичка Phone Harness завантажується автоматично для телефонних запитів.",
+  "computer.android.harnessNote": "Після підключення попросіть будь-якого сумісного бота відкрити Android-застосунок або виконати завдання на вашому телефоні. Вбудована навичка Phone Harness завантажується автоматично для телефонних запитів.",
   "computer.android.step2": "Увімкніть Параметри розробника, сім разів тапнувши {buildNumber} у розділі «Про телефон», потім увімкніть {usbDebugging}.",
   "connectors.card.popupBlocked": "Ваш браузер заблокував сторінку підключення. Дозвольте спливні вікна і спробуйте ще раз.",
   "connectors.card.connected": "Підключено",
@@ -2678,7 +2678,7 @@
   "botAccess.tools.nativeUnsupported": "Цей ШІ не може обмежувати вбудовані інструменти. Залиште native:* у «Дозволити» без вбудованих винятків або оберіть підтримуваний ШІ. Цей вибір зупиниться перед надсиланням запиту.",
   "botAccess.tools.unsupported": "Цей ШІ не підтримує вибір інструментів. Цей вибір зупиниться перед надсиланням запиту. Оберіть підтримуваний ШІ.",
   "botAccess.tools.examples": "Приклади та підтримка ШІ",
-  "botAccess.browser.windowsUnavailable": "Ще недоступно на цій машині Windows: встановіть браузер командою `openmausbot browser install`.",
+  "botAccess.browser.windowsUnavailable": "На цій машині з Windows поки недоступно: встановіть браузер у Налаштуваннях застосунку → Пристрої на тій машині.",
   "botAccess.browser.disabledInSettings": "Вбудований браузер вимкнено в Налаштування застосунку → Пристрої.",
   "botAccess.browser.off": "«Працює на» встановлено як Вимкнено, тож у цього бота немає браузера. Оберіть інше місце на панелі «Екран», щоб дати йому браузер.",
   "botAccess.phone.title": "Застосунки телефона",
@@ -3225,5 +3225,6 @@
   "botAccess.overview.botCount.other": "Ботів: {count}",
   "botAccess.overview.noBotsForPerson": "{name}: ботів ще немає.",
   "botAccess.overview.allPeople": "Усі люди",
-  "botAccess.overview.toastRemoved": "{bot}: {name} вилучено"
+  "botAccess.overview.toastRemoved": "{bot}: {name} вилучено",
+  "remote.serverPairing.chatOnly": "Цей пристрій підключено лише з чатом і схваленнями, тому він не може спаровувати інші. Підключіть його знову кодом спарювання з повним доступом із Налаштувань сервера або увійдіть за допомогою свого ключа API GMI."
 }
