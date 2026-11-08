@@ -19,6 +19,9 @@ Extracted on 2026-11-03 from the Python SDK `gmi-agentbox-sdk 0.1.0b6` (`agentbo
   for the sandbox service; it is not retryable.
 - Each task carries `capabilities` (`exec`, `files`, `pause`, `snapshots`, `ports`, `public_ip`, ...). Container-runtime
   tasks report `exec:false`, so only sandbox-runtime Agents can be a bot's computer.
+- Seen live (2026-11-08): a task launch that the platform rejects can still answer `502` (a Cloudflare HTML page) while
+  creating the task anyway; the task then sits in `error` with the real reason in `last_error` (e.g.
+  `Inventory.NotConfigured` for `assign_public_ip` without EIP inventory). After a 502, list tasks before retrying.
 
 ## Agents (= templates; "deployments" on the wire)
 

@@ -95,10 +95,13 @@ curl -X POST https://api.gmi-serving.com/v1/agents/deployments \
 curl -X POST https://api.gmi-serving.com/v1/agents/deployments/dotbox/tasks \
   -H "Authorization: Bearer $GMI_AGENTBOX_API_KEY" -H 'content-type: application/json' -d '{
     "idc_name": "us-central-iowa1", "instance_type": "gmi.container.intel.x4660.large",
-    "display_name": "dotbox-1", "assign_public_ip": true}'
+    "display_name": "dotbox-1"}'
 
-# the deployment carries the port map (PATCH it in, or include it in the create body):
+# the deployment carries the port map (PATCH it in, or include it in the create body); the public
+# ct-…-web.caas-us1.gmicloud.ai URL comes from the map alone:
 #   "ports": [{"container_port": 8080, "application_name": "web", "protocol": "HTTPS/1.1"}]
+# Keep assign_public_ip false: an Elastic IP needs inventory this org does not have, and a task
+# launch with it fails with Inventory.NotConfigured (seen 2026-11-08).
 
 # watch it: GET /v1/agents/deployments/dotbox/tasks, then GET /v1/agents/tasks/<task_id>/logs
 ```
