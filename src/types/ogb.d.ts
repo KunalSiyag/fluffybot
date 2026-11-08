@@ -233,6 +233,8 @@ const __APP_VERSION__: string;
         /** Local targets answer {ok, error?} (error strings are an open set); remote ones answer nothing. */
         switch: (id: string) => Promise<{ ok: boolean; error?: string } | void>;
         addFromLink: (link: string, name?: string) => Promise<boolean | void>;
+        /** Dotbox on GMI: sign in with a GMI API key; discovers the deployment's current endpoint and redeems a pairing code there. */
+        gmiSignIn?: (key: string) => Promise<boolean>;
         /** Register a named local environment; an omitted dataDir lands beside the app's own. */
         create: (name: string, dataDir?: string) => Promise<{ ok: boolean; error?: string; state: unknown }>;
         /** Native folder chooser for the create form; { ok: false } on cancel. */

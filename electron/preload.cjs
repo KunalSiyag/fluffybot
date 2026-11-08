@@ -403,6 +403,8 @@ const bridge = {
     state: () => ipcRenderer.invoke("environments:state"),
     switch: (id) => ipcRenderer.invoke("environments:switch", id),
     addFromLink: (link, name) => ipcRenderer.invoke("environments:add-from-link", link, name),
+    /** Dotbox on GMI: sign in with a GMI API key; resolves the deployment's current endpoint itself. */
+    gmiSignIn: (key) => ipcRenderer.invoke("gmi:sign-in", key),
     create: (name, dataDir) => ipcRenderer.invoke("environments:create", name, dataDir),
     pickDir: () => ipcRenderer.invoke("environments:pick-dir"),
     forget: (id, purge) => ipcRenderer.invoke("environments:forget", id, purge === true),

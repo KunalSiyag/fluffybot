@@ -608,6 +608,7 @@ import { createUndoRoutes } from "./routes/undo.ts";
 import { createDesktopViewer, desktopViewerUrl } from "./routes/desktop-viewer.ts";
 import { createUpgrades } from "./routes/upgrades.ts";
 import { cloudJoinUrl, createCloudDesktop, createCloudRelay } from "./cloud-relay.ts";
+import { createGmiAuth, gmiAuthConfigFromEnv } from "./gmi-auth.ts";
 import { createBrowserViewerRoutes } from "./routes/browser-viewers.ts";
 import { localDesktopTarget, localVmViewerStatus } from "./desktop-viewer-targets.ts";
 import { viewerTargetId } from "../shared/desktop-viewer.ts";
@@ -4726,6 +4727,8 @@ function audienceChanged(): void {
 }
 // Before any revocation callback: Cloud boot can revoke sessions before routes are registered.
 const upgrades = createUpgrades();
+const gmiAuthConfig = gmiAuthConfigFromEnv();
+const gmiAuth = gmiAuthConfig ? createGmiAuth({ config: gmiAuthConfig }) : null;
 const cloudRelay = createCloudRelay({ upgrades });
 const cloudDesktop = createCloudDesktop({
   relay: cloudRelay,
@@ -12797,6 +12800,26 @@ const handleRequest = async (req: IncomingMessage, res: ServerResponse) => {
       const secure = requestOrigin(req)?.startsWith("https://") === true;
       res.setHeader("set-cookie", serializeSessionCookie(SESSION_COOKIE, issued.token, { secure, maxAgeSeconds: cookieMaxAgeSeconds(issued.session) }));
       return json(res, 200, { session: issued.session, environment });
+    }
+    // Dotbox on GMI: an org member's GMI API key is a sign-in. A key GMI accepts for this deployment redeems as a standard pairing code.
+    if (method === "POST" && path === "/api/auth/gmi") {
+      if (!/^application\/json\b/i.test(String(req.headers["content-type"] ?? ""))) {
+        return json(res, 415, { error: "send the sign-in request as JSON (content-type: application/json)" });
+      }
+      if (!gmiAuth) return json(res, 404, { error: "GMI sign-in is not set up on this server; use a pairing code" });
+      const source = requestSource(req);
+      const allowed = sessions.attemptAllowed(source);
+      if (!allowed.ok) return json(res, 429, { error: `too many failed sign-in attempts from your address; try again in ${Math.ceil(allowed.retryAfterMs / 1000)}s` });
+      const body = await readBody(req);
+      const key = typeof body?.key === "string" ? body.key : "";
+      const verdict = await gmiAuth.verify(key);
+      if (!verdict.ok) {
+        if (verdict.status === 401) sessions.noteFailure(source);
+        return json(res, verdict.status, { error: verdict.error });
+      }
+      sessions.clearFailures(source);
+      const opened = sessions.openPairing({ label: "GMI key sign-in" });
+      return json(res, 200, { code: formatPairingCode(opened.code) });
     }
     if ((cloudSigned && await cloudSigned({ req, res, url, path, method })) || chatApps.serveFile(req, res, path, method)) return;
     if (method === "POST" && path === "/api/auth/pair") {

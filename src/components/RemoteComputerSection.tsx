@@ -34,6 +34,7 @@ export function RemoteComputerSection({ hideWhenUnavailable = false }: { hideWhe
   const [state, setState] = useState<DesktopRemoteClientState>({ active: bridge?.active === true });
   const [connection, setConnection] = useState<"server" | "companion">(environments ? "server" : "companion");
   const [serverLink, setServerLink] = useState("");
+  const [gmiKey, setGmiKey] = useState("");
   const [endpoint, setEndpoint] = useState("");
   const [code, setCode] = useState("");
   const [busy, setBusy] = useState(false);
@@ -65,8 +66,13 @@ export function RemoteComputerSection({ hideWhenUnavailable = false }: { hideWhe
     setError("");
     try {
       if (serverMode && environments) {
-        if (!isServerPairingLink(serverLink)) throw new Error(t("remote.client.server.invalidLink"));
-        await environments.addFromLink(serverLink.trim());
+        if (gmiKey.trim()) {
+          if (!environments.gmiSignIn) throw new Error(t("remote.client.server.invalidLink"));
+          await environments.gmiSignIn(gmiKey.trim());
+        } else {
+          if (!isServerPairingLink(serverLink)) throw new Error(t("remote.client.server.invalidLink"));
+          await environments.addFromLink(serverLink.trim());
+        }
         refreshState();
       } else if (bridge) {
         await bridge.pair(endpoint, code);
@@ -150,6 +156,27 @@ export function RemoteComputerSection({ hideWhenUnavailable = false }: { hideWhe
           ) : null}
           {serverMode ? (
             <>
+              {environments?.gmiSignIn ? (
+                <>
+                  <div data-pair-access="gmi" className="flex flex-col gap-1.5">
+                    <p className="text-[12px] font-medium text-ink">{t("remote.client.server.gmiTitle")}</p>
+                    <input
+                      type="password"
+                      value={gmiKey}
+                      onChange={(event) => setGmiKey(event.target.value)}
+                      placeholder={t("remote.client.server.gmiKey")}
+                      disabled={busy}
+                      autoCapitalize="none"
+                      autoCorrect="off"
+                      autoComplete="off"
+                      spellCheck={false}
+                      className={inputClass}
+                    />
+                    <p className="text-[12px] leading-relaxed text-ink-secondary">{t("remote.client.server.gmiHint")}</p>
+                  </div>
+                  <p className="text-[12px] text-ink-secondary">{t("remote.client.server.orLink")}</p>
+                </>
+              ) : null}
               <p className="text-[13px] leading-relaxed text-ink-secondary">
                 {t("remote.client.server.hint")}
               </p>

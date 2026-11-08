@@ -44,6 +44,7 @@ const BASE = `http://127.0.0.1:${PORT}`;
 const WEBHOOK_PORT = 39000 + Math.floor(Math.random() * 10_000);
 const WEBHOOK_BASE = `http://127.0.0.1:${WEBHOOK_PORT}`;
 const TEST_CAPABILITY_KEY = "index-fixture-internal-capability";
+const GMI_TEST_KEY = "gmi-test-key-" + "d".repeat(40);
 
 async function mintTestCapability(
   baseUrl: string,
@@ -854,6 +855,13 @@ beforeAll(async () => {
   );
 
   boatStub = createServer(async (req, res) => {
+    if (req.url === "/deployments/dotbox" || req.url === "/deployments/dotbox/tasks") {
+      const ok = req.headers.authorization === `Bearer ${GMI_TEST_KEY}`;
+      res.writeHead(ok ? 200 : 401, { "content-type": "application/json" });
+      return res.end(ok && req.url.endsWith("/tasks")
+        ? JSON.stringify({ items: [{ task_status: "running", endpoint_url: "https://dotbox.fixture" }] })
+        : "{}");
+    }
     if (req.url?.startsWith("/v1/capabilities/")) {
       let raw = "";
       for await (const chunk of req) raw += chunk;
@@ -1233,6 +1241,7 @@ beforeAll(async () => {
       OMB_WEBHOOK_PORT: String(WEBHOOK_PORT),
       OMB_EXTRA_PATH: fakeDockerDir,
       OMB_BOAT_API: `http://127.0.0.1:${boatStubPort}`,
+      DOTBOX_GMI_AUTH_API: `http://127.0.0.1:${boatStubPort}`,
       OMB_COMPOSIO_API: `http://127.0.0.1:${boatStubPort}/api/v3.1`,
       OMB_COMPOSIO_TOOLKITS_API: `http://127.0.0.1:${boatStubPort}/api/v3`,
       // A managed connected-apps broker on the stub, so relayed MCP frames are observable without any network.
@@ -8750,6 +8759,34 @@ describe("harness HTTP API", () => {
       await fake.close();
       await oauth.close();
     }
+  });
+
+  it("signs in with a GMI key that can see the deployment, and refuses keys that cannot", async () => {
+    const refused = await api("POST", "/api/auth/gmi", { key: "gmi-test-key-wrong" + "0".repeat(40) });
+    expect(refused.status).toBe(401);
+    expect(refused.body.error).not.toMatch(/wrong/);
+    const granted = await api("POST", "/api/auth/gmi", { key: GMI_TEST_KEY });
+    expect(granted.status).toBe(200);
+    expect(granted.body.code).toMatch(/^[23456789ABCDEFGHJKLMNPQRSTUVWXYZ-]{8,20}$/);
+    const paired = await api("POST", "/api/auth/pair", { code: granted.body.code });
+    expect(paired.status).toBe(200);
+    expect(paired.body.session.label).toBe("GMI key sign-in");
+    const authed = await fetch(`${BASE}/api/bots?messages=0`, { headers: { authorization: `Bearer ${paired.body.token}` } });
+    expect(authed.status).toBe(200);
+  });
+
+  it("carries a GMI key end to end: task discovery, code exchange on this server, redemption", async () => {
+    // The app's own module, pointed at the stub's tasks list and this server for the exchange.
+    const { gmiPairingLink } = await import("../electron/gmi-signin.mjs");
+    const link = await gmiPairingLink(GMI_TEST_KEY, {
+      apiBase: `http://127.0.0.1:${boatStubPort}`,
+      fetcher: (url, init) => fetch(String(url).replace("https://dotbox.fixture", BASE), init),
+    });
+    expect(link.startsWith("https://dotbox.fixture/pair#code=")).toBe(true);
+    const code = decodeURIComponent(/code=([^&]+)/.exec(new URL(link).hash)?.[1] ?? "");
+    const paired = await api("POST", "/api/auth/pair", { code });
+    expect(paired.status).toBe(200);
+    expect(paired.body.token).toEqual(expect.any(String));
   });
 
   it.each([false, true])("completes remote MCP OAuth only in its initiating admin session (pre-registered: %s)", async (registered) => {

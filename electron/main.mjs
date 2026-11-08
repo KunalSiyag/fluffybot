@@ -23,6 +23,7 @@ import {
   readSafeLogTail,
 } from "./diagnostics.mjs";
 import { migrateWorkspaceCredentials, workspaceCredentialEnv } from "./workspace-credentials.mjs";
+import { GMI_KEY_PATTERN, gmiPairingLink } from "./gmi-signin.mjs";
 import { evictStartupCacheOnce } from "./startup-cache-eviction.mjs";
 import { activateExistingWindow, releaseSingleInstanceLock } from "./single-instance.mjs";
 import { bootFailureMessage, listeningSignal, pollServerIdentity, SERVER_BOOT_TIMEOUT_MS, SERVER_LISTENING_GRACE_MS } from "./server-boot-probe.mjs";
@@ -1576,6 +1577,17 @@ function persistEnvironments(next) {
   try { railChanged(); } catch {}
 }
 
+let gmiReconnect = { inFlight: false, lastAttempt: 0 };
+
+function remoteUnreachableFallback(remote, errorDescription) {
+  void dialog.showMessageBox({
+    type: "warning",
+    message: `${remote.name} is not reachable`,
+    detail: `${cloudUnreachableText(cloudAccount?.state(), remote.origin) ?? `${errorDescription}.`} Showing the local server instead; choose it again from the Server menu when it is back.`,
+  });
+  void workspaceMenuAction(() => switchEnvironment(LOCAL_ID));
+}
+
 async function workspaceMenuAction(action) {
   try { await action(); } catch (error) {
     await dialog.showMessageBox({ type: "error", message: "Could not update servers", detail: error.message });
@@ -2118,13 +2130,35 @@ function createWindow({ deferNavigation = false } = {}) {
     } catch {}
     if (origin !== remote.origin) return;
     if (homeWindow.failed(validatedURL, errorCode)) return;
+    // A GMI-signed-in server re-resolves through the GMI API: a redeploy's new endpoint reconnects on its own.
+    if (secureCredentials.gmiApiKey) {
+      const now = Date.now();
+      if (!gmiReconnect.inFlight && now - gmiReconnect.lastAttempt > 60_000) {
+        gmiReconnect = { inFlight: true, lastAttempt: now };
+        void (async () => {
+          try {
+            const link = await gmiPairingLink(secureCredentials.gmiApiKey);
+            const nextOrigin = new URL(link).origin;
+            if (nextOrigin !== remote.origin) {
+              persistEnvironments({
+                ...environmentsState,
+                environments: environmentsState.environments.map((entry) => entry.id === remote.id ? { ...entry, origin: nextOrigin } : entry),
+              });
+            }
+            slog("remote server unreachable; reconnected through the GMI key");
+            navigateMainWindow(link);
+          } catch (error) {
+            slog(`gmi reconnect failed (${error?.message ?? error})`);
+            remoteUnreachableFallback(remote, errorDescription);
+          } finally {
+            gmiReconnect = { inFlight: false, lastAttempt: Date.now() };
+          }
+        })();
+        return;
+      }
+    }
     slog(`remote server unreachable (${errorDescription}); back to Local`);
-    void dialog.showMessageBox({
-      type: "warning",
-      message: `${remote.name} is not reachable`,
-      detail: `${cloudUnreachableText(cloudAccount?.state(), remote.origin) ?? `${errorDescription}.`} Showing the local server instead; choose it again from the Server menu when it is back.`,
-    });
-    void workspaceMenuAction(() => switchEnvironment(LOCAL_ID));
+    remoteUnreachableFallback(remote, errorDescription);
   });
   win.webContents.on("did-navigate", (_event, url) => homeWindow.navigated(url));
   // Not did-finish-load: Electron still reports the main frame as loading then.
@@ -2775,6 +2809,19 @@ ipcMain.handle("environments:pick-dir", localWorkspaceOnly("environments:pick-di
 }));
 ipcMain.handle("environments:add-from-link", localWorkspaceOnly("environments:add-from-link", (_event, link, name) => {
   return connectHostedWorkspace(link, typeof name === "string" ? name : undefined);
+}));
+// Dotbox on GMI: the GMI API key locates the deployment's current endpoint and signs in there; the key stays in the
+// OS credential store so a redeploy's new endpoint re-connects without the person doing anything.
+ipcMain.handle("gmi:sign-in", localWorkspaceOnly("gmi:sign-in", async (_event, key) => {
+  const trimmed = typeof key === "string" ? key.trim() : "";
+  if (!GMI_KEY_PATTERN.test(trimmed)) throw new Error("Enter your GMI API key from the GMI console.");
+  const link = await gmiPairingLink(trimmed);
+  const connected = await connectHostedWorkspace(link);
+  if (connected) {
+    secureCredentials.gmiApiKey = trimmed;
+    await saveSecureCredentials(secureCredentials);
+  }
+  return connected;
 }));
 ipcMain.handle("environments:forget", localWorkspaceOnly("environments:forget", (_event, id, purge) => forgetEnvironment(typeof id === "string" ? id : "", purge === true)));
 

@@ -65,6 +65,18 @@ describe("remote connection Settings", () => {
     expect(environments.addFromLink).not.toHaveBeenCalled();
   });
 
+  it("offers GMI key sign-in ahead of the pairing link when the bridge supports it", () => {
+    const html = render({ environments: { addFromLink: vi.fn(), gmiSignIn: vi.fn() }, remoteClient: { active: false } });
+    expect(html).toContain('data-pair-access="gmi"');
+    expect(html).toContain("Sign in with GMI");
+    expect(html.indexOf('data-pair-access="gmi"')).toBeLessThan(html.indexOf('data-pair-access="full"'));
+  });
+
+  it("hides GMI key sign-in when the bridge predates it", () => {
+    const html = render({ environments, remoteClient: { active: false } });
+    expect(html).not.toContain('data-pair-access="gmi"');
+  });
+
   it("allows a server-only bridge without presenting a companion option", () => {
     const html = render({ environments });
     expect(html).toContain("Server pairing link");
