@@ -5,7 +5,7 @@ Dotbox runs as two images:
 | Image | What it is | Where it runs |
 |---|---|---|
 | `dotbox` (root `Dockerfile`, target `dotbox`) | The server, the Agentbox adapter and the Discord bridge, started by `server/dotbox-launcher.ts` | A GMI **container instance** (CPU is enough), or any Docker host |
-| `dotbox-sandbox` (`sandbox/Dockerfile`) | A bot's computer: Ubuntu 24.04, XFCE on Xvfb, Chrome, agent-desktop, noVNC | GMI **Agentbox** sandboxes, one per bot, launched on demand |
+| `dotbox-sandbox` (`sandbox/Dockerfile`) | A bot's computer: Ubuntu 24.04, XFCE on Xvfb, Chrome, agent-desktop, noVNC | GMI **Sandbox v2** instances, one per bot, launched on demand |
 
 ```
 Phone (Discord) ─► dotbox container ─► GMI inference (api.gmi-serving.com/v1)
@@ -33,10 +33,22 @@ docker build -t docker.io/<you>/dotbox-sandbox:<tag> sandbox/
 docker push docker.io/<you>/dotbox-sandbox:<tag>
 ```
 
-Register it as an Agentbox **Agent** (Console → Agentbox → Register, or the SDK's `agents.create`). Use runtime
-`sandbox`, your data center, and port **6080** for the live view. Set `VNC_PASSWORD` as a secret env var, so the live
-view needs a password. Wait for the image build to be `ready`, then note the Agent's slug. That slug is
-`DOTBOX_AGENTBOX_AGENT`.
+Register it as a Sandbox **Template** on the v2 API (see [sandbox-v2-api.md](sandbox-v2-api.md);
+`sandbox/gmi-template.json` holds the body — update `build.source.image` and `build.envs.VNC_PASSWORD`):
+
+```sh
+curl -X POST https://console.gmicloud.ai/api/v2/templates \
+  -H "Authorization: Bearer $GMI_AGENTBOX_API_KEY" \
+  -H "Idempotency-Key: dotbox-desktop-$(date +%Y%m%d)" \
+  -H 'content-type: application/json' \
+  -d @sandbox/gmi-template.json
+```
+
+Size comes from the Template's `resources.product` (`gmi.sandbox.medium` recommended; Chrome is slow to start on
+`small`). Wait for `latest_build_status` to be `ready` (`GET /api/v2/templates?name=dotbox-desktop`). The Template
+**name** is `DOTBOX_AGENTBOX_AGENT`. The live view is the per-port URL
+`https://6080-{sandbox_key}.{domain}/vnc.html`, reachable by anyone holding it, so `VNC_PASSWORD` is the only lock —
+set it.
 
 ## 2. The Dotbox image
 
@@ -55,7 +67,8 @@ OPENAI_COMPAT_URL=https://api.gmi-serving.com/v1
 OPENAI_COMPAT_API_KEY=…            # inference key
 OPENAI_COMPAT_MODEL=x-ai/grok-4.5
 GMI_AGENTBOX_API_KEY=…             # compute key
-DOTBOX_AGENTBOX_AGENT=…            # slug from step 1
+GMI_AGENTBOX_API_VERSION=v2        # default; v1 is the legacy Agentbox gateway
+DOTBOX_AGENTBOX_AGENT=…            # template name from step 1
 DOTBOX_AGENTBOX_RESUME_CMD=/usr/local/bin/dotbox-desktop-start
 DISCORD_BOT_TOKEN=…
 DISCORD_APP_ID=…
@@ -90,8 +103,15 @@ In the bot's settings, set **Computer → Cloud** and the approval mode to **Ask
 - **Ask, always, from Discord.** Every conversation the bridge opens uses approval mode Ask. Owners' taps are the only
   approvals.
 - **The public bot gets no computer.** If you set `DOTBOX_PUBLIC_BOT_ID`, keep that bot's computer off.
-- **Billing.** Agentbox bills sandboxes while they run. The server puts idle computers to sleep (pause). Paused
-  sandboxes are deleted by GMI after 7 days, and a bot gets a fresh one the next time it needs a computer.
+- **Billing.** Agentbox bills sandboxes while they run. The server puts idle computers to sleep (pause). A
+  paused sandbox keeps its disk until GMI's pause-retention window ends, then a bot gets a fresh one the next time
+  it needs a computer.
+- **Lifetime.** v2 sandboxes get a 24 h lifetime (`DOTBOX_AGENTBOX_TIMEOUT_SECONDS`, max 86400) with
+  `auto_pause`, so an expiry pauses the computer instead of deleting it; waking it pins a fresh 24 h. Set
+  `DOTBOX_AGENTBOX_AUTO_PAUSE=false` only if expiry should delete. Optional v2 knobs: `DOTBOX_AGENTBOX_IDC`
+  (data center, defaults to the Template's), `DOTBOX_AGENTBOX_SECURE=true` (token-gated port URLs; breaks plain
+  phone links — leave off).
+- **Size.** On v2, `DOTBOX_AGENTBOX_INSTANCE` is ignored: sizing is fixed by the Template's product.
 - **Egress.** Sandboxes share a data-center egress IP, and some sites block cloud IPs.
 
 ## Test without keys

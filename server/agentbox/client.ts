@@ -82,6 +82,10 @@ export interface LaunchParams {
   timeoutSeconds?: number;
   snapshotId?: string;
   displayName?: string;
+  /** Sandbox v2 only: pause instead of deleting when the lifetime expires. */
+  autoPause?: boolean;
+  /** Sandbox v2 only: require a traffic token on port URLs (breaks plain browser links). */
+  secure?: boolean;
 }
 
 export const sandboxStatus = (sandbox: AgentboxSandbox): string =>
@@ -123,7 +127,7 @@ function errorFrom(status: number, payload: unknown): AgentboxError {
   return new AgentboxError(status, "Request failed");
 }
 
-function retryAfterMs(res: Response): number | null {
+export function retryAfterMs(res: Response): number | null {
   const header = res.headers.get("retry-after");
   if (!header) return null;
   const seconds = Number(header);
@@ -131,7 +135,7 @@ function retryAfterMs(res: Response): number | null {
   return null;
 }
 
-function multipart(path: string, content: Uint8Array): { body: Uint8Array; contentType: string } {
+export function multipart(path: string, content: Uint8Array): { body: Uint8Array; contentType: string } {
   const boundary = `----dotbox-${Math.random().toString(16).slice(2)}${Date.now().toString(16)}`;
   const filename = (path.split("/").pop() || "file").replace(/["\r\n]/g, "_");
   const head = Buffer.from(

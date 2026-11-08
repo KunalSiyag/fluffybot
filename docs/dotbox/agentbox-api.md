@@ -13,12 +13,18 @@ Extracted on 2026-11-03 from the Python SDK `gmi-agentbox-sdk 0.1.0b6` (`agentbo
   message = `message` or `error`. 400 bad request, 401 auth, 403 permission, 404, 409 conflict, 410 gone, 413 too large,
   422 unprocessable (`sandbox_only_operation`, locked field), 429 rate limit, 501 not supported, 5xx server.
 - The SDK never retries; docs say retry 429/5xx with backoff. Default per-request timeout 30 s.
+- Seen live (2026-11-04): `422 upstream_auth_failed` ("the upstream service rejected the platform credentials") from
+  `POST /deployments` with `runtime:"sandbox"` and from `GET /idcs?runtime=sandbox` and `GET /products`, while plain
+  `GET /deployments`, `GET /tasks` and `GET /idcs` succeed with the same key. It means the account or key is not enabled
+  for the sandbox service; it is not retryable.
+- Each task carries `capabilities` (`exec`, `files`, `pause`, `snapshots`, `ports`, `public_ip`, ...). Container-runtime
+  tasks report `exec:false`, so only sandbox-runtime Agents can be a bot's computer.
 
 ## Agents (= templates; "deployments" on the wire)
 
 | Call | Wire | Notes |
 |---|---|---|
-| create | `POST /deployments` `{title, image_url, idc, instance_type, runtime:"sandbox", deployment_type:"gmi-ce", env:[{name,value,secret}], ports:[...], start_cmd, image_credential, short_desc}` | SDK. Sandbox agents need `idc` + `instance_type` (else 422). `ports` shape is undocumented (Guess: `[{port:6080, ...}]`). |
+| create | `POST /deployments` `{title, image_url, idc, instance_type, runtime:"sandbox", deployment_type:"gmi-ce", env:[{name,value,secret}], ports:[...], start_cmd, image_credential, short_desc}` | SDK. Sandbox agents need `idc` + `instance_type` (else 422). `ports` entries read back from live container Agents as `{container_port, application_name, protocol}` with protocol `HTTPS/1.1` or `HTTPS/2`. |
 | get | `GET /deployments/{slug}` → `{id, slug, idc, runtime, template_build_status, upstream_template_missing, ...}` | SDK. Build status `waiting|building|ready|error`. |
 | list sandboxes of agent | `GET /deployments/{slug}/tasks?page&page_size&metadata[k]=v` | SDK. |
 | snapshots of agent | `GET /deployments/{slug}/snapshots` → `{snapshots:[{id,name,status,...}]}` | SDK. |

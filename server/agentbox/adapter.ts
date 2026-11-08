@@ -32,7 +32,10 @@ const SYNC_WAIT_SECONDS = 25;
 export interface AdapterOptions {
   client: Pick<AgentboxClient,
     "getAgent" | "launch" | "getSandbox" | "listSandboxes" | "deleteSandbox" | "pause" | "resume"
-    | "execute" | "getExecution" | "cancelExecution" | "uploadFile" | "downloadFile">;
+    | "execute" | "getExecution" | "cancelExecution" | "uploadFile" | "downloadFile"> & {
+    /** Sandbox v2 clients implement this (metadata PATCH), which makes renames after launch work. */
+    updateMetadata?(id: string, metadata: Record<string, string>): Promise<unknown>;
+  };
   /** Shared secret the server sends as its Boat token. */
   token: string;
   /** Agent (template) slug the sandboxes launch from. */
@@ -41,8 +44,14 @@ export interface AdapterOptions {
   snapshotId?: string;
   /** Overrides the Agent's own data center. */
   idc?: string;
-  /** Pins an Agentbox lifetime; unset keeps the platform's auto-renewing default. Expiry deletes the sandbox. */
+  /** Pins an Agentbox lifetime. On v1, unset keeps the platform's auto-renewing default; on v2 an unset
+   * lifetime defaults to 300 s there, so the v2 client sends its own default (24 h). Expiry deletes
+   * the sandbox, or pauses it when autoPause is on. */
   timeoutSeconds?: number;
+  /** Sandbox v2: pause instead of deleting when the lifetime expires (the v2 client defaults this on). */
+  autoPause?: boolean;
+  /** Sandbox v2: require a traffic token on port URLs; breaks plain browser links, so keep off for phones. */
+  secure?: boolean;
   /** `{endpoint}`, `{host}`, `{port}`, `{id}`; default `{endpoint}/vnc.html?autoconnect=1&resize=scale`. */
   desktopUrlTemplate?: string;
   desktopPort?: number;
@@ -300,6 +309,17 @@ export function createAdapter(options: AdapterOptions) {
   }
 
   function desktopUrlFor(boxId: string, sandbox: AgentboxSandbox): string | null {
+    // Sandbox v2 serves every port at https://{port}-{sandbox_key}.{domain}.
+    const sandboxKey = typeof sandbox.sandbox_key === "string" ? sandbox.sandbox_key : "";
+    const domain = typeof sandbox.domain === "string" ? sandbox.domain : "";
+    if (sandboxKey && domain) {
+      const endpoint = `https://${desktopPort}-${sandboxKey}.${domain}`;
+      return desktopTemplate
+        .replaceAll("{endpoint}", endpoint)
+        .replaceAll("{host}", `${desktopPort}-${sandboxKey}.${domain}`)
+        .replaceAll("{port}", String(desktopPort))
+        .replaceAll("{id}", encodeURIComponent(boxId));
+    }
     // A per-port URL wins if Agentbox ever reports one.
     for (const key of ["ports", "endpoints", "exposed_ports"]) {
       const list = sandbox[key];
@@ -339,6 +359,8 @@ export function createAdapter(options: AdapterOptions) {
       templateId: typeof info?.id === "string" ? info.id : undefined,
       snapshotId: options.snapshotId,
       timeoutSeconds: options.timeoutSeconds,
+      autoPause: options.autoPause,
+      secure: options.secure,
       displayName: name,
       metadata: { dotbox: "1", boat_id: boxId, boat_name: name },
     });
@@ -483,8 +505,15 @@ export function createAdapter(options: AdapterOptions) {
     }
     const entry = await resolve(boxId);
     if (!entry) throw new HttpError(404, "not_found", "sandbox not found");
-    // Agentbox metadata is fixed at launch, so only the launch name can stand.
-    if (entry.name !== name) throw new HttpError(409, "rename_unsupported", "Agentbox sandboxes cannot be renamed after launch");
+    if (entry.name !== name) {
+      if (!client.updateMetadata) {
+        // Agentbox v1 metadata is fixed at launch, so only the launch name can stand.
+        throw new HttpError(409, "rename_unsupported", "Agentbox sandboxes cannot be renamed after launch");
+      }
+      await client.updateMetadata(entry.taskId, { dotbox: "1", boat_id: boxId, boat_name: name });
+      entry.name = name;
+      remember(known, boxId, entry);
+    }
     send(res, 200, { ok: true, sandbox: { id: boxId, name } });
   }
 
@@ -505,7 +534,7 @@ export function createAdapter(options: AdapterOptions) {
 
   async function resumeRoute(boxId: string, res: ServerResponse) {
     const entry = await launchedOr404(boxId);
-    await client.resume(entry.taskId);
+    await client.resume(entry.taskId, options.timeoutSeconds);
     if (options.resumeCommand) remember(needsBoot, boxId, true);
     send(res, 200, { ok: true, sandbox: { id: boxId, name: entry.name, state: "provisioning" } });
   }

@@ -1,7 +1,11 @@
 {
-  "name": "dotbox-sandbox",
-  "description": "Dotbox bot computer: Ubuntu 24.04, Xvfb :0 + XFCE (no compositing), AT-SPI, Google Chrome (CDP 127.0.0.1:9222), agent-desktop 1.0.2, agent-browser 0.37.0, xdotool/scrot/xclip. noVNC live view on :6080 (set VNC_PASSWORD to expose it). Run dotbox-desktop-start after resume.",
-  "path": "docker.io/kunalsiyag1/dotbox-sandbox:latest",
-  "status": "published",
-  "ports": [6080]
+  "name": "dotbox-desktop",
+  "idc_name": "us-central-iowa16",
+  "resources": { "type": "preset", "product": "gmi.sandbox.medium" },
+  "build": {
+    "source": { "type": "image", "image": "docker.io/<you>/dotbox-sandbox:<tag>" },
+    "envs": { "VNC_PASSWORD": "change-me", "SCREEN_GEOMETRY": "1440x900x24" }
+  },
+  "description": "Dotbox bot computer: Ubuntu 24.04, Xvfb :0 + XFCE (no compositing), AT-SPI, Google Chrome (CDP 127.0.0.1:9222), agent-desktop 1.0.2, agent-browser 0.37.0, xdotool/scrot/xclip. noVNC live view on port 6080 (VNC_PASSWORD is the only lock). Run dotbox-desktop-start after resume.",
+  "labels": { "dotbox": "sandbox" }
 }

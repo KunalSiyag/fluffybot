@@ -78,8 +78,11 @@ docker build --platform linux/amd64 -t docker.io/<you>/dotbox-sandbox:<tag> sand
 docker push docker.io/<you>/dotbox-sandbox:<tag>
 ```
 
-Register it as an Agentbox Agent with the image path above and **port 6080**. `gmi-template.json`
-holds the fields; update `path`. Set `VNC_PASSWORD` (and optionally `SCREEN_GEOMETRY`) as agent env.
+Register it as a Sandbox v2 **Template** (`POST /api/v2/templates`, see docs/dotbox/sandbox-v2-api.md).
+`gmi-template.json` holds the create body; update `build.source.image` and set a real
+`build.envs.VNC_PASSWORD` — on GMI the noVNC port URL is public, so the password is the only lock.
+Sizing comes from `resources.product` (`gmi.sandbox.medium` recommended). Poll
+`GET /api/v2/templates?name=…` until `latest_build_status` is `ready`.
 For a private registry, enter its credentials in the GMI console; never put them in this repo.
 
 ## Known limits
