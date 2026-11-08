@@ -607,6 +607,7 @@ import { createThreadModelRoutes } from "./routes/thread-models.ts";
 import { createUndoRoutes } from "./routes/undo.ts";
 import { createDesktopViewer, desktopViewerUrl } from "./routes/desktop-viewer.ts";
 import { createUpgrades } from "./routes/upgrades.ts";
+import { cloudJoinUrl, createCloudDesktop, createCloudRelay } from "./cloud-relay.ts";
 import { createBrowserViewerRoutes } from "./routes/browser-viewers.ts";
 import { localDesktopTarget, localVmViewerStatus } from "./desktop-viewer-targets.ts";
 import { viewerTargetId } from "../shared/desktop-viewer.ts";
@@ -4725,9 +4726,21 @@ function audienceChanged(): void {
 }
 // Before any revocation callback: Cloud boot can revoke sessions before routes are registered.
 const upgrades = createUpgrades();
+const cloudRelay = createCloudRelay({ upgrades });
+const cloudDesktop = createCloudDesktop({
+  relay: cloudRelay,
+  exec: (botId, command) => boat.execOnBoat(cfg, botId, command),
+});
 const desktopViewer = createDesktopViewer({
   upgrades,
   target: (id) => {
+    if (id.startsWith("cloud/")) {
+      const botId = id.slice(6);
+      const ownsCloud = store.bot(botId)?.computer === "cloud"
+        || teamComputers.list().some((entry) => teamComputerOwner(entry.id) === botId);
+      if (!ownsCloud) return;
+      return { key: id, resolve: (ctx) => cloudDesktop.resolve(botId, ctx ?? { origin: null, websocket: false }) };
+    }
     if (id.startsWith("vps/")) {
       const botId = id.slice(4);
       if (store.bot(botId)?.cloudBackend !== "vps") return;
@@ -12873,6 +12886,8 @@ const handleRequest = async (req: IncomingMessage, res: ServerResponse) => {
     if (method === "GET" && path === "/api/brand" && !gate.auth) {
       return json(res, 200, loadBrand());
     }
+    // The cloud desktop's outbound relay: unauthenticated by design, its single-use token is the credential.
+    if (cloudRelay.owns(path)) { cloudRelay.answer(req, res); return; }
     if (!gate.auth) return json(res, gate.status, { error: gate.error });
     if (cloudPower && gate.auth.kind === "session") cloudPower.request(path, req.headers, res); // someone using a Cloud home keeps it awake
     const auth = gate.auth;
@@ -15474,7 +15489,7 @@ const handleRequest = async (req: IncomingMessage, res: ServerResponse) => {
         }
         const release = m[2] === "sleep" ? claimTeamComputerLifecycle(teamComputer) : claimBotComputerLifecycle(key, true);
         try {
-          if (m[2] === "join") return json(res, 200, await boat.joinReadyBoat(cfg, key));
+          if (m[2] === "join") return json(res, 200, cloudJoinUrl(requestOrigin(req), key, await boat.joinReadyBoat(cfg, key)));
           return json(res, 200, await boat.sleepBoat(cfg, key));
         } finally { release(); if (m[2] !== "sleep") cloudComputerPower.used(key); }
       }
@@ -15546,9 +15561,10 @@ const handleRequest = async (req: IncomingMessage, res: ServerResponse) => {
       try {
         switch (m[2]) {
           case "provision":
-            return json(res, 200, await boat.provisionBoat(cfg, botId, bot.name));
+            return json(res, 200, cloudJoinUrl(requestOrigin(req), botId, await boat.provisionBoat(cfg, botId, bot.name)));
           case "join":
-            return json(res, 200, await (activeBoatTurn || (threadPreview && bot.computer !== "cloud") ? boat.joinReadyBoat(cfg, botId) : boat.joinBoat(cfg, botId)));
+            return json(res, 200, cloudJoinUrl(requestOrigin(req), botId,
+              await (activeBoatTurn || (threadPreview && bot.computer !== "cloud") ? boat.joinReadyBoat(cfg, botId) : boat.joinBoat(cfg, botId))));
           case "sleep":
             return json(res, 200, await boat.sleepBoat(cfg, botId));
           case "exec":
@@ -15718,6 +15734,7 @@ const gracefulShutdown = createGracefulShutdown({
       sharedComputerControl.close();
       browserLive.closeAll();
       desktopViewer.closeAll();
+      cloudRelay.closeAll();
       upgrades.close();
       for (const idle of localVmIdles.values()) idle.cancel();
       cloudComputerPower.close();

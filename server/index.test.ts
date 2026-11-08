@@ -3422,7 +3422,7 @@ describe("harness HTTP API", () => {
       expect(saved.computers).toContainEqual(expect.objectContaining({ id: requestId, section }));
       expect((await api("POST", `/api/team-computers/${requestId}/join`, {})).status).toBe(409);
       expect((await api("POST", `/api/team-computers/${requestId}/control`, { action: "take" })).status).toBe(200);
-      expect((await api("POST", `/api/team-computers/${requestId}/join`, {})).body.joinUrl).toBe(`https://desktop.invalid/${managedBoatCreateId}`);
+      expect((await api("POST", `/api/team-computers/${requestId}/join`, {})).body.joinUrl).toBe(`${BASE}/desktop-viewer#target=cloud%2Fcomputer_${requestId}`);
       expect((await api("POST", `/api/team-computers/${requestId}/control`, { action: "release" })).status).toBe(200);
       expect((await api("POST", `/api/team-computers/${requestId}/sleep`, {})).status).toBe(200);
       expect((await record()).state).toBe("archived");
@@ -4095,7 +4095,7 @@ describe("harness HTTP API", () => {
       const joined = await api("POST", `/api/bots/${bot.id}/computer/join`, {});
       expect(joined).toMatchObject({
         status: 200,
-        body: { joinUrl: "https://desktop.invalid/bx_3456789a", state: "idle" },
+        body: { joinUrl: `${BASE}/desktop-viewer#target=cloud%2F${bot.id}`, state: "idle" },
       });
       expect(boatRouteCalls.some((call) => call.path.endsWith("/resume"))).toBe(false);
       expect(boatRouteCalls.some((call) => call.path.endsWith("/commands"))).toBe(false);
@@ -8387,7 +8387,7 @@ describe("harness HTTP API", () => {
       expect(boatPromptBodies).toHaveLength(0);
       expect((await api("GET", `/api/bots/${bot.id}/computer?threadId=${bot.threadId}`)).body.surface).toBe("cloud");
       const joined = await api("POST", `/api/bots/${bot.id}/computer/join?threadId=${bot.threadId}`, {});
-      expect(joined).toMatchObject({ status: 200, body: { joinUrl: "https://desktop.invalid/bx_3456789a" } });
+      expect(joined).toMatchObject({ status: 200, body: { joinUrl: `${BASE}/desktop-viewer#target=cloud%2F${bot.id}` } });
       await api("POST", `/api/bots/${bot.id}/interrupt`, {}); await idle();
       const before = boatRouteCalls.length;
       expect((await api("POST", `/api/bots/${bot.id}/computer/provision?threadId=${bot.threadId}`, {})).status).toBe(409);

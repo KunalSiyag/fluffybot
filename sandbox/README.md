@@ -1,8 +1,9 @@
 # Dotbox sandbox image
 
 The bot's computer: a GMI Cloud Agentbox sandbox launched from this image. The server drives it
-through the Agentbox exec API (pixel tools, agent-desktop, agent-browser) and hands out a noVNC
-live-view link.
+through the Agentbox exec API (pixel tools, agent-desktop, agent-browser); the app's interactive
+desktop view rides `dotbox-vnc-relay`, an outbound WebSocket the server splices the session-authed
+browser onto, so the sandbox listens on nothing public.
 
 ## What's inside
 
@@ -15,7 +16,7 @@ live-view link.
 | Fonts | DejaVu, Liberation, Noto CJK, Noto Color Emoji, Indic (`fonts-indic`), so pages in those scripts are readable in screenshots |
 | Browser | Google Chrome stable via `/usr/local/bin/dotbox-browser`, which is also the default browser (`xdg-open`, `x-www-browser`, `$BROWSER`, XFCE menu) |
 | Agents | Node 22, `agent-desktop@1.0.2`, `agent-browser@0.37.0` |
-| Live view | x11vnc on `127.0.0.1:5900`, noVNC/websockify on `:6080` (`/` redirects to `vnc.html?autoconnect=1&resize=scale`) |
+| Live view | x11vnc on `127.0.0.1:5900` (always passworded); the app's viewer reaches it via `dotbox-vnc-relay` (outbound WSS to the server). noVNC/websockify on `:6080` only with `DOTBOX_NOVNC=1` |
 | Supervision | supervisord (`supervisord.conf`): Xvfb → dbus → at-spi → xfce → x11vnc → websockify; logs in `/var/log/dotbox/` |
 
 ## Contract for the server
@@ -49,19 +50,20 @@ live-view link.
 
 | Variable | Default | Meaning |
 |---|---|---|
-| `VNC_PASSWORD` | unset | Live-view password. **Set it whenever 6080 is reachable from outside.** When set, x11vnc uses `-rfbauth` and noVNC listens on `0.0.0.0:6080`. When unset, noVNC binds `127.0.0.1` only, so nothing is exposed. VNC auth uses the first 8 characters. |
+| `VNC_PASSWORD` | unset (random) | VNC password. x11vnc always uses `-rfbauth`; the plaintext lives at `/var/lib/dotbox/vnc-password` (0600 root) for the server to read over the exec API and hand to the in-app viewer. Set it only to pin a known password. VNC auth uses the first 8 characters. |
+| `DOTBOX_NOVNC` | `0` | `1` = also serve the public noVNC web page + websockify on `0.0.0.0:6080` (debug view; on GMI that port URL is public, so the VNC password is its only lock) |
 | `VNC_VIEW_ONLY` | `0` | `1` = viewers cannot send input |
 | `SCREEN_GEOMETRY` | `1440x900x24` | Xvfb `WxHxDepth` |
 | `DOTBOX_CHROME_SANDBOX` | `auto` | `auto` uses Chrome's sandbox when user namespaces work, else `--no-sandbox --test-type` (Docker's default seccomp blocks the sandbox); `1`/`0` force it |
 
-Startup needs no secrets. The noVNC client asks for the password; a link can also pass it as
-`vnc.html?autoconnect=1&password=...`, but that puts it in URLs and logs.
+Startup needs no secrets. With `DOTBOX_NOVNC=1` the noVNC client asks for the password; a link can
+also pass it as `vnc.html?autoconnect=1&password=...`, but that puts it in URLs and logs.
 
 ## Build and test locally
 
 ```bash
 docker build -t dotbox-sandbox:dev sandbox/
-VNC_PASSWORD=change-me docker compose -f sandbox/docker-compose.yml up -d   # 127.0.0.1:6080 only
+DOTBOX_NOVNC=1 docker compose -f sandbox/docker-compose.yml up -d   # noVNC debug page on 6080
 docker exec dotbox-sandbox dotbox-health
 docker exec dotbox-sandbox bash -c 'exec env -i PATH=/usr/local/bin:/usr/bin:/bin DISPLAY=:0 \
   /bin/bash -c "dotbox-browser https://example.com; sleep 6; dotbox-exec agent-desktop snapshot --app chrome -i --compact"'
@@ -69,7 +71,7 @@ docker exec dotbox-sandbox bash -c 'exec env -i PATH=/usr/local/bin:/usr/bin:/bi
 docker compose -f sandbox/docker-compose.yml down
 ```
 
-Without `VNC_PASSWORD`, noVNC listens only inside the container, so the published port does not answer.
+Without `DOTBOX_NOVNC=1` nothing listens on 6080; x11vnc on loopback serves the app's relay.
 
 ## Push and register on GMI Agentbox
 
@@ -79,8 +81,10 @@ docker push docker.io/<you>/dotbox-sandbox:<tag>
 ```
 
 Register it as a Sandbox v2 **Template** (`POST /api/v2/templates`, see docs/dotbox/sandbox-v2-api.md).
-`gmi-template.json` holds the create body; update `build.source.image` and set a real
-`build.envs.VNC_PASSWORD` — on GMI the noVNC port URL is public, so the password is the only lock.
+`gmi-template.json` holds the create body; update `build.source.image`. No VNC envs are needed: the
+password is random per sandbox and reaches only the app's viewer through the relay. Set
+`build.envs.DOTBOX_NOVNC=1` plus a real `build.envs.VNC_PASSWORD` only to expose the debug noVNC
+page — on GMI its port URL is public, so the password is the only lock.
 Sizing comes from `resources.product` (`gmi.sandbox.medium` recommended). Poll
 `GET /api/v2/templates?name=…` until `latest_build_status` is `ready`.
 For a private registry, enter its credentials in the GMI console; never put them in this repo.

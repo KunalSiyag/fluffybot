@@ -1,31 +1,41 @@
 // Only the RFB WebSocket crosses the container boundary: container-controlled JavaScript on the app's origin would reach the person's workspace.
 import { createHash } from "node:crypto";
-import { request, type IncomingMessage } from "node:http";
+import { Agent, request, type IncomingMessage } from "node:http";
 import type { Socket } from "node:net";
 import type { Duplex } from "node:stream";
-import { isSameOrigin, type RequestAuth } from "../request-auth.ts";
+import { isSameOrigin, requestOrigin, type RequestAuth } from "../request-auth.ts";
 import { PASS, type RouteHandler } from "./table.ts";
 import { createUpgrades, type Upgrades } from "./upgrades.ts";
 
-const ROUTE = /^\/api\/desktop-viewer\/(local\/(?:shared|bot-[a-f0-9]{64}|pool-\d+)|vps\/[\w-]+)(\/websockify)?$/;
+const ROUTE = /^\/api\/desktop-viewer\/(local\/(?:shared|bot-[a-f0-9]{64}|pool-\d+)|vps\/[\w-]+|cloud\/[\w-]+)(\/websockify)?$/;
 const HANDSHAKE_MS = 10_000;
 const RECHECK_MS = 5_000;
 const WS_GUID = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11";
 const BOT_ID = /^[\w-]+$/;
 const CONTROL_LEASE = /^[A-Za-z0-9_-]{16,120}$/;
 
-/** Providers resolve a managed loopback endpoint, never a browser-supplied URL. */
+/** Providers resolve a managed loopback endpoint, never a browser-supplied URL. A cloud
+ * desktop instead parks an outbound relay socket (cloud-relay.ts): the viewer's handshake
+ * is written onto it, so the same splice serves a sandbox nothing can dial into. */
 export interface DesktopConnection {
   port: number;
   password: string | null;
+  /** A parked cloud relay socket; set instead of a loopback port. */
+  relay?: Socket;
   live?: () => boolean;
   touch?: () => void;
   /** Acquired only by WebSockets; release must not close other viewers. */
   retain?: () => () => void;
 }
+export interface DesktopResolveContext {
+  /** The origin the viewer used to reach this server; a cloud relay dials back to it. */
+  origin: string | null;
+  /** False for the password probe (GET without /websockify): must not start a relay. */
+  websocket: boolean;
+}
 export interface DesktopTarget {
   key: string;
-  resolve: () => Promise<DesktopConnection>;
+  resolve: (ctx?: DesktopResolveContext) => Promise<DesktopConnection>;
 }
 
 export function desktopViewerUrl(target: string, threadId?: string): string {
@@ -34,6 +44,13 @@ export function desktopViewerUrl(target: string, threadId?: string): string {
 }
 
 interface Viewer { socket: Socket; close: () => void; owner?: string; botId?: string }
+
+/** One parked relay socket per agent: it is consumed by the single request it carries. */
+function relayAgent(socket: Socket): Agent {
+  const agent = new Agent({ keepAlive: false });
+  agent.createConnection = () => socket;
+  return agent;
+}
 
 export function createDesktopViewer(deps: {
   target: (id: string) => DesktopTarget | undefined;
@@ -90,7 +107,7 @@ export function createDesktopViewer(deps: {
       upgrade = viewer;
     }
     let connection: DesktopConnection;
-    try { connection = await target.resolve(); }
+    try { connection = await target.resolve({ origin: requestOrigin(req), websocket: Boolean(match[2]) }); }
     catch (error) {
       const status = error && typeof error === "object" && "status" in error ? error.status : 502;
       return json(res, typeof status === "number" && status >= 400 && status < 600 ? status : 502,
@@ -101,20 +118,23 @@ export function createDesktopViewer(deps: {
     const live = () => deps.live(auth) && deps.target(match[1])?.key === target.key && (connection.live?.() ?? true);
     if (!live()) return json(res, 401, { error: "Viewer access expired" });
     if (!holds()) return json(res, 409, { error: "Take control of this computer first" });
-    if (!Number.isInteger(connection.port) || connection.port < 1 || connection.port > 65535) {
+    if (!match[2]) return json(res, 200, { password: connection.password });
+    if (!connection.relay && (!Number.isInteger(connection.port) || connection.port < 1 || connection.port > 65535)) {
       return json(res, 409, { error: "The desktop viewer is not available." });
     }
-    if (!match[2]) return json(res, 200, { password: connection.password });
     if (!upgrade || !pending) return json(res, 426, { error: "WebSocket upgrade required" });
     const key = req.headers["sec-websocket-key"];
     if (req.headers.upgrade?.toLowerCase() !== "websocket" || req.headers["sec-websocket-version"] !== "13"
       || typeof key !== "string" || !/^[A-Za-z0-9+/]{22}==$/.test(key)) {
       return json(res, 400, { error: "Invalid WebSocket handshake" });
     }
-    // Fixed host and path, port from an inspected managed container. Never forward cookies, bearer tokens, query parameters or forwarded headers.
+    // Fixed host and path, port from an inspected managed container — or the parked relay socket a cloud
+    // desktop dialed out to us. Never forward cookies, bearer tokens, query parameters or forwarded headers.
     const upstream = request({
-      hostname: "127.0.0.1", port: connection.port, path: "/websockify",
+      hostname: "127.0.0.1", port: connection.relay ? 5900 : connection.port, path: "/websockify",
       headers: { Upgrade: "websocket", Connection: "Upgrade", "Sec-WebSocket-Key": key, "Sec-WebSocket-Version": "13" },
+      // http.request honors createConnection only as an Agent method, never as a request option (Node 22).
+      ...(connection.relay ? { agent: relayAgent(connection.relay) } : {}),
     });
     const { socket } = upgrade;
     let peer: Duplex | undefined;

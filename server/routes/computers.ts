@@ -18,7 +18,8 @@ import { keepFirefoxProfileBeforeRemove } from "../local-vm-profiles.ts";
 import type { ComputerIdleTimer } from "../computer-idle.ts";
 import type { LocalVmLease } from "../local-vm-lease.ts";
 import { redactSecretsInText } from "../redact.ts";
-import type { RequestAuth } from "../request-auth.ts";
+import { requestOrigin, type RequestAuth } from "../request-auth.ts";
+import { cloudJoinUrl } from "../cloud-relay.ts";
 import type { RoutineManager } from "../routines.ts";
 import type { SessionRegistry } from "../sessions.ts";
 import { sectionKey, type BotRecord, type Store } from "../store.ts";
@@ -181,7 +182,7 @@ export function createComputerRoutes(deps: ComputerRouteDeps): RouteHandler {
           if (boatLifecycleBusyBots.has(key)) return json(res, 409, { error: "Wait for this computer's action to finish" });
           if (!computerControl.snapshot(key).held) return json(res, 409, { error: "Take control before opening this shared desktop" });
           const release = claimBotComputerLifecycle(key, true);
-          try { return json(res, 200, await boat.joinReadyBoat(cfg, key)); }
+          try { return json(res, 200, cloudJoinUrl(requestOrigin(req), key, await boat.joinReadyBoat(cfg, key))); }
           finally { release(); cloudComputerUsed(key); }
         }
         const release = claimTeamComputerLifecycle(found);
@@ -190,7 +191,7 @@ export function createComputerRoutes(deps: ComputerRouteDeps): RouteHandler {
             ? await boat.provisionBoat(cfg, teamComputerOwner(found.id), found.name)
             : await boat.sleepBoat(cfg, teamComputerOwner(found.id));
           teamComputers.setProblem(found.id);
-          return json(res, 200, result);
+          return json(res, 200, cloudJoinUrl(requestOrigin(req), teamComputerOwner(found.id), result));
         } catch (error) {
           teamComputers.setProblem(found.id, redactSecretsInText(error instanceof Error ? error.message : String(error)));
           throw error;

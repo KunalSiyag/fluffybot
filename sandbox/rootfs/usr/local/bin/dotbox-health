@@ -4,7 +4,8 @@
 #   dbus:    session bus answers
 #   atspi:   org.a11y.Bus hands out an address, the AT-SPI registry answers on it,
 #            and the AT_SPI_BUS X property (if set) points at that same bus
-#   vnc:     x11vnc listens on 127.0.0.1:5900 and noVNC serves vnc.html on :6080
+#   vnc:     x11vnc listens on 127.0.0.1:5900 (and noVNC serves vnc.html on :6080 when
+#            DOTBOX_NOVNC=1; the app’s viewer uses the relay, not the noVNC page)
 set -u
 if [ -r /run/dotbox/session.env ]; then
   set -a
@@ -38,9 +39,11 @@ if [ -n "$a11y_addr" ]; then
 fi
 
 vnc=false
-if (exec 3<>/dev/tcp/127.0.0.1/5900) 2>/dev/null \
-  && curl -fsS -o /dev/null --max-time 5 "http://127.0.0.1:${NOVNC_PORT:-6080}/vnc.html"; then
+if (exec 3<>/dev/tcp/127.0.0.1/5900) 2>/dev/null; then
   vnc=true
+  if [ "${DOTBOX_NOVNC:-0}" = "1" ]; then
+    vnc=$(ok curl -fsS -o /dev/null --max-time 5 "http://127.0.0.1:${NOVNC_PORT:-6080}/vnc.html")
+  fi
 fi
 
 printf '{"display":%s,"dbus":%s,"atspi":%s,"vnc":%s}\n' "$display" "$dbus" "$atspi" "$vnc"

@@ -52,11 +52,15 @@ Pause keeps disk except `/tmp`; resume is a cold start and does not re-run `star
 Errors worth handling: 409 `IDC.UnderMaintenance`, 409 `Snapshot.NotReady`, 429 `Resource.QuotaExceeded` (needs a
 quota change), 429 `RateLimit.Exceeded` (with `Retry-After` when it is the concurrent-create limit).
 
-## Exposed ports (the live view)
+## Exposed ports and the live view
 
-Every port is served at `https://{port}-{sandbox_key}.{domain}`, so noVNC is
-`https://6080-{sandbox_key}.{domain}/vnc.html?autoconnect=1&resize=scale`. With `secure:false` anyone holding the URL
-reaches the port, so keep `VNC_PASSWORD` set. With `secure:true` each request needs the `traffic-access-token`
+Every port is served at `https://{port}-{sandbox_key}.{domain}`; with `secure:false` anyone holding the URL reaches
+the port, and the proxy reaches loopback-bound listeners too. The app's interactive viewer therefore does NOT use a
+port URL: the sandbox's `dotbox-vnc-relay` dials OUT to the Dotbox server (single-use token, exec'd on demand), and
+the server splices the browser's session-authed WebSocket onto it; the VNC password crosses only inside that
+channel (read from `/var/lib/dotbox/vnc-password` over the exec API). The public noVNC page
+(`https://6080-{sandbox_key}.{domain}/vnc.html`) is off by default; `DOTBOX_NOVNC=1` on the Template re-enables it
+for debugging — keep `VNC_PASSWORD` set then. With `secure:true` each request needs the `traffic-access-token`
 header, which a phone browser cannot add, so a link needs a proxy that adds it.
 
 ## Data plane

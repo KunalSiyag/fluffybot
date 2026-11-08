@@ -5,7 +5,7 @@ Dotbox runs as two images:
 | Image | What it is | Where it runs |
 |---|---|---|
 | `dotbox` (root `Dockerfile`, target `dotbox`) | The server, the Agentbox adapter and the Discord bridge, started by `server/dotbox-launcher.ts` | A GMI **container instance** (CPU is enough), or any Docker host |
-| `dotbox-sandbox` (`sandbox/Dockerfile`) | A bot's computer: Ubuntu 24.04, XFCE on Xvfb, Chrome, agent-desktop, noVNC | GMI **Sandbox v2** instances, one per bot, launched on demand |
+| `dotbox-sandbox` (`sandbox/Dockerfile`) | A bot's computer: Ubuntu 24.04, XFCE on Xvfb, Chrome, agent-desktop, x11vnc + the outbound VNC relay (noVNC web page opt-in) | GMI **Sandbox v2** instances, one per bot, launched on demand |
 
 ```
 Phone (Discord) ─► dotbox container ─► GMI inference (api.gmi-serving.com/v1)
@@ -34,7 +34,7 @@ docker push docker.io/<you>/dotbox-sandbox:<tag>
 ```
 
 Register it as a Sandbox **Template** on the v2 API (see [sandbox-v2-api.md](sandbox-v2-api.md);
-`sandbox/gmi-template.json` holds the body — update `build.source.image` and `build.envs.VNC_PASSWORD`):
+`sandbox/gmi-template.json` holds the body — update `build.source.image`; `build.envs.VNC_PASSWORD` only if you want a fixed VNC password, `build.envs.DOTBOX_NOVNC=1` to expose the debug noVNC page):
 
 ```sh
 curl -X POST https://console.gmicloud.ai/api/v2/templates \
@@ -156,12 +156,15 @@ In the bot's settings, set **Computer → Cloud** and the approval mode to **Ask
   phone links — leave off).
 - **Size.** On v2, `DOTBOX_AGENTBOX_INSTANCE` is ignored: sizing is fixed by the Template's product.
 - **Egress.** Sandboxes share a data-center egress IP, and some sites block cloud IPs.
-- **The noVNC link works on GMI — and is public.** `https://6080-{sandbox_key}.{domain}/vnc.html` reaches the
-  sandbox's VNC, keyboard and mouse included, for anyone who has the URL; the proxy even reaches loopback-bound
-  listeners. The image therefore always locks VNC with a password: `DOTBOX_VNC_PASSWORD` when the launch
-  environment carries it, otherwise a random one printed to the sandbox's logs (account-private). VNC auth uses
-  only the password's first 8 characters. The app's screen panel stays the primary view; prefer it, and treat the
-  6080 URL itself as a secret.
+- **The desktop view is in-app and session-authed.** Opening a cloud computer in the app never leaves the Dotbox
+  origin: the sandbox's `dotbox-vnc-relay` dials out to the server with a single-use token and the server splices
+  the browser's WebSocket onto it (the container deployment's proxy passes WebSocket upgrades; verified
+  2026-11-08). The VNC password (random per sandbox, or `DOTBOX_VNC_PASSWORD` when the launch environment carries
+  it; first 8 characters only) is read from the sandbox over the exec API and handed to the viewer page inside the
+  owner's session — it is never logged and never touches a public URL. The old public noVNC page
+  (`https://6080-{sandbox_key}.{domain}/vnc.html`, keyboard and mouse for anyone holding the URL) is off by
+  default; set `DOTBOX_NOVNC=1` on the Template to re-enable it for debugging, and treat the 6080 URL itself as a
+  secret then.
 
 ## Test without keys
 

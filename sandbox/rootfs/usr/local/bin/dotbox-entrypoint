@@ -58,22 +58,23 @@ chmod 0644 "$tmp"
 mv -f "$tmp" /run/dotbox/session.env
 
 # VNC auth. GMI's per-port proxy reaches loopback listeners, so a passwordless VNC is
-# public no matter what it binds to: never run one. With VNC_PASSWORD (kept hashed in
-# $STATE/vncpasswd across restarts) x11vnc uses -rfbauth and noVNC listens on 0.0.0.0.
-# Without it, lock the view behind a random password; the owner can read it from the
-# sandbox logs (account-private on GMI) if they ever want the direct view.
+# public no matter what it binds to: never run one. x11vnc uses -rfbauth ($STATE/vncpasswd,
+# kept across restarts); the in-app viewer speaks RFB to it through the Dotbox server's
+# relay, which reads the plaintext from $STATE/vnc-password over the sandbox exec API —
+# 0600 root, never logged. VNC auth uses only the first 8 characters, so that is what is
+# stored. The public noVNC page stays available for debugging with DOTBOX_NOVNC=1.
 if [ -z "${VNC_PASSWORD:-}" ]; then
   VNC_PASSWORD=$(head -c 12 /dev/urandom | base64 | tr -dc 'a-zA-Z0-9' | head -c 8)
-  echo "[dotbox] live view: VNC_PASSWORD unset; generated a random VNC password: $VNC_PASSWORD" >&2
 fi
 x11vnc -storepasswd "$VNC_PASSWORD" "$STATE/vncpasswd" >/dev/null 2>&1
-[ "${#VNC_PASSWORD}" -le 8 ] || echo "[dotbox] note: VNC auth uses only the first 8 characters of VNC_PASSWORD" >&2
+install -m 0600 -o root -g root /dev/null "$STATE/vnc-password"
+printf '%s' "${VNC_PASSWORD:0:8}" > "$STATE/vnc-password"
 if [ -s "$STATE/vncpasswd" ]; then
   chown "$BOT_USER:$BOT_USER" "$STATE/vncpasswd"
   chmod 0600 "$STATE/vncpasswd"
-  echo "[dotbox] live view: VNC password set; noVNC on 0.0.0.0:6080" >&2
+  echo "[dotbox] live view: VNC password set" >&2
 else
-  echo "[dotbox] live view: could not store a VNC password; noVNC bound to 127.0.0.1:6080 only" >&2
+  echo "[dotbox] live view: WARNING could not store a VNC password" >&2
 fi
 unset VNC_PASSWORD
 
