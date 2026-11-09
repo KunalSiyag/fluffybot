@@ -1,11 +1,13 @@
 import type { IncomingMessage } from "node:http";
 import { mkdtempSync, rmSync } from "node:fs";
+import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import {
   BROWSER_SIGN_IN,
+  DESKTOP_OWNER_HEADER,
   clearSessionCookie,
   fromBrowser,
   adminOnlyBotSetting,
@@ -34,6 +36,13 @@ function request(headers: Record<string, string>, method = "GET"): IncomingMessa
   // SAFETY: the resolver reads only headers and method; a bare object is the whole contract here
   return { headers, method } as unknown as IncomingMessage;
 }
+
+describe("desktop owner header", () => {
+  it("is the header the desktop app sends", () => {
+    const { DESKTOP_MUTATION_HEADER } = createRequire(import.meta.url)("../electron/desktop-server-auth.cjs") as { DESKTOP_MUTATION_HEADER: string };
+    expect(DESKTOP_MUTATION_HEADER.toLowerCase()).toBe(DESKTOP_OWNER_HEADER);
+  });
+});
 
 describe("loopback rules (moved from the server entry, behaviour unchanged)", () => {
   it("accepts localhost, 127.x and ::1 with or without a port", () => {
