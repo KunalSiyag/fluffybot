@@ -1,20 +1,14 @@
 import { useEffect, useRef } from "react";
-import { QRCodeSVG } from "qrcode.react";
 
-import { ANDROID_APK_URL, IOS_APP_STORE_URL, openExternalLink } from "@/lib/app-links";
 import { t } from "@/lib/i18n";
-import type { LocaleKey } from "@/locales";
-
-export const PHONE_APPS: ReadonlyArray<{ id: "ios" | "android"; nameKey: LocaleKey; actionKey: LocaleKey; url: string }> = [
-  { id: "ios", nameKey: "phoneApp.ios", actionKey: "phoneApp.iosAction", url: IOS_APP_STORE_URL },
-  { id: "android", nameKey: "phoneApp.android", actionKey: "phoneApp.androidAction", url: ANDROID_APK_URL },
-];
 
 export interface PhoneAppConnect {
   key: string;
   subtitle: string;
   onSelect: () => void;
 }
+
+const EXPO_STEPS = ["phoneApp.expoStep1", "phoneApp.expoStep2", "phoneApp.expoStep3"] as const;
 
 export function PhoneAppDialog({ open, onClose, connect = [] }: { open: boolean; onClose: () => void; connect?: PhoneAppConnect[] }) {
   const closeRef = useRef<HTMLButtonElement>(null);
@@ -49,19 +43,14 @@ export function PhoneAppDialog({ open, onClose, connect = [] }: { open: boolean;
           {t("phoneApp.title")}
         </h2>
         <p className="mt-1 text-[13px] leading-relaxed text-ink-secondary">{t("phoneApp.subtitle")}</p>
-        <ul className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-2">
-          {PHONE_APPS.map((app) => (
-            <li key={app.id} data-phone-app={app.id} className="flex flex-col items-center gap-3 rounded-xl bg-card p-4 text-center">
-              <div className="text-[14px] font-medium text-ink">{t(app.nameKey)}</div>
-              <div className="rounded-md bg-white p-2">
-                <QRCodeSVG value={app.url} size={132} level="M" bgColor="#ffffff" fgColor="#111111" title={t(app.actionKey)} />
-              </div>
-              <button type="button" onClick={() => void openExternalLink(app.url)} className="text-[13px] text-accent hover:underline">
-                {t(app.actionKey)}
-              </button>
+        <ol className="mt-4 flex flex-col gap-2">
+          {EXPO_STEPS.map((step, index) => (
+            <li key={step} data-phone-app-step={index + 1} className="flex items-start gap-3 rounded-xl bg-card p-4 text-[13px] leading-relaxed text-ink">
+              <span className="flex size-6 shrink-0 items-center justify-center rounded-full bg-accent text-[12px] font-semibold text-accent-ink">{index + 1}</span>
+              <span>{t(step)}</span>
             </li>
           ))}
-        </ul>
+        </ol>
         {connect.length ? (
           <div className="mt-4 flex flex-col gap-2">
             <p className="text-[13px] leading-relaxed text-ink-secondary">{t("phoneApp.next")}</p>

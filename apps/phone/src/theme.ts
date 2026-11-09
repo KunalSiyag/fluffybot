@@ -1,0 +1,56 @@
+import { StyleSheet } from "react-native";
+
+export const colors = {
+  background: "#0b0d12",
+  surface: "#131720",
+  raised: "#1b2130",
+  border: "#293142",
+  text: "#f4f7fb",
+  muted: "#98a2b3",
+  accent: "#a7f36b",
+  accentText: "#142008",
+  danger: "#ff8c8c",
+};
+
+export const styles = StyleSheet.create({
+  screen: { flex: 1, backgroundColor: colors.background },
+  center: { flex: 1, alignItems: "center", justifyContent: "center", padding: 24 },
+  header: {
+    minHeight: 64,
+    paddingHorizontal: 18,
+    paddingVertical: 12,
+    borderBottomWidth: 1,
+    borderBottomColor: colors.border,
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 12,
+  },
+  headerText: { flex: 1, minWidth: 0 },
+  title: { color: colors.text, fontSize: 21, fontWeight: "700" },
+  subtitle: { color: colors.muted, fontSize: 13, marginTop: 3 },
+  body: { color: colors.text, fontSize: 15, lineHeight: 22 },
+  muted: { color: colors.muted, fontSize: 14, lineHeight: 20 },
+  error: { color: colors.danger, fontSize: 14, lineHeight: 20 },
+  button: {
+    borderRadius: 12,
+    paddingVertical: 13,
+    paddingHorizontal: 16,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  primary: { backgroundColor: colors.accent },
+  secondary: { backgroundColor: colors.raised, borderWidth: 1, borderColor: colors.border },
+  primaryText: { color: colors.accentText, fontSize: 15, fontWeight: "700" },
+  secondaryText: { color: colors.text, fontSize: 15, fontWeight: "600" },
+  disabled: { opacity: 0.45 },
+  input: {
+    color: colors.text,
+    backgroundColor: colors.surface,
+    borderColor: colors.border,
+    borderWidth: 1,
+    borderRadius: 12,
+    paddingHorizontal: 14,
+    paddingVertical: 12,
+    fontSize: 16,
+  },
+});

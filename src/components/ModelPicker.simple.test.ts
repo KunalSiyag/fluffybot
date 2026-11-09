@@ -705,14 +705,15 @@ describe("the model picker in Simple mode", () => {
     expect(full.html).toContain('<option value="claude-home" selected="">Home</option>');
   });
 
-  it("lists Codex and the ChatGPT plan each under OpenAI", () => {
+  it("lists one Codex entry under OpenAI for both built-in sign-in paths", () => {
     const plan: InstanceInfo = {
       ...engine("chatgpt", "codex", "ChatGPT plan", "subscription", [{ id: "gpt-5.6-plan", label: "GPT-5.6 (plan)" }]),
       snapshot: { state: "available", version: "1.0.0", authenticated: true, chatgptPlan: true },
     };
-    fixture.instances = [claude(), codex, plan];
+    const codexSignedOut: InstanceInfo = { ...codex, snapshot: { ...codex.snapshot, authenticated: false } };
+    fixture.instances = [claude(), codexSignedOut, plan];
     const opened = open(bot());
-    expect(list(opened).groups.map((entry) => entry.label)).toEqual(["Claude", "OpenAI · Codex", "OpenAI · ChatGPT plan"]);
+    expect(list(opened).groups.map((entry) => entry.label)).toEqual(["Claude", "OpenAI"]);
     expect(labels(opened, "chatgpt")).toEqual(["GPT-5.6 (plan)"]);
     pane(opened)!.props.onPick(plan, "gpt-5.6-plan");
     expect(fixture.dispatch).toHaveBeenLastCalledWith(expect.objectContaining({

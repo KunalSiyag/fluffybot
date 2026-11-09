@@ -125,18 +125,22 @@ beforeEach(() => {
 afterEach(() => vi.useRealTimers());
 
 describe("ModelPicker with a signed-out or missing Claude", () => {
-  it("keeps an empty ChatGPT plan catalog on the cloud rail so sign-in is reachable", () => {
+  it("merges the built-in ChatGPT plan path into one Codex rail entry", () => {
     const plan: InstanceInfo = { ...codex, instanceId: "chatgpt", displayName: "ChatGPT plan", snapshot: { state: "available", authenticated: false, chatgptPlan: true }, models: { default: "", options: [] }, authentication: { method: "browser-pkce" }, install: { signInCommand: "codex login" } };
     fixture.instances = [codex, plan];
     const forBot = bot("codex", "gpt-5.6");
     const opened = open(forBot);
-    expect(rail(opened)!.props.instances.map((instance) => instance.instanceId)).toContain("chatgpt");
-    rail(opened)!.props.onSelect(plan);
-    const html = menu(render(forBot).html);
-    expect(html).toContain("Continue with ChatGPT");
-    expect(html).toContain("Available models appear after");
-    expect(html).not.toContain("codex login");
-    expect(html).not.toContain("Local models will appear");
+    expect(rail(opened)!.props.instances.map((instance) => instance.instanceId)).toEqual(["codex"]);
+    expect(rail(opened)!.props.instances.map((instance) => instance.displayName)).toEqual(["Codex"]);
+  });
+
+  it("keeps the plan path as the Codex entry when it is the one signed in", () => {
+    const plan: InstanceInfo = { ...codex, instanceId: "chatgpt", displayName: "ChatGPT plan", snapshot: { state: "available", authenticated: true, chatgptPlan: true }, authentication: { method: "browser-pkce" } };
+    fixture.instances = [codex, plan];
+    const opened = open(bot("chatgpt", "gpt-5.6"));
+    const entries = rail(opened)!.props.instances;
+    expect(entries.map((instance) => instance.instanceId)).toEqual(["chatgpt"]);
+    expect(entries[0]!.displayName).toBe("Codex");
   });
 
   it("keeps a signed-out Claude on the rail and shows its sign-in card instead of pickable cloud models", () => {

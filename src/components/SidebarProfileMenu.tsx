@@ -30,6 +30,7 @@ import { AboutDialog } from "./AboutDialog";
 import { PhoneAppDialog } from "./lazy-screens";
 import { CloudTile } from "./cloud-buy/parts";
 import { usageBridge } from "./CloudUsageMeter";
+import { providerLabel } from "./PlanUsage";
 import { useCloudPlanSnapshot } from "./CloudTrialNotice";
 import type { WorkspacePlace } from "./DesktopWorkspaceSwitcher";
 import { railShown, usePlaces } from "@/lib/places";
@@ -400,12 +401,13 @@ export function simplePhoneItems({ connected, onGetApp }: { connected: boolean; 
 }
 
 type PlanWindowUse = { available: boolean; usedPercent: number | null; resetsAt: string | null };
-export type PlanUsageWindows = { providers: Array<{ ok: boolean; plan: string | null; weekly: PlanWindowUse; fiveHour: PlanWindowUse; extra?: Array<{ label: string; usedPercent: number }> }> };
+export type PlanUsageWindows = { providers: Array<{ ok: boolean; name?: string; plan: string | null; weekly: PlanWindowUse; fiveHour: PlanWindowUse; extra?: Array<{ label: string; usedPercent: number }> }> };
 
 export interface UsageSummary {
   value: string;
   weekly?: boolean;
   resets?: string;
+  provider?: string;
 }
 
 export function resetsIn(at: number | null, now: number): string | undefined {
@@ -418,14 +420,18 @@ export function resetsIn(at: number | null, now: number): string | undefined {
 export function planUsageSummary(report: PlanUsageWindows | null, now = Date.now()): UsageSummary | null {
   const signedIn = report?.providers.filter((provider) => provider.ok) ?? [];
   for (const window of ["weekly", "fiveHour"] as const) {
-    const known = signedIn.map((provider) => provider[window]).filter((entry) => entry.available && entry.usedPercent !== null);
+    const known = signedIn.filter((provider) => provider[window].available && provider[window].usedPercent !== null);
     if (known.length === 0) continue;
-    const tightest = known.reduce((most, entry) => (entry.usedPercent! > most.usedPercent! ? entry : most));
-    const resets = resetsIn(tightest.resetsAt ? Date.parse(tightest.resetsAt) : null, now);
-    return { value: t("sidebar.menu.usageUsed", { percent: Math.round(tightest.usedPercent!) }), weekly: window === "weekly", ...(resets ? { resets } : {}) };
+    const tightest = known.reduce((most, entry) => (entry[window].usedPercent! > most[window].usedPercent! ? entry : most));
+    const resets = resetsIn(tightest[window].resetsAt ? Date.parse(tightest[window].resetsAt) : null, now);
+    const provider = tightest.name ? providerLabel({ name: tightest.name }) : undefined;
+    return { value: t("sidebar.menu.usageUsed", { percent: Math.round(tightest[window].usedPercent!) }), weekly: window === "weekly", ...(resets ? { resets } : {}), ...(provider ? { provider } : {}) };
   }
-  const budgets = signedIn.flatMap((provider) => provider.extra?.filter((extra) => extra.label === "Monthly spend") ?? []);
-  return budgets.length ? { value: t("sidebar.menu.usageUsed", { percent: Math.round(Math.max(...budgets.map((budget) => budget.usedPercent))) }) } : null;
+  const budgets = signedIn.flatMap((provider) => (provider.extra?.filter((extra) => extra.label === "Monthly spend") ?? []).map((budget) => ({ budget, provider })));
+  if (budgets.length === 0) return null;
+  const busiest = budgets.reduce((most, entry) => (entry.budget.usedPercent > most.budget.usedPercent ? entry : most));
+  const provider = busiest.provider.name ? providerLabel({ name: busiest.provider.name }) : undefined;
+  return { value: t("sidebar.menu.usageUsed", { percent: Math.round(busiest.budget.usedPercent) }), ...(provider ? { provider } : {}) };
 }
 
 export function cloudUsageSummary(plan: CloudPlanSnapshot | null): UsageSummary | null {
@@ -498,7 +504,9 @@ export function profileMenuItems({
     key: "usage",
     label: usageSummary?.weekly ? t("sidebar.menu.weeklyUsage") : t("settings.section.usage"),
     ...(usageSummary ? { value: usageSummary.value } : {}),
-    ...(usageSummary?.resets ? { subtitle: usageSummary.resets } : {}),
+    ...(usageSummary && (usageSummary.provider || usageSummary.resets)
+      ? { subtitle: [usageSummary.provider, usageSummary.resets].filter(Boolean).join(" · ") }
+      : {}),
     ...(simple ? { chevron: true } : {}),
     icon: <Gauge size={18} />,
     onSelect: onUsage,

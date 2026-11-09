@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { Loader2, RefreshCw } from "lucide-react";
 import { api } from "@/state/store";
 import { t } from "@/lib/i18n";
@@ -91,7 +91,7 @@ function windowLabel(label: string): string {
   return label;
 }
 
-function providerLabel(provider: Pick<PlanProvider, "name">): string {
+export function providerLabel(provider: Pick<PlanProvider, "name">): string {
   const normalized = provider.name.trim().toLowerCase();
   if (normalized === "chatgpt plan") return t("planUsage.provider.chatgptPlan");
   if (normalized === "claude (api key)") return t("planUsage.provider.claudeApiKey");
@@ -213,24 +213,27 @@ export function busiestWeekly(report: Pick<PlanUsageReport, "providers"> | null)
 export function PlanUsageSummary() {
   const { report, now } = usePlanUsage();
   if (!report) return null;
-  const busiest = busiestWeekly(report);
-  const spending = busiest ? null : monthlySpend(report);
-  if (spending) {
-    const name = providerLabel(spending.provider);
-    const used = Math.round(Math.min(100, Math.max(0, spending.budget.usedPercent)));
-    return <UsageSummaryCard kind="plan" title={t("settings.simple.billing.monthlySpend", { provider: name })} percent={used} label={`${name}: ${t("planUsage.used", { used })}`}
-      note={spending.budget.spend ? formatPlanSpend(spending.budget.spend) : null} />;
+  const cards: ReactNode[] = [];
+  for (const provider of report.providers) {
+    if (!provider.ok) continue;
+    const name = providerLabel(provider);
+    if (provider.weekly.available && provider.weekly.usedPercent !== null) {
+      const percent = Math.round(Math.min(100, Math.max(0, provider.weekly.usedPercent)));
+      const when = formatResetDistance(provider.weekly.resetsAt, now);
+      cards.push(<UsageSummaryCard key={provider.name} kind="plan" title={t("settings.simple.billing.weekly", { provider: name })} percent={percent}
+        label={`${name}: ${t("planUsage.used", { used: percent })}`} note={when ? t("planUsage.resetsIn", { when }) : null} />);
+      continue;
+    }
+    const budget = provider.extra.find((extra) => extra.label === "Monthly spend");
+    if (!budget) continue;
+    const used = Math.round(Math.min(100, Math.max(0, budget.usedPercent)));
+    cards.push(<UsageSummaryCard key={provider.name} kind="plan" title={t("settings.simple.billing.monthlySpend", { provider: name })} percent={used}
+      label={`${name}: ${t("planUsage.used", { used })}`} note={budget.spend ? formatPlanSpend(budget.spend) : null} />);
   }
-  if (!busiest) {
+  if (cards.length === 0) {
     return <section data-usage-summary="own-ai" className={cn(SIMPLE_CARD, "px-4 py-3.5 text-[14px] leading-5 text-ink-secondary")}>{t("settings.simple.billing.ownAi")}</section>;
   }
-  const percent = Math.round(Math.min(100, Math.max(0, busiest.used)));
-  const when = formatResetDistance(busiest.provider.weekly.resetsAt, now);
-  const name = providerLabel(busiest.provider);
-  return (
-    <UsageSummaryCard kind="plan" title={t("settings.simple.billing.weekly", { provider: name })} percent={percent} label={`${name}: ${t("planUsage.used", { used: percent })}`}
-      note={when ? t("planUsage.resetsIn", { when }) : null} />
-  );
+  return <>{cards}</>;
 }
 
 export function PlanUsage() {

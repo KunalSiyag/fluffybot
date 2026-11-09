@@ -1,0 +1,23 @@
+{
+  "expo": {
+    "name": "Dotbox",
+    "slug": "dotbox-phone",
+    "scheme": "dotbox",
+    "version": "1.0.0",
+    "orientation": "portrait",
+    "userInterfaceStyle": "dark",
+    "backgroundColor": "#0b0d12",
+    "ios": {
+      "supportsTablet": true,
+      "bundleIdentifier": "com.dotbox.phone",
+      "infoPlist": {
+        "NSCameraUsageDescription": "Dotbox uses the camera to scan a desktop pairing code."
+      }
+    },
+    "android": {
+      "package": "com.dotbox.phone",
+      "permissions": ["CAMERA"],
+      "softwareKeyboardLayoutMode": "pan"
+    }
+  }
+}

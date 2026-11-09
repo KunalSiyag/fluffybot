@@ -142,8 +142,8 @@ The per-bot avatar system still works and still draws the Maus mascot:
   - `files.outputs.help` and the system prompt name the real sync folder `Documents/MausBot`
     (`electron/cloud-sync*.mjs`). Rename the folder and the text together.
   - `boatOffer.*` and `productHunt.*` copy is upstream's own promotion; it is off and stays untouched.
-- **Phone apps:** `phone.code.*` names the upstream iOS app "OpenMaus"/"OpenMausMobile", and `PhoneAppDialog` links the
-  upstream App Store/APK. Hide the dialog or ship Dotbox apps. The phone UI for Dotbox is Discord.
+- **Phone app:** `apps/phone/` is the Dotbox Expo app (chat, approvals, live computer view); it runs in Expo Go and
+  `PhoneAppDialog` walks through that. Store apps are not shipped yet.
 - **Other names:** "Maus Admin"/"OpenMaus Admin" (enterprise licence copy) and "compatible Maus" (English only, in
   `computer.android.harnessNote`) remain.
 - **Email/OG assets:** `shared/widget-samples.ts` uses `mausbot.com/og.png` in a sample.

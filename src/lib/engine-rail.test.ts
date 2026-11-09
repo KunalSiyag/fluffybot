@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import type { InstanceInfo } from "@/state/store";
-import { configuredModelInstances, splitEngineRail } from "./engine-rail";
+import { collapseBuiltinCodexSignIns, configuredModelInstances, splitEngineRail } from "./engine-rail";
 
 describe("splitEngineRail", () => {
   it("groups sign-in plans, pasted provider keys and Local engines", () => {
@@ -149,5 +149,48 @@ describe("Claude in the picker when Claude Code is signed out or not found", () 
     expect(configuredModelInstances([missing], "claude")).toEqual([missing]);
     expect(configuredModelInstances([missing])).toEqual([]);
     expect(configuredModelInstances([missing], "codex")).toEqual([]);
+  });
+});
+
+describe("collapseBuiltinCodexSignIns", () => {
+  const codex = (overrides: Partial<InstanceInfo> = {}): InstanceInfo => ({
+    instanceId: "codex",
+    driverKind: "codex",
+    displayName: "Codex",
+    access: "subscription",
+    snapshot: { state: "available", authenticated: false },
+    models: { default: "gpt-5.2-codex", options: [{ id: "gpt-5.2-codex", label: "GPT-5.2 Codex" }] },
+    ...overrides,
+  });
+  const chatgpt = (overrides: Partial<InstanceInfo> = {}): InstanceInfo => codex({
+    instanceId: "chatgpt",
+    displayName: "ChatGPT plan",
+    snapshot: { state: "available", authenticated: false, chatgptPlan: true },
+    ...overrides,
+  });
+
+  it("shows one Codex entry for the two built-in sign-in paths", () => {
+    const both = [codex(), chatgpt()];
+    expect(collapseBuiltinCodexSignIns(both)).toEqual([codex()]);
+    expect(configuredModelInstances(both).map((i) => i.displayName)).toEqual(["Codex"]);
+  });
+
+  it("keeps the signed-in path as the entry, named Codex", () => {
+    const [kept] = collapseBuiltinCodexSignIns([codex(), chatgpt({ snapshot: { state: "available", authenticated: true, chatgptPlan: true } })]);
+    expect(kept.instanceId).toBe("chatgpt");
+    expect(kept.displayName).toBe("Codex");
+  });
+
+  it("keeps whichever path the bot runs on so its selection stays", () => {
+    const [kept] = collapseBuiltinCodexSignIns([codex(), chatgpt()], "chatgpt");
+    expect(kept.instanceId).toBe("chatgpt");
+  });
+
+  it("renames a lone built-in path to Codex and never drops added accounts", () => {
+    const added = chatgpt({ instanceId: "chatgpt-9f2c", displayName: "Work" });
+    const [kept, ...rest] = collapseBuiltinCodexSignIns([chatgpt(), added]);
+    expect(kept.displayName).toBe("Codex");
+    expect(kept.instanceId).toBe("chatgpt");
+    expect(rest).toEqual([added]);
   });
 });

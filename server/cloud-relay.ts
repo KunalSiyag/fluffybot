@@ -113,7 +113,7 @@ export function createCloudRelay(deps: { upgrades: Upgrades }): CloudRelay {
     },
 
     closeAll() {
-      for (const token of [...parked.keys()]) dropParked(token);
+      for (const token of parked.keys()) dropParked(token);
       tokens.clear();
     },
   };
