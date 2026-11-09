@@ -211,6 +211,9 @@ LABEL org.opencontainers.image.title="Dotbox"
 COPY --from=edge /caddy /usr/local/bin/caddy
 COPY deploy/dotbox/Caddyfile /app/dotbox.Caddyfile
 COPY --from=phone /phone-app /app/phone
+COPY deploy/dotbox/entrypoint.sh /usr/local/bin/dotbox-entrypoint
 RUN caddy validate --config /app/dotbox.Caddyfile --adapter caddyfile
 EXPOSE 8080
+USER root
+ENTRYPOINT ["/usr/local/bin/dotbox-entrypoint"]
 CMD ["node", "dist-server/dotbox-launcher.js"]
