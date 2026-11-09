@@ -1,6 +1,6 @@
-import { useEffect, useState } from "react";
+import { CameraView, useCameraPermissions } from "expo-camera";
+import { useState } from "react";
 import {
-  ActivityIndicator,
   KeyboardAvoidingView,
   Modal,
   Platform,
@@ -11,79 +11,42 @@ import {
   TextInput,
   View,
 } from "react-native";
-import { CameraView, useCameraPermissions } from "expo-camera";
-import { fetchEnvironment, normalizeServerInput, pairWithCode, pairWithGmiKey } from "../api";
-import { Button } from "../components/Buttons";
-import { colors, styles } from "../theme";
-import type { Session } from "../types";
+import { normalizeServerInput } from "../api";
+import { Mascot } from "../components/Avatar";
+import { Button, CircleButton } from "../components/Buttons";
+import { Screen } from "../components/Screen";
+import type { ScreenProps } from "../navigation";
+import { errorText, signInWithCode, signInWithGmiKey, useApp } from "../store";
+import { colors, fonts, styles } from "../theme";
 
-type SignInMethod = "gmi" | "code";
-
-export function ConnectScreen({ onConnect }: { onConnect: (session: Session) => void }) {
+export function ConnectScreen(_props: ScreenProps<"Connect">) {
+  const notice = useApp((state) => state.signInNotice);
+  const [mode, setMode] = useState<"key" | "code">("key");
+  const [key, setKey] = useState("");
   const [address, setAddress] = useState("");
-  const [method, setMethod] = useState<SignInMethod>("gmi");
-  const [credential, setCredential] = useState("");
-  const [serverName, setServerName] = useState("");
-  const [supportsGmi, setSupportsGmi] = useState(true);
-  const [checking, setChecking] = useState(false);
-  const [connecting, setConnecting] = useState(false);
+  const [code, setCode] = useState("");
+  const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [scanning, setScanning] = useState(false);
   const [permission, requestPermission] = useCameraPermissions();
 
-  useEffect(() => {
-    let origin: string;
-    try {
-      origin = normalizeServerInput(address).origin;
-    } catch {
-      setServerName("");
-      return;
-    }
-    let cancelled = false;
-    setChecking(true);
-    const timer = setTimeout(() => {
-      void fetchEnvironment(origin)
-        .then((environment) => {
-          if (cancelled) return;
-          setServerName(environment.label);
-          setSupportsGmi(environment.capabilities?.gmiSignIn !== false);
-          if (environment.capabilities?.gmiSignIn === false) setMethod("code");
-        })
-        .catch(() => {
-          if (!cancelled) setServerName("");
-        })
-        .finally(() => {
-          if (!cancelled) setChecking(false);
-        });
-    }, 350);
-    return () => {
-      cancelled = true;
-      clearTimeout(timer);
-    };
-  }, [address]);
-
-  const connect = async () => {
+  const submit = async () => {
+    if (busy) return;
+    setBusy(true);
     setError("");
-    setConnecting(true);
     try {
-      const normalized = normalizeServerInput(address);
-      const code = method === "code" ? normalized.code ?? credential : undefined;
-      if (method === "gmi" && !credential.trim()) throw new Error("Enter your GMI key.");
-      if (method === "code" && !code?.trim()) throw new Error("Enter a pairing code or paste its pairing link.");
-      const result = method === "gmi"
-        ? await pairWithGmiKey(normalized.origin, credential.trim())
-        : await pairWithCode(normalized.origin, code as string);
-      const session: Session = {
-        origin: normalized.origin,
-        token: result.token,
-        serverName: result.environment.label || serverName || normalized.origin,
-        sessionLabel: result.session.label,
-      };
-      onConnect(session);
+      if (mode === "key") {
+        await signInWithGmiKey(key);
+      } else {
+        const parsed = normalizeServerInput(address);
+        const pairing = parsed.code ?? code.trim();
+        if (!pairing) throw new Error("Enter the pairing code shown in the Dotbox desktop app.");
+        await signInWithCode(parsed.origin, pairing);
+      }
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : String(cause));
+      setError(errorText(cause));
     } finally {
-      setConnecting(false);
+      setBusy(false);
     }
   };
 
@@ -91,7 +54,7 @@ export function ConnectScreen({ onConnect }: { onConnect: (session: Session) => 
     if (!permission?.granted) {
       const result = await requestPermission();
       if (!result.granted) {
-        setError("Camera permission is needed to scan a pairing QR code.");
+        setError("Allow camera access to scan a pairing QR code.");
         return;
       }
     }
@@ -101,133 +64,126 @@ export function ConnectScreen({ onConnect }: { onConnect: (session: Session) => 
 
   const scanned = (data: string) => {
     setScanning(false);
-    setMethod("code");
     try {
       const parsed = normalizeServerInput(data);
-      if (!parsed.code) throw new Error("That QR code does not contain a Dotbox pairing code.");
+      if (!parsed.code) throw new Error("That QR code is not a Dotbox pairing code.");
+      setMode("code");
       setAddress(parsed.origin);
-      setCredential(parsed.code);
-      setError("");
+      setCode(parsed.code);
+      setBusy(true);
+      void signInWithCode(parsed.origin, parsed.code)
+        .catch((cause: unknown) => setError(errorText(cause)))
+        .finally(() => setBusy(false));
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : String(cause));
+      setError(errorText(cause));
     }
   };
 
   return (
-    <KeyboardAvoidingView style={styles.screen} behavior={Platform.OS === "ios" ? "padding" : undefined}>
-      <ScrollView contentContainerStyle={connectStyles.content} keyboardShouldPersistTaps="handled">
-        <View style={connectStyles.logo}>
-          <Text style={connectStyles.logoDot}>●</Text>
-        </View>
-        <Text style={connectStyles.brand}>Dotbox</Text>
-        <Text style={connectStyles.tagline}>Your bots and their cloud computers, in your pocket.</Text>
-
-        <View style={connectStyles.form}>
-          <Text style={connectStyles.label}>Server address</Text>
-          <TextInput
-            style={styles.input}
-            value={address}
-            onChangeText={setAddress}
-            placeholder="https://your-dotbox-server"
-            placeholderTextColor={colors.muted}
-            autoCapitalize="none"
-            autoCorrect={false}
-            keyboardType="url"
-            textContentType="URL"
-            editable={!connecting}
-          />
-          <View style={connectStyles.serverStatus}>
-            {checking && <ActivityIndicator size="small" color={colors.muted} />}
-            {!!serverName && <Text style={styles.muted}>Connected to {serverName}</Text>}
+    <Screen edges={["top", "bottom", "left", "right"]}>
+      <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === "ios" ? "padding" : undefined}>
+        <ScrollView contentContainerStyle={connectStyles.content} keyboardShouldPersistTaps="handled">
+          <View style={connectStyles.hero}>
+            <Mascot color="chrome" size={104} />
+            <Text style={connectStyles.brand}>Dotbox</Text>
+            <Text style={connectStyles.tagline}>Your bots and their computers, wherever you are.</Text>
           </View>
 
-          <View style={connectStyles.tabs}>
-            {supportsGmi && (
-              <Pressable
-                accessibilityRole="tab"
-                accessibilityState={{ selected: method === "gmi" }}
-                style={[connectStyles.tab, method === "gmi" && connectStyles.activeTab]}
-                onPress={() => { setMethod("gmi"); setCredential(""); setError(""); }}
-              >
-                <Text style={method === "gmi" ? styles.primaryText : styles.secondaryText}>GMI key</Text>
-              </Pressable>
-            )}
-            <Pressable
-              accessibilityRole="tab"
-              accessibilityState={{ selected: method === "code" }}
-              style={[connectStyles.tab, method === "code" && connectStyles.activeTab]}
-              onPress={() => { setMethod("code"); setCredential(""); setError(""); }}
-            >
-              <Text style={method === "code" ? styles.primaryText : styles.secondaryText}>Pairing code</Text>
-            </Pressable>
-          </View>
+          {!!notice && <Text style={[styles.muted, connectStyles.notice]}>{notice}</Text>}
 
-          <TextInput
-            style={[styles.input, method === "code" && connectStyles.codeInput]}
-            value={credential}
-            onChangeText={(value) => { setCredential(value); setError(""); }}
-            placeholder={method === "gmi" ? "GMI API key" : "XXXX-XXXX-XXXX or pairing link"}
-            placeholderTextColor={colors.muted}
-            autoCapitalize={method === "gmi" ? "none" : "characters"}
-            autoCorrect={false}
-            secureTextEntry={method === "gmi"}
-            editable={!connecting}
-          />
-          {!!error && <Text style={styles.error}>{error}</Text>}
-          <Button
-            label={method === "gmi" ? "Sign in with GMI key" : "Connect"}
-            primary
-            loading={connecting}
-            onPress={() => void connect()}
-          />
-          <Button label="Scan QR" onPress={() => void scan()} disabled={connecting} />
-          <Text style={connectStyles.help}>
-            In the Dotbox desktop app, open Settings and show a pairing QR code. Your sign-in stays on this phone.
-          </Text>
-        </View>
-      </ScrollView>
+          {mode === "key" ? (
+            <View style={connectStyles.form}>
+              <TextInput
+                style={styles.input}
+                value={key}
+                onChangeText={(value) => { setKey(value); setError(""); }}
+                placeholder="GMI API key"
+                placeholderTextColor={colors.muted}
+                autoCapitalize="none"
+                autoCorrect={false}
+                secureTextEntry
+                editable={!busy}
+                returnKeyType="go"
+                onSubmitEditing={() => void submit()}
+              />
+              {!!error && <Text style={styles.error}>{error}</Text>}
+              <Button label="Continue" primary loading={busy} disabled={!key.trim()} onPress={() => void submit()} />
+              <Text style={connectStyles.help}>
+                Paste the key from your GMI Cloud console once. Dotbox finds your server and keeps this phone signed in.
+              </Text>
+            </View>
+          ) : (
+            <View style={connectStyles.form}>
+              <TextInput
+                style={styles.input}
+                value={address}
+                onChangeText={(value) => { setAddress(value); setError(""); }}
+                placeholder="Server address or pairing link"
+                placeholderTextColor={colors.muted}
+                autoCapitalize="none"
+                autoCorrect={false}
+                keyboardType="url"
+                editable={!busy}
+              />
+              <TextInput
+                style={[styles.input, { fontFamily: fonts.mono, letterSpacing: 1 }]}
+                value={code}
+                onChangeText={(value) => { setCode(value); setError(""); }}
+                placeholder="XXXX-XXXX-XXXX"
+                placeholderTextColor={colors.muted}
+                autoCapitalize="characters"
+                autoCorrect={false}
+                editable={!busy}
+              />
+              {!!error && <Text style={styles.error}>{error}</Text>}
+              <Button label="Connect" primary loading={busy} disabled={!address.trim()} onPress={() => void submit()} />
+              <Button label="Scan pairing QR" onPress={() => void scan()} disabled={busy} />
+              <Text style={connectStyles.help}>
+                In Dotbox on your computer, open Settings → Remote access and show a pairing code.
+              </Text>
+            </View>
+          )}
+
+          <Pressable
+            accessibilityRole="button"
+            onPress={() => { setMode(mode === "key" ? "code" : "key"); setError(""); }}
+            style={connectStyles.switch}
+          >
+            <Text style={connectStyles.switchText}>
+              {mode === "key" ? "Use a pairing code or QR instead" : "Sign in with a GMI key instead"}
+            </Text>
+          </Pressable>
+        </ScrollView>
+      </KeyboardAvoidingView>
 
       <Modal visible={scanning} animationType="slide" onRequestClose={() => setScanning(false)}>
-        <View style={connectStyles.scannerScreen}>
+        <View style={connectStyles.scanner}>
           <CameraView
             style={StyleSheet.absoluteFill}
             barcodeScannerSettings={{ barcodeTypes: ["qr"] }}
             onBarcodeScanned={({ data }) => scanned(data)}
           />
           <View style={connectStyles.scannerTop}>
-            <Text style={connectStyles.scannerTitle}>Scan pairing QR</Text>
-            <Button label="Cancel" onPress={() => setScanning(false)} style={connectStyles.cancelScan} />
+            <CircleButton icon="close" accessibilityLabel="Cancel scanning" onPress={() => setScanning(false)} />
+            <Text style={connectStyles.scannerTitle}>Scan the pairing QR</Text>
           </View>
         </View>
       </Modal>
-    </KeyboardAvoidingView>
+    </Screen>
   );
 }
 
 const connectStyles = StyleSheet.create({
-  content: { flexGrow: 1, justifyContent: "center", padding: 24, paddingVertical: 48 },
-  logo: {
-    width: 58,
-    height: 58,
-    borderRadius: 18,
-    backgroundColor: colors.accent,
-    alignItems: "center",
-    justifyContent: "center",
-    alignSelf: "center",
-  },
-  logoDot: { color: colors.accentText, fontSize: 28 },
-  brand: { color: colors.text, fontSize: 34, fontWeight: "800", textAlign: "center", marginTop: 16 },
-  tagline: { color: colors.muted, fontSize: 16, lineHeight: 23, textAlign: "center", marginTop: 8, marginBottom: 32 },
-  form: { gap: 14, width: "100%", maxWidth: 460, alignSelf: "center" },
-  label: { color: colors.text, fontWeight: "600", fontSize: 14 },
-  serverStatus: { minHeight: 20, flexDirection: "row", alignItems: "center", gap: 8 },
-  tabs: { flexDirection: "row", padding: 4, borderRadius: 14, backgroundColor: colors.surface, gap: 4 },
-  tab: { flex: 1, padding: 11, borderRadius: 10, alignItems: "center" },
-  activeTab: { backgroundColor: colors.accent },
-  codeInput: { fontFamily: Platform.OS === "ios" ? "Menlo" : "monospace" },
-  help: { color: colors.muted, fontSize: 13, lineHeight: 19, textAlign: "center", marginTop: 4 },
-  scannerScreen: { flex: 1, backgroundColor: "#000" },
-  scannerTop: { paddingTop: 60, paddingHorizontal: 20, gap: 16 },
+  content: { flexGrow: 1, justifyContent: "center", padding: 24, gap: 22 },
+  hero: { alignItems: "center", gap: 10, marginBottom: 12 },
+  brand: { color: colors.text, fontSize: 34, fontWeight: "800", marginTop: 8 },
+  tagline: { color: colors.muted, fontSize: 16, lineHeight: 22, textAlign: "center" },
+  notice: { textAlign: "center" },
+  form: { gap: 12, width: "100%", maxWidth: 460, alignSelf: "center" },
+  help: { color: colors.muted, fontSize: 13.5, lineHeight: 19, textAlign: "center", marginTop: 4 },
+  switch: { alignSelf: "center", padding: 10 },
+  switchText: { color: colors.secondary, fontSize: 15, textDecorationLine: "underline" },
+  scanner: { flex: 1, backgroundColor: "#000" },
+  scannerTop: { paddingTop: 64, paddingHorizontal: 20, gap: 18 },
   scannerTitle: { color: "#fff", fontSize: 22, fontWeight: "700" },
-  cancelScan: { alignSelf: "flex-start", backgroundColor: colors.surface },
 });

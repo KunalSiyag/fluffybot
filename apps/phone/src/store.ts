@@ -1,0 +1,614 @@
+import AsyncStorage from "@react-native-async-storage/async-storage";
+import * as SecureStore from "expo-secure-store";
+import { useSyncExternalStore } from "react";
+import { AppState as NativeAppState } from "react-native";
+import EventSource from "react-native-sse";
+import {
+  ApiError,
+  discoverServer,
+  jsonInit,
+  loadAuthSession,
+  loadBots,
+  loadOlderMessages,
+  openThread,
+  pairWithCode,
+  pairWithGmiKey,
+  signOutSession,
+  type AuthSession,
+} from "./api";
+import { applyRuntime, EMPTY_LIVE, settleStoredText, type LiveThread } from "./live";
+import { SESSION_STORAGE_KEY, type Bot, type Message, type PairResponse, type RealtimeFrame, type Session } from "./types";
+
+const SECURE_SESSION_KEY = "dotbox.session";
+const SECURE_GMI_KEY = "dotbox.gmi-key";
+const PREVIEW_LIMIT = 50;
+
+export interface ThreadState {
+  messages: Message[];
+  hasMore: boolean;
+  activeLeafId?: string;
+  loading: boolean;
+  error: string;
+}
+
+export interface AppState {
+  restoring: boolean;
+  recovering: boolean;
+  session: Session | null;
+  signInNotice: string;
+  auth: AuthSession | null;
+  profile: { name: string; email: string } | null;
+  bots: Bot[];
+  sections: string[];
+  botsLoading: boolean;
+  botsError: string;
+  threads: Record<string, ThreadState>;
+  live: Record<string, LiveThread>;
+  computerStates: Record<string, "provisioning" | "waking">;
+  connected: boolean;
+}
+
+let state: AppState = {
+  restoring: true,
+  recovering: false,
+  session: null,
+  signInNotice: "",
+  auth: null,
+  profile: null,
+  bots: [],
+  sections: [],
+  botsLoading: false,
+  botsError: "",
+  threads: {},
+  live: {},
+  computerStates: {},
+  connected: false,
+};
+
+const listeners = new Set<() => void>();
+
+function setState(update: (current: AppState) => AppState) {
+  const next = update(state);
+  if (next === state) return;
+  state = next;
+  for (const listener of listeners) listener();
+}
+
+function subscribe(listener: () => void) {
+  listeners.add(listener);
+  return () => listeners.delete(listener);
+}
+
+export function getState(): AppState {
+  return state;
+}
+
+export function useApp<T>(selector: (current: AppState) => T): T {
+  return useSyncExternalStore(subscribe, () => selector(state));
+}
+
+export const EMPTY_THREAD: ThreadState = { messages: [], hasMore: false, loading: false, error: "" };
+
+export function useThread(threadId: string | undefined): ThreadState {
+  return useApp((current) => (threadId ? current.threads[threadId] : undefined) ?? EMPTY_THREAD);
+}
+
+export function useLive(threadId: string | undefined): LiveThread {
+  return useApp((current) => (threadId ? current.live[threadId] : undefined) ?? EMPTY_LIVE);
+}
+
+export function useBot(botId: string | undefined): Bot | undefined {
+  return useApp((current) => current.bots.find((bot) => bot.id === botId));
+}
+
+export function useSession(): Session | null {
+  return useApp((current) => current.session);
+}
+
+export function isAdmin(current: AppState): boolean {
+  return current.auth?.scopes?.includes("admin") ?? false;
+}
+
+export function errorText(cause: unknown): string {
+  return cause instanceof Error ? cause.message : String(cause);
+}
+
+export function requireSession(): Session {
+  if (!state.session) throw new Error("You are signed out.");
+  return state.session;
+}
+
+function upsert(messages: Message[], incoming: Message): Message[] {
+  const index = messages.findIndex((message) => message.id === incoming.id);
+  if (index < 0) return [...messages, incoming];
+  const next = [...messages];
+  next[index] = { ...next[index], ...incoming };
+  return next;
+}
+
+function botOwnsThread(bot: Bot, threadId: string): boolean {
+  return bot.threadId === threadId || bot.mainThreadId === threadId || Boolean(bot.tasks?.some((task) => task.threadId === threadId));
+}
+
+export function botForThread(threadId: string): Bot | undefined {
+  return state.bots.find((bot) => botOwnsThread(bot, threadId));
+}
+
+export function visibleMessages(thread: ThreadState): Message[] {
+  const { messages, activeLeafId } = thread;
+  if (!activeLeafId || messages.length === 0) return messages;
+  const byId = new Map(messages.map((message) => [message.id, message]));
+  if (!byId.has(activeLeafId)) return messages;
+  const siblings = new Map<string, number>();
+  for (const message of messages) {
+    if (message.parentId) siblings.set(message.parentId, (siblings.get(message.parentId) ?? 0) + 1);
+  }
+  if (![...siblings.values()].some((count) => count > 1)) return messages;
+  const chain = new Set<string>();
+  let cursor: Message | undefined = byId.get(activeLeafId);
+  while (cursor && !chain.has(cursor.id)) {
+    chain.add(cursor.id);
+    cursor = cursor.parentId ? byId.get(cursor.parentId) : undefined;
+  }
+  return messages.filter((message) => chain.has(message.id));
+}
+
+async function persistSession(session: Session | null, gmiKey?: string | null) {
+  if (session) await SecureStore.setItemAsync(SECURE_SESSION_KEY, JSON.stringify(session));
+  else await SecureStore.deleteItemAsync(SECURE_SESSION_KEY);
+  if (gmiKey === null) await SecureStore.deleteItemAsync(SECURE_GMI_KEY);
+  else if (gmiKey) await SecureStore.setItemAsync(SECURE_GMI_KEY, gmiKey);
+}
+
+function parseSession(value: string | null): Session | null {
+  if (!value) return null;
+  try {
+    const parsed = JSON.parse(value) as Partial<Session>;
+    if (typeof parsed.origin === "string" && typeof parsed.token === "string") {
+      return {
+        origin: parsed.origin,
+        token: parsed.token,
+        serverName: typeof parsed.serverName === "string" ? parsed.serverName : parsed.origin,
+        sessionLabel: typeof parsed.sessionLabel === "string" ? parsed.sessionLabel : "Dotbox phone",
+      };
+    }
+  } catch {
+    return null;
+  }
+  return null;
+}
+
+function sessionFrom(origin: string, result: PairResponse): Session {
+  return {
+    origin,
+    token: result.token,
+    serverName: result.environment.label || new URL(origin).host,
+    sessionLabel: result.session.label,
+  };
+}
+
+async function adopt(session: Session, gmiKey?: string | null) {
+  await persistSession(session, gmiKey);
+  setState((current) => ({
+    ...current,
+    session,
+    signInNotice: "",
+    bots: current.session?.origin === session.origin ? current.bots : [],
+    threads: current.session?.origin === session.origin ? current.threads : {},
+    live: {},
+  }));
+  void afterSignIn();
+}
+
+async function afterSignIn() {
+  const session = state.session;
+  if (!session) return;
+  void refreshBots();
+  startRealtime();
+  try {
+    const auth = await loadAuthSession(session);
+    setState((current) => ({ ...current, auth }));
+    if (auth.scopes?.includes("admin")) {
+      const config = await fetch(`${session.origin}/api/config`, jsonInit(session.token))
+        .then((response) => (response.ok ? response.json() : null))
+        .catch(() => null) as { profile?: { name?: string; email?: string } } | null;
+      if (config?.profile) {
+        setState((current) => ({ ...current, profile: { name: config.profile?.name ?? "", email: config.profile?.email ?? auth.email ?? "" } }));
+      }
+    } else if (auth.email) {
+      setState((current) => ({ ...current, profile: { name: "", email: auth.email ?? "" } }));
+    }
+  } catch (cause) {
+    if (cause instanceof ApiError && (cause.status === 401 || cause.status === 403)) void recover();
+  }
+}
+
+export async function restoreSession() {
+  try {
+    let stored = parseSession(await SecureStore.getItemAsync(SECURE_SESSION_KEY));
+    if (!stored) {
+      const legacy = parseSession(await AsyncStorage.getItem(SESSION_STORAGE_KEY));
+      if (legacy) {
+        stored = legacy;
+        await persistSession(legacy);
+      }
+      await AsyncStorage.removeItem(SESSION_STORAGE_KEY);
+    }
+    if (stored) {
+      setState((current) => ({ ...current, session: stored }));
+      void afterSignIn();
+    }
+  } finally {
+    setState((current) => ({ ...current, restoring: false }));
+  }
+}
+
+export async function signInWithGmiKey(key: string) {
+  const trimmed = key.trim();
+  if (!trimmed) throw new Error("Paste your GMI API key.");
+  const origin = await discoverServer(trimmed);
+  const result = await pairWithGmiKey(origin, trimmed);
+  await adopt(sessionFrom(origin, result), trimmed);
+}
+
+export async function signInWithCode(origin: string, code: string) {
+  const result = await pairWithCode(origin, code);
+  await adopt(sessionFrom(origin, result), null);
+}
+
+let recovering: Promise<void> | null = null;
+
+/** The deployment's endpoint moves on every redeploy and sessions can be revoked: the saved GMI key finds and reopens it. */
+export function recover(): Promise<void> {
+  if (recovering) return recovering;
+  recovering = (async () => {
+    setState((current) => ({ ...current, recovering: true }));
+    try {
+      const key = await SecureStore.getItemAsync(SECURE_GMI_KEY);
+      const session = state.session;
+      if (!key) {
+        if (session) await forget("This phone was signed out. Sign in again to continue.");
+        return;
+      }
+      const origin = await discoverServer(key);
+      if (session && origin !== session.origin) {
+        const moved = { ...session, origin };
+        try {
+          await loadAuthSession(moved);
+          await adopt(moved, key);
+          return;
+        } catch {
+          // the session did not survive the move; pair again below
+        }
+      }
+      const result = await pairWithGmiKey(origin, key);
+      await adopt(sessionFrom(origin, result), key);
+    } catch (cause) {
+      if (cause instanceof ApiError && (cause.status === 401 || cause.status === 403)) {
+        await forget("Your GMI key no longer opens this server. Sign in again.");
+      }
+    } finally {
+      setState((current) => ({ ...current, recovering: false }));
+      recovering = null;
+    }
+  })();
+  return recovering;
+}
+
+async function forget(notice: string) {
+  stopRealtime();
+  await persistSession(null, null);
+  setState((current) => ({
+    ...current,
+    session: null,
+    signInNotice: notice,
+    auth: null,
+    profile: null,
+    bots: [],
+    threads: {},
+    live: {},
+    connected: false,
+  }));
+}
+
+export async function signOut() {
+  const session = state.session;
+  if (session) await signOutSession(session);
+  await forget("");
+}
+
+function seedThreads(bots: Bot[], threads: Record<string, ThreadState>): Record<string, ThreadState> {
+  let next = threads;
+  for (const bot of bots) {
+    if (!bot.messages || next[bot.threadId]?.messages.length) continue;
+    if (next === threads) next = { ...threads };
+    next[bot.threadId] = { messages: bot.messages, hasMore: bot.hasMore ?? bot.messages.length >= PREVIEW_LIMIT, activeLeafId: bot.activeLeafId, loading: false, error: "" };
+  }
+  return next;
+}
+
+export async function refreshBots() {
+  const session = state.session;
+  if (!session) return;
+  setState((current) => ({ ...current, botsLoading: true, botsError: "" }));
+  try {
+    const snapshot = await loadBots(session);
+    setState((current) => ({
+      ...current,
+      bots: snapshot.bots,
+      sections: snapshot.sections ?? current.sections,
+      threads: seedThreads(snapshot.bots, current.threads),
+      botsLoading: false,
+    }));
+  } catch (cause) {
+    setState((current) => ({ ...current, botsLoading: false, botsError: errorText(cause) }));
+    if (cause instanceof ApiError && cause.status === 401) void recover();
+    else if (!(cause instanceof ApiError)) void recover();
+  }
+}
+
+export function mergeBot(bot: Bot) {
+  setState((current) => {
+    const index = current.bots.findIndex((item) => item.id === bot.id);
+    const previous = index >= 0 ? current.bots[index] : undefined;
+    const merged: Bot = { ...previous, ...bot, messages: bot.messages ?? previous?.messages };
+    const bots = [...current.bots];
+    if (index >= 0) bots[index] = merged;
+    else bots.push(merged);
+    let threads = current.threads;
+    if (bot.messages) {
+      threads = {
+        ...threads,
+        [bot.threadId]: {
+          ...(threads[bot.threadId] ?? EMPTY_THREAD),
+          messages: bot.messages,
+          hasMore: bot.hasMore ?? threads[bot.threadId]?.hasMore ?? false,
+          activeLeafId: bot.activeLeafId ?? threads[bot.threadId]?.activeLeafId,
+        },
+      };
+    }
+    return { ...current, bots, threads };
+  });
+}
+
+export function removeBot(botId: string) {
+  setState((current) => ({ ...current, bots: current.bots.filter((bot) => bot.id !== botId) }));
+}
+
+let openThreadId: string | null = null;
+let readTimer: ReturnType<typeof setTimeout> | null = null;
+
+function scheduleRead(botId: string, threadId: string) {
+  if (readTimer) clearTimeout(readTimer);
+  readTimer = setTimeout(() => {
+    readTimer = null;
+    const session = state.session;
+    if (!session || openThreadId !== threadId) return;
+    void fetch(`${session.origin}/api/bots/${encodeURIComponent(botId)}/read`, jsonInit(session.token, "POST", { threadId })).catch(() => undefined);
+    setState((current) => ({
+      ...current,
+      bots: current.bots.map((bot) => (bot.id === botId ? { ...bot, unread: false } : bot)),
+    }));
+  }, 600);
+}
+
+export function setOpenThread(botId: string | null, threadId: string | null) {
+  openThreadId = threadId;
+  if (botId && threadId) scheduleRead(botId, threadId);
+}
+
+export async function openChat(bot: Bot, threadId = bot.threadId) {
+  const session = requireSession();
+  setState((current) => ({
+    ...current,
+    threads: { ...current.threads, [threadId]: { ...(current.threads[threadId] ?? EMPTY_THREAD), loading: true, error: "" } },
+    bots: current.bots.map((item) => (item.id === bot.id ? { ...item, unread: false } : item)),
+  }));
+  try {
+    const opened = await openThread(session, bot.id, threadId);
+    const messages = opened.messages ?? [];
+    setState((current) => ({
+      ...current,
+      bots: current.bots.map((item) => (item.id === bot.id ? { ...item, ...opened, messages, unread: false } : item)),
+      threads: {
+        ...current.threads,
+        [threadId]: {
+          messages,
+          hasMore: opened.hasMore ?? messages.length >= PREVIEW_LIMIT,
+          activeLeafId: opened.activeLeafId,
+          loading: false,
+          error: "",
+        },
+      },
+    }));
+  } catch (cause) {
+    setState((current) => ({
+      ...current,
+      threads: { ...current.threads, [threadId]: { ...(current.threads[threadId] ?? EMPTY_THREAD), loading: false, error: errorText(cause) } },
+    }));
+  }
+}
+
+export async function loadOlder(threadId: string) {
+  const session = requireSession();
+  const thread = state.threads[threadId];
+  const before = thread?.messages[0]?.id;
+  if (!thread || !before) return;
+  const page = await loadOlderMessages(session, threadId, before);
+  setState((current) => {
+    const existing = current.threads[threadId] ?? EMPTY_THREAD;
+    const known = new Set(existing.messages.map((message) => message.id));
+    return {
+      ...current,
+      threads: {
+        ...current.threads,
+        [threadId]: { ...existing, messages: [...page.messages.filter((message) => !known.has(message.id)), ...existing.messages], hasMore: page.hasMore },
+      },
+    };
+  });
+}
+
+export function addMessage(threadId: string, message: Message, fresh = true) {
+  setState((current) => {
+    let threads = current.threads;
+    const thread = threads[threadId];
+    if (thread) {
+      const isNew = !thread.messages.some((item) => item.id === message.id);
+      const activeLeafId = fresh && isNew && (!thread.activeLeafId || message.parentId === thread.activeLeafId) ? message.id : thread.activeLeafId;
+      threads = { ...threads, [threadId]: { ...thread, messages: upsert(thread.messages, message), activeLeafId } };
+    }
+    const bots = current.bots.map((bot) => {
+      if (!botOwnsThread(bot, threadId) || bot.threadId !== threadId) return bot;
+      const messages = upsert(bot.messages ?? [], message);
+      return { ...bot, messages: messages.length > PREVIEW_LIMIT ? messages.slice(-PREVIEW_LIMIT) : messages };
+    });
+    const live = current.live[threadId];
+    const settled = live ? settleStoredText(live, message) : live;
+    return {
+      ...current,
+      threads,
+      bots,
+      live: settled && settled !== live ? { ...current.live, [threadId]: settled } : current.live,
+    };
+  });
+  if (fresh && message.role === "bot" && openThreadId === threadId) {
+    const bot = botForThread(threadId);
+    if (bot) scheduleRead(bot.id, threadId);
+  }
+}
+
+function receive(frame: RealtimeFrame) {
+  switch (frame.kind) {
+    case "hello":
+      if (!frame.resumed) {
+        void refreshBots();
+        if (openThreadId) {
+          const bot = botForThread(openThreadId);
+          if (bot) void openChat(bot, openThreadId);
+        }
+      }
+      return;
+    case "bot":
+      mergeBot(frame.bot);
+      return;
+    case "bot.deleted":
+      removeBot(frame.botId);
+      return;
+    case "bots.order": {
+      const order = new Map(frame.botIds.map((botId, index) => [botId, index]));
+      setState((current) => ({
+        ...current,
+        bots: [...current.bots].sort((a, b) => (order.get(a.id) ?? 1e9) - (order.get(b.id) ?? 1e9)),
+      }));
+      return;
+    }
+    case "message":
+    case "message.patch":
+      addMessage(frame.threadId, frame.message, frame.kind === "message");
+      return;
+    case "thread":
+      setState((current) => {
+        const thread = current.threads[frame.threadId];
+        if (!thread) return current;
+        return { ...current, threads: { ...current.threads, [frame.threadId]: { ...thread, activeLeafId: frame.activeLeafId } } };
+      });
+      return;
+    case "runtime": {
+      const event = frame.event;
+      if (!event?.threadId) return;
+      setState((current) => {
+        const live = current.live[event.threadId] ?? EMPTY_LIVE;
+        const next = applyRuntime(live, event);
+        return next === live ? current : { ...current, live: { ...current.live, [event.threadId]: next } };
+      });
+      return;
+    }
+    case "computer":
+      setState((current) => ({ ...current, computerStates: { ...current.computerStates, [frame.botId]: frame.state } }));
+      return;
+    default:
+      return;
+  }
+}
+
+let events: EventSource | null = null;
+let retryTimer: ReturnType<typeof setTimeout> | null = null;
+let retryDelay = 1000;
+let cursor = "";
+let realtimeOrigin = "";
+let appStateSubscription: { remove(): void } | null = null;
+
+function connectRealtime() {
+  const session = state.session;
+  if (!session) return;
+  events?.close();
+  realtimeOrigin = session.origin;
+  const headers: Record<string, string> = { authorization: `Bearer ${session.token}` };
+  if (cursor) headers["Last-Event-ID"] = cursor;
+  const source = new EventSource(`${session.origin}/api/events?screens=off`, { headers, pollingInterval: 0 });
+  events = source;
+  source.addEventListener("open", () => {
+    retryDelay = 1000;
+    setState((current) => ({ ...current, connected: true }));
+  });
+  source.addEventListener("message", (event) => {
+    if (event.lastEventId) cursor = event.lastEventId;
+    if (!event.data) return;
+    let frame: RealtimeFrame;
+    try {
+      frame = JSON.parse(event.data) as RealtimeFrame;
+    } catch {
+      return;
+    }
+    if (!frame || typeof frame.kind !== "string") return;
+    if (frame.kind === "hello") cursor = frame.cursor;
+    receive(frame);
+  });
+  const dropped = (event: { type: string; xhrStatus?: number }) => {
+    if (events !== source) return;
+    source.close();
+    events = null;
+    setState((current) => ({ ...current, connected: false }));
+    if (event.type === "error" && (event.xhrStatus === 401 || event.xhrStatus === 403)) {
+      void recover();
+      return;
+    }
+    scheduleReconnect();
+  };
+  source.addEventListener("error", dropped);
+  source.addEventListener("close", dropped);
+}
+
+function scheduleReconnect() {
+  if (retryTimer || !state.session) return;
+  retryTimer = setTimeout(() => {
+    retryTimer = null;
+    connectRealtime();
+  }, retryDelay);
+  retryDelay = Math.min(retryDelay * 2, 30_000);
+}
+
+function startRealtime() {
+  if (state.session?.origin !== realtimeOrigin) cursor = "";
+  if (retryTimer) clearTimeout(retryTimer);
+  retryTimer = null;
+  retryDelay = 1000;
+  connectRealtime();
+  appStateSubscription ??= NativeAppState.addEventListener("change", (status) => {
+    if (status !== "active" || !state.session) return;
+    if (!events) {
+      if (retryTimer) clearTimeout(retryTimer);
+      retryTimer = null;
+      retryDelay = 1000;
+      connectRealtime();
+    }
+  });
+}
+
+function stopRealtime() {
+  if (retryTimer) clearTimeout(retryTimer);
+  retryTimer = null;
+  events?.close();
+  events = null;
+  cursor = "";
+}

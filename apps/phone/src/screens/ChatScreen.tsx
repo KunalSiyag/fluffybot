@@ -1,230 +1,196 @@
-import { useEffect, useRef, useState } from "react";
-import {
-  ActivityIndicator,
-  FlatList,
-  KeyboardAvoidingView,
-  Platform,
-  Pressable,
-  StyleSheet,
-  Text,
-  TextInput,
-  View,
-} from "react-native";
-import { loadInstances, loadOlderMessages, randomId, sendMessage } from "../api";
+import { useFocusEffect } from "@react-navigation/native";
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { ActivityIndicator, FlatList, Keyboard, KeyboardAvoidingView, Platform, Pressable, StyleSheet, Text, View } from "react-native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { loadInstances } from "../api";
 import { ApprovalCard } from "../components/ApprovalCard";
-import { Avatar } from "../components/Avatar";
-import { Button } from "../components/Buttons";
-import { Icon } from "../components/Icon";
+import { BotAvatar } from "../components/Avatar";
+import { CircleButton, tap } from "../components/Buttons";
 import { EngineSignInCard } from "../components/EngineSignInCard";
-import { MessageText } from "../components/MessageText";
+import { EmptyState } from "../components/List";
+import { Screen } from "../components/Screen";
+import { BotBubble, DividerRow, NoticeRow, StreamingBubble, ThoughtRow, UserBubble, WorkGroup, WorkingLine } from "../chat/ChatRows";
+import { Composer } from "../chat/Composer";
+import { buildTranscript, type ChatItem } from "../chat/transcript";
+import type { ScreenProps } from "../navigation";
+import { errorText, getState, loadOlder, openChat, refreshBots, setOpenThread, useApp, useBot, useLive, useSession, useThread, visibleMessages } from "../store";
 import { colors, styles } from "../theme";
-import type { Bot, InstanceInfo, Message, Session } from "../types";
+import type { InstanceInfo, Session } from "../types";
 
-interface ChatScreenProps {
-  session: Session;
-  bot: Bot;
-  messages: Message[];
-  hasMore: boolean;
-  loading: boolean;
-  error: string;
-  onBack: () => void;
-  onOpenDetails: () => void;
-  onMessage: (message: Message) => void;
-  onOlder: (messages: Message[], hasMore: boolean) => void;
-  onSignedIn: () => void;
+function renderItem(item: ChatItem, session: Session, threadId: string) {
+  switch (item.kind) {
+    case "user":
+      return <UserBubble session={session} text={item.text} attached={item.attached} />;
+    case "bot":
+      return <BotBubble session={session} message={item.message} />;
+    case "card":
+      return <ApprovalCard session={session} threadId={threadId} message={item.message} />;
+    case "work":
+      return <WorkGroup steps={item.steps} running={item.running} durationMs={item.durationMs} />;
+    case "notice":
+      return <NoticeRow tone={item.tone} text={item.text} />;
+    case "thought":
+      return <ThoughtRow thought={item.thought} thinking={item.thinking} />;
+    case "streaming":
+      return <StreamingBubble text={item.text} />;
+    case "divider":
+      return <DividerRow text={item.text} />;
+  }
 }
 
-function hintsAtAuthentication(message: string): boolean {
-  return /auth|sign[ -]?in|log[ -]?in|unavailable|api key/i.test(message);
-}
-
-export function ChatScreen({
-  session,
-  bot,
-  messages,
-  hasMore,
-  loading,
-  error,
-  onBack,
-  onOpenDetails,
-  onMessage,
-  onOlder,
-  onSignedIn,
-}: ChatScreenProps) {
-  const [draft, setDraft] = useState("");
-  const [sending, setSending] = useState(false);
+export function ChatScreen({ navigation, route }: ScreenProps<"Chat">) {
+  const { botId } = route.params;
+  const session = useSession();
+  const bot = useBot(botId);
+  const threadId = route.params.threadId ?? bot?.threadId;
+  const thread = useThread(threadId);
+  const live = useLive(threadId);
+  const waking = useApp((state) => state.computerStates[botId]);
+  const insets = useSafeAreaInsets();
+  const [keyboard, setKeyboard] = useState(false);
+  const [notice, setNotice] = useState("");
   const [loadingOlder, setLoadingOlder] = useState(false);
-  const [composerError, setComposerError] = useState("");
   const [instances, setInstances] = useState<InstanceInfo[] | null>(null);
   const [instanceRevision, setInstanceRevision] = useState(0);
-  const sendDraft = useRef<{ text: string; sendId: string } | null>(null);
-  const list = useRef<FlatList<Message>>(null);
-  const latestId = messages.length > 0 ? messages[messages.length - 1]?.id : undefined;
 
   useEffect(() => {
-    setDraft("");
-    setComposerError("");
-    sendDraft.current = null;
-  }, [bot.id, bot.threadId]);
+    const show = Keyboard.addListener(Platform.OS === "ios" ? "keyboardWillShow" : "keyboardDidShow", () => setKeyboard(true));
+    const hide = Keyboard.addListener(Platform.OS === "ios" ? "keyboardWillHide" : "keyboardDidHide", () => setKeyboard(false));
+    return () => { show.remove(); hide.remove(); };
+  }, []);
 
   useEffect(() => {
-    if (latestId) list.current?.scrollToEnd({ animated: false });
-  }, [latestId]);
+    const current = getState().bots.find((candidate) => candidate.id === botId);
+    if (current && threadId) void openChat(current, threadId);
+  }, [botId, threadId]);
+
+  useFocusEffect(useCallback(() => {
+    if (threadId) setOpenThread(botId, threadId);
+    return () => setOpenThread(null, null);
+  }, [botId, threadId]));
 
   useEffect(() => {
+    if (!session) return;
     let cancelled = false;
-    setInstances(null);
     void loadInstances(session)
       .then((result) => { if (!cancelled) setInstances(result); })
       .catch(() => { if (!cancelled) setInstances(null); });
     return () => { cancelled = true; };
-  }, [session, bot.id, bot.threadId, instanceRevision]);
+  }, [session, botId, instanceRevision]);
 
-  const loadOlder = async () => {
-    const before = messages[0]?.id;
-    if (!before || loadingOlder) return;
+  const items = useMemo(() => buildTranscript(visibleMessages(thread), live), [thread, live]);
+  const data = useMemo(() => [...items].reverse(), [items]);
+
+  if (!session || !bot || !threadId) {
+    return (
+      <Screen>
+        <View style={chatStyles.header}>
+          <CircleButton icon="chevron-back" accessibilityLabel="Back" onPress={() => navigation.goBack()} />
+        </View>
+        <EmptyState title="This bot is no longer here" icon="cloud-offline-outline" />
+      </Screen>
+    );
+  }
+
+  const task = bot.tasks?.find((candidate) => candidate.threadId === threadId);
+  const busy = task ? Boolean(task.busy) : Boolean(bot.busy);
+  const activity = task?.activity ?? bot.activity;
+  const turnLive = !live.ended && live.turnId !== null;
+  const working = (busy && activity !== "waiting-on-you") || turnLive;
+  const instanceId = bot.modelSelection?.instanceId;
+  const instance = instanceId ? instances?.find((candidate) => candidate.instanceId === instanceId) : undefined;
+  const needsSignIn = Boolean(instanceId && instances && (!instance || instance.snapshot.state !== "available" || instance.snapshot.authenticated === false));
+  const wakingText = waking === "provisioning" ? "Setting up its computer" : waking === "waking" ? "Waking its computer" : null;
+
+  const older = async () => {
+    if (!thread.hasMore || loadingOlder) return;
     setLoadingOlder(true);
-    setComposerError("");
     try {
-      const page = await loadOlderMessages(session, bot.threadId, before);
-      onOlder(page.messages, page.hasMore);
+      await loadOlder(threadId);
     } catch (cause) {
-      setComposerError(cause instanceof Error ? cause.message : String(cause));
+      setNotice(errorText(cause));
     } finally {
       setLoadingOlder(false);
     }
   };
 
-  const send = async () => {
-    const text = draft.trim();
-    if (!text || sending) return;
-    setSending(true);
-    setComposerError("");
-    if (!sendDraft.current || sendDraft.current.text !== text) {
-      sendDraft.current = { text, sendId: randomId(24) };
-    }
-    try {
-      const result = await sendMessage(session, bot.id, bot.threadId, text, sendDraft.current.sendId);
-      if (result.message) onMessage(result.message);
-      setDraft("");
-      sendDraft.current = null;
-    } catch (cause) {
-      const message = cause instanceof Error ? cause.message : String(cause);
-      setComposerError(message);
-      if (hintsAtAuthentication(message)) setInstanceRevision((current) => current + 1);
-    } finally {
-      setSending(false);
-    }
+  const openBot = () => {
+    tap();
+    navigation.navigate("Bot", { botId });
   };
 
-  const instanceId = bot.modelSelection?.instanceId;
-  const instance = instanceId ? instances?.find((candidate) => candidate.instanceId === instanceId) : undefined;
-  const showSignIn = Boolean(
-    instanceId && instances && (!instance || instance.snapshot.state !== "available" || instance.snapshot.authenticated === false),
-  );
-
   return (
-    <KeyboardAvoidingView
-      style={styles.screen}
-      behavior={Platform.OS === "ios" ? "padding" : undefined}
-      keyboardVerticalOffset={Platform.OS === "ios" ? 46 : 0}
-    >
+    <Screen edges={["top", "left", "right"]}>
       <View style={chatStyles.header}>
-        <Pressable accessibilityRole="button" accessibilityLabel="Back to bots" onPress={onBack} style={chatStyles.circle}>
-          <Icon name="back" size={26} />
+        <CircleButton icon="chevron-back" accessibilityLabel="Back to bots" onPress={() => navigation.goBack()} />
+        <Pressable accessibilityRole="button" accessibilityLabel={`${bot.name} details`} onPress={openBot} style={({ pressed }) => [chatStyles.pill, pressed && { backgroundColor: colors.pressed }]}>
+          <BotAvatar bot={bot} session={session} size={30} />
+          <Text style={chatStyles.pillText} numberOfLines={1}>{bot.title ? `${bot.name} · ${bot.title}` : bot.name}</Text>
         </Pressable>
-        <Pressable accessibilityRole="button" onPress={onOpenDetails} style={chatStyles.botPill}>
-          <Avatar name={bot.name} url={bot.avatarUrl} color={bot.color} size={30} circular />
-          <Text style={chatStyles.headerName} numberOfLines={1}>{bot.name}{bot.title ? ` · ${bot.title}` : ""}</Text>
-        </Pressable>
-        <Pressable accessibilityRole="button" accessibilityLabel="Bot details" onPress={onOpenDetails} style={chatStyles.circle}>
-          <Icon name="more" size={26} />
-        </Pressable>
+        <CircleButton icon="ellipsis-horizontal" accessibilityLabel="More" onPress={openBot} />
       </View>
-      {(!!error || !!composerError) && <Text style={[styles.error, chatStyles.error]}>{composerError || error}</Text>}
-      <FlatList
-        ref={list}
-        data={messages.filter((message) => Boolean(message.text?.trim() || message.card))}
-        keyExtractor={(message) => message.id}
-        contentContainerStyle={chatStyles.messages}
-        maintainVisibleContentPosition={{ minIndexForVisible: 0 }}
-        ListHeaderComponent={
-          hasMore ? (
-            <Button label={loadingOlder ? "Loading…" : "Load older messages"} onPress={() => void loadOlder()} disabled={loadingOlder} />
-          ) : undefined
-        }
-        ListEmptyComponent={
-          <View style={styles.center}>
-            {loading ? <ActivityIndicator color={colors.accent} /> : <Text style={styles.muted}>Start a conversation with {bot.name}.</Text>}
-          </View>
-        }
-        renderItem={({ item }) => (
-          <View style={[chatStyles.messageRow, item.role === "user" && chatStyles.userRow]}>
-            <View style={item.card?.requestId ? chatStyles.cardBubble : [chatStyles.bubble, item.role === "user" ? chatStyles.userBubble : chatStyles.botBubble]}>
-              {!!item.text?.trim() && <MessageText text={item.text} />}
-              {item.kind === "options" && item.card && (
-                <ApprovalCard session={session} threadId={bot.threadId} message={item} onAnswered={onMessage} />
+      {(!!notice || !!thread.error) && (
+        <Pressable onPress={() => setNotice("")} style={chatStyles.banner}>
+          <Text style={chatStyles.bannerText}>{notice || thread.error}</Text>
+        </Pressable>
+      )}
+      <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === "ios" ? "padding" : undefined}>
+        <FlatList
+          inverted
+          data={data}
+          keyExtractor={(item) => item.id}
+          renderItem={({ item }) => renderItem(item, session, threadId)}
+          contentContainerStyle={chatStyles.list}
+          keyboardDismissMode="interactive"
+          keyboardShouldPersistTaps="handled"
+          onEndReached={() => void older()}
+          onEndReachedThreshold={0.4}
+          ListHeaderComponent={
+            <View style={chatStyles.tail}>
+              {working && <WorkingLine bot={bot} status={live.status} startedAt={task?.turnStartedAt} waking={wakingText} />}
+              {needsSignIn && instanceId && (
+                <EngineSignInCard
+                  session={session}
+                  bot={bot}
+                  instance={instance ?? null}
+                  onSucceeded={() => {
+                    setInstanceRevision((current) => current + 1);
+                    void refreshBots();
+                  }}
+                />
               )}
             </View>
-          </View>
-        )}
-      />
-      {showSignIn && instanceId && (
-        <EngineSignInCard
-          session={session}
-          bot={bot}
-          instance={instance ?? null}
-          onSucceeded={() => {
-            setInstanceRevision((current) => current + 1);
-            onSignedIn();
-          }}
+          }
+          ListFooterComponent={
+            thread.loading && data.length === 0 ? (
+              <ActivityIndicator style={{ marginVertical: 40 }} color={colors.muted} />
+            ) : loadingOlder ? (
+              <ActivityIndicator style={{ marginVertical: 16 }} color={colors.muted} />
+            ) : !thread.hasMore ? (
+              <View style={chatStyles.intro}>
+                <BotAvatar bot={bot} session={session} size={72} />
+                <Text style={chatStyles.introName}>{bot.name}</Text>
+                {!!bot.title && <Text style={styles.muted}>{bot.title}</Text>}
+              </View>
+            ) : undefined
+          }
         />
-      )}
-      <View style={chatStyles.composer}>
-        <TextInput
-          style={[styles.input, chatStyles.input]}
-          value={draft}
-          onChangeText={setDraft}
-          placeholder={`Ask ${bot.name} …`}
-          placeholderTextColor={colors.muted}
-          multiline
-          maxLength={100_000}
-          editable={!sending}
-        />
-        <Button
-          label="↑"
-          accessibilityLabel="Send message"
-          primary
-          onPress={() => void send()}
-          disabled={!draft.trim() || sending}
-          loading={sending}
-          style={chatStyles.send}
-        />
-      </View>
-    </KeyboardAvoidingView>
+        <View style={{ paddingBottom: keyboard ? 0 : insets.bottom }}>
+          <Composer session={session} bot={bot} threadId={threadId} busy={working} turnId={live.turnId} onError={setNotice} />
+        </View>
+      </KeyboardAvoidingView>
+    </Screen>
   );
 }
 
 const chatStyles = StyleSheet.create({
-  header: { minHeight: 82, paddingHorizontal: 18, paddingVertical: 10, flexDirection: "row", alignItems: "center", gap: 12 },
-  circle: { width: 50, height: 50, borderRadius: 25, padding: 0, backgroundColor: colors.raised, alignItems: "center", justifyContent: "center" },
-  botPill: { flex: 1, minWidth: 0, flexDirection: "row", alignItems: "center", gap: 10, backgroundColor: colors.raised, borderRadius: 28, paddingVertical: 7, paddingHorizontal: 10 },
-  headerName: { flex: 1, minWidth: 0, color: colors.text, fontSize: 16, fontWeight: "600" },
-  error: { paddingHorizontal: 16, paddingVertical: 10, backgroundColor: "#29191d" },
-  messages: { flexGrow: 1, paddingHorizontal: 12, paddingVertical: 16, gap: 10 },
-  messageRow: { flexDirection: "row", justifyContent: "flex-start" },
-  userRow: { justifyContent: "flex-end" },
-  bubble: { maxWidth: "88%", borderRadius: 16, paddingHorizontal: 13, paddingVertical: 10 },
-  botBubble: { backgroundColor: colors.surface, borderBottomLeftRadius: 5 },
-  userBubble: { backgroundColor: "#293e25", borderBottomRightRadius: 5 },
-  cardBubble: { width: "94%" },
-  composer: {
-    flexDirection: "row",
-    alignItems: "flex-end",
-    gap: 9,
-    padding: 12,
-    backgroundColor: colors.background,
-  },
-  input: { flex: 1, maxHeight: 140, minHeight: 52, paddingTop: 13, borderWidth: 0, borderRadius: 26, backgroundColor: colors.raised },
-  send: { width: 50, height: 50, padding: 0, borderRadius: 25, borderWidth: 0 },
+  header: { flexDirection: "row", alignItems: "center", gap: 10, paddingHorizontal: 16, paddingTop: 4, paddingBottom: 10 },
+  pill: { flex: 1, minWidth: 0, flexDirection: "row", alignItems: "center", gap: 10, backgroundColor: colors.raised, borderRadius: 26, paddingVertical: 9, paddingLeft: 10, paddingRight: 16, borderWidth: 1, borderColor: "#ffffff14" },
+  pillText: { flex: 1, color: colors.text, fontSize: 17, fontWeight: "500" },
+  banner: { marginHorizontal: 16, marginBottom: 6, padding: 12, borderRadius: 14, backgroundColor: "#3a1f22" },
+  bannerText: { color: colors.text, fontSize: 14, lineHeight: 19 },
+  list: { paddingHorizontal: 16, paddingTop: 8, paddingBottom: 12, gap: 14 },
+  tail: { gap: 10 },
+  intro: { alignItems: "center", gap: 6, paddingTop: 24, paddingBottom: 12 },
+  introName: { color: colors.text, fontSize: 20, fontWeight: "700", marginTop: 6 },
 });
