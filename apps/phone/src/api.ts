@@ -1,4 +1,4 @@
-import type { Bot, Message, PairResponse, Session } from "./types";
+import type { AuthFlow, Bot, InstanceInfo, Message, PairResponse, Session } from "./types";
 
 export class ApiError extends Error {
   constructor(
@@ -140,4 +140,49 @@ export async function createLiveViewCode(session: Session): Promise<string> {
     jsonInit(session.token, "POST", { label: "Phone live view", scopes: ["admin"] }),
   );
   return result.code;
+}
+
+export async function loadInstances(session: Session): Promise<InstanceInfo[]> {
+  const result = await request<{ instances: InstanceInfo[] }>(`${session.origin}/api/instances`, jsonInit(session.token));
+  return result.instances;
+}
+
+export async function startInstanceAuth(session: Session, instanceId: string): Promise<AuthFlow> {
+  const result = await request<{ auth: AuthFlow }>(
+    `${session.origin}/api/instances/${encodeURIComponent(instanceId)}/auth/start`,
+    jsonInit(session.token, "POST", {}),
+  );
+  return result.auth;
+}
+
+export async function loadInstanceAuthStatus(session: Session, instanceId: string, flowId: string): Promise<AuthFlow> {
+  const result = await request<{ auth: AuthFlow }>(
+    `${session.origin}/api/instances/${encodeURIComponent(instanceId)}/auth/status?flowId=${encodeURIComponent(flowId)}`,
+    jsonInit(session.token),
+  );
+  return result.auth;
+}
+
+export async function completeInstanceAuth(session: Session, instanceId: string, flowId: string, code: string): Promise<void> {
+  await request(
+    `${session.origin}/api/instances/${encodeURIComponent(instanceId)}/auth/complete`,
+    jsonInit(session.token, "POST", { flowId, code }),
+  );
+}
+
+export async function downloadMessageFile(
+  session: Session,
+  threadId: string,
+  messageId: string,
+  path: string,
+): Promise<{ bytes: Uint8Array; mimeType: string | null }> {
+  const response = await fetch(
+    `${session.origin}/api/threads/${encodeURIComponent(threadId)}/messages/${encodeURIComponent(messageId)}/file`,
+    jsonInit(session.token, "POST", { path }),
+  );
+  if (!response.ok) throw await responseError(response);
+  return {
+    bytes: new Uint8Array(await response.arrayBuffer()),
+    mimeType: response.headers.get("content-type"),
+  };
 }

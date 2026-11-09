@@ -9,12 +9,13 @@ import {
   TextInput,
   View,
 } from "react-native";
-import { loadOlderMessages, randomId, sendMessage } from "../api";
+import { loadInstances, loadOlderMessages, randomId, sendMessage } from "../api";
 import { ApprovalCard } from "../components/ApprovalCard";
 import { Button } from "../components/Buttons";
+import { EngineSignInCard } from "../components/EngineSignInCard";
 import { MessageText } from "../components/MessageText";
 import { colors, styles } from "../theme";
-import type { Bot, Message, Session } from "../types";
+import type { Bot, InstanceInfo, Message, Session } from "../types";
 
 interface ChatScreenProps {
   session: Session;
@@ -27,6 +28,11 @@ interface ChatScreenProps {
   onOpenComputer: () => void;
   onMessage: (message: Message) => void;
   onOlder: (messages: Message[], hasMore: boolean) => void;
+  onSignedIn: () => void;
+}
+
+function hintsAtAuthentication(message: string): boolean {
+  return /auth|sign[ -]?in|log[ -]?in|unavailable|api key/i.test(message);
 }
 
 export function ChatScreen({
@@ -40,11 +46,14 @@ export function ChatScreen({
   onOpenComputer,
   onMessage,
   onOlder,
+  onSignedIn,
 }: ChatScreenProps) {
   const [draft, setDraft] = useState("");
   const [sending, setSending] = useState(false);
   const [loadingOlder, setLoadingOlder] = useState(false);
   const [composerError, setComposerError] = useState("");
+  const [instances, setInstances] = useState<InstanceInfo[] | null>(null);
+  const [instanceRevision, setInstanceRevision] = useState(0);
   const sendDraft = useRef<{ text: string; sendId: string } | null>(null);
   const list = useRef<FlatList<Message>>(null);
   const latestId = messages.length > 0 ? messages[messages.length - 1]?.id : undefined;
@@ -58,6 +67,15 @@ export function ChatScreen({
   useEffect(() => {
     if (latestId) list.current?.scrollToEnd({ animated: false });
   }, [latestId]);
+
+  useEffect(() => {
+    let cancelled = false;
+    setInstances(null);
+    void loadInstances(session)
+      .then((result) => { if (!cancelled) setInstances(result); })
+      .catch(() => { if (!cancelled) setInstances(null); });
+    return () => { cancelled = true; };
+  }, [session, bot.id, bot.threadId, instanceRevision]);
 
   const loadOlder = async () => {
     const before = messages[0]?.id;
@@ -88,11 +106,19 @@ export function ChatScreen({
       setDraft("");
       sendDraft.current = null;
     } catch (cause) {
-      setComposerError(cause instanceof Error ? cause.message : String(cause));
+      const message = cause instanceof Error ? cause.message : String(cause);
+      setComposerError(message);
+      if (hintsAtAuthentication(message)) setInstanceRevision((current) => current + 1);
     } finally {
       setSending(false);
     }
   };
+
+  const instanceId = bot.modelSelection?.instanceId;
+  const instance = instanceId ? instances?.find((candidate) => candidate.instanceId === instanceId) : undefined;
+  const showSignIn = Boolean(
+    instanceId && instances && (!instance || instance.snapshot.state !== "available" || instance.snapshot.authenticated === false),
+  );
 
   return (
     <KeyboardAvoidingView
@@ -136,6 +162,17 @@ export function ChatScreen({
           </View>
         )}
       />
+      {showSignIn && instanceId && (
+        <EngineSignInCard
+          session={session}
+          bot={bot}
+          instance={instance ?? null}
+          onSucceeded={() => {
+            setInstanceRevision((current) => current + 1);
+            onSignedIn();
+          }}
+        />
+      )}
       <View style={chatStyles.composer}>
         <TextInput
           style={[styles.input, chatStyles.input]}

@@ -40,6 +40,18 @@ The session token is saved in AsyncStorage and reused on the next launch. Use **
 
 Open a bot to chat, respond to approval/question cards, or load older messages. Tap **Computer** in a chat for its live noVNC desktop. That view requires an admin-capable sign-in; other sessions receive an explanatory error.
 
+## Engine sign-in
+
+When a bot's engine is unavailable or signed out, chat shows a sign-in card above the composer. Tap **Sign in**, open the displayed authorization link, and enter the large device code on the provider's page when requested. Paste-code flows also show an input in the card. The phone checks the flow every 2.5 seconds, handles failure and expiry with **Retry**, and refreshes the bot list when sign-in succeeds.
+
+Engines that use API keys instead show instructions for Dotbox Settings. An engine available only inside a bot's computer must still be signed in through that computer's Dotbox app.
+
+## Files
+
+Tap **Files** beside a bot to see image and file attachments from its loaded messages, newest first. Tap a row to download it with the message's file grant and open the system share sheet. Each row shows its own downloading state and errors. The **Recent changes** section lists paths reported by message digests; those paths are read-only and are not download grants. **Load older messages** adds attachments and changes from older pages.
+
+File downloads and sharing use the Expo Go-compatible `expo-file-system` and `expo-sharing` packages, installed at the versions pinned for Expo SDK 58. No thumbnails or native development build are required.
+
 ## Server API used
 
 All JSON API calls use `content-type: application/json`. Authenticated calls add `Authorization: Bearer <token>`.
@@ -55,6 +67,11 @@ All JSON API calls use `content-type: application/json`. Authenticated calls add
 | Send an idempotent message | `POST /api/bots/:botId/messages` with `{text, threadId, sendId}` |
 | Respond to a permission or question card | `POST /api/threads/:threadId/respond` with `{requestId, behavior, message?, always: false, rememberCommand: false, dismiss: false}` |
 | Receive realtime updates | `GET /api/events?screens=off` (SSE, with `Last-Event-ID` when reconnecting) |
+| Discover engine availability and authentication | `GET /api/instances` |
+| Start engine sign-in | `POST /api/instances/:instanceId/auth/start` with `{}` |
+| Poll engine sign-in | `GET /api/instances/:instanceId/auth/status?flowId=<flowId>` |
+| Complete a paste-code sign-in | `POST /api/instances/:instanceId/auth/complete` with `{flowId, code}` |
+| Download an attached image or file | `POST /api/threads/:threadId/messages/:messageId/file` with `{path}` |
 | Create a single-use admin pairing code for live view | `POST /api/auth/pairing` with `{label: "Phone live view", scopes: ["admin"]}` |
 | Set the live-view admin cookie in the WebView | `POST /api/auth/pair` from the server-origin WebView with `{code, cookie: true, label: "Phone live view"}` |
 | Show the live cloud computer | `GET /desktop-viewer#target=cloud/<botId>&threadId=<threadId>` in the WebView |

@@ -15,8 +15,31 @@ export interface Bot {
   avatarUrl: string | null;
   unread: boolean;
   busy?: boolean;
+  modelSelection?: { instanceId: string; model: string };
   tasks?: Array<{ threadId: string; title: string; unread: boolean; busy?: boolean }>;
   messages?: Message[];
+}
+
+export interface InstanceInfo {
+  instanceId: string;
+  driverKind: string;
+  displayName: string;
+  access: string;
+  snapshot: {
+    state: "available" | "unavailable";
+    authenticated: boolean | null;
+    chatgptPlan?: boolean;
+  };
+  authentication?: { method?: string; signOut?: boolean };
+  models: { default: string; options: Array<unknown> };
+}
+
+export interface AuthFlow {
+  phase: "waiting" | "succeeded" | "failed";
+  flowId: string | null;
+  authorizationUrl: string | null;
+  userCode?: string;
+  expiresAt: string | null;
 }
 
 export interface OptionCard {
@@ -32,12 +55,21 @@ export interface OptionCard {
   allowKey?: boolean;
 }
 
+export interface MessageAttachment {
+  kind: "image" | "file" | "audio";
+  path: string;
+  mime: string;
+  name?: string;
+}
+
 export interface Message {
   id: string;
   role: "bot" | "user";
   kind: string;
   text?: string;
   card?: OptionCard;
+  attachments?: MessageAttachment[];
+  digest?: { files?: { added: string[]; changed: string[]; deleted: string[] } };
   at?: string | number;
 }
 

@@ -12,10 +12,11 @@ interface BotsScreenProps {
   error: string;
   onRefresh: () => void;
   onSelect: (bot: Bot) => void;
+  onFiles: (bot: Bot) => void;
   onSignOut: () => void;
 }
 
-export function BotsScreen({ session, bots, loading, connected, error, onRefresh, onSelect, onSignOut }: BotsScreenProps) {
+export function BotsScreen({ session, bots, loading, connected, error, onRefresh, onSelect, onFiles, onSignOut }: BotsScreenProps) {
   return (
     <View style={styles.screen}>
       <View style={styles.header}>
@@ -42,23 +43,26 @@ export function BotsScreen({ session, bots, loading, connected, error, onRefresh
           </View>
         }
         renderItem={({ item }) => (
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel={`Open ${item.name}`}
-            onPress={() => onSelect(item)}
-            style={({ pressed }) => [botStyles.row, pressed && botStyles.pressed]}
-          >
-            <View>
-              <Avatar name={item.name} url={item.avatarUrl} />
-              {item.busy && <View style={botStyles.busyDot} />}
-            </View>
-            <View style={botStyles.rowText}>
-              <Text style={botStyles.name} numberOfLines={1}>{item.name}</Text>
-              <Text style={styles.subtitle} numberOfLines={1}>{item.title || (item.busy ? "Working…" : "Ready")}</Text>
-            </View>
-            {item.unread && <View style={botStyles.unread} />}
-            <Text style={botStyles.chevron}>›</Text>
-          </Pressable>
+          <View style={botStyles.row}>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={`Open ${item.name}`}
+              onPress={() => onSelect(item)}
+              style={({ pressed }) => [botStyles.rowMain, pressed && botStyles.pressed]}
+            >
+              <View>
+                <Avatar name={item.name} url={item.avatarUrl} />
+                {item.busy && <View style={botStyles.busyDot} />}
+              </View>
+              <View style={botStyles.rowText}>
+                <Text style={botStyles.name} numberOfLines={1}>{item.name}</Text>
+                <Text style={styles.subtitle} numberOfLines={1}>{item.title || (item.busy ? "Working…" : "Ready")}</Text>
+              </View>
+              {item.unread && <View style={botStyles.unread} />}
+              <Text style={botStyles.chevron}>›</Text>
+            </Pressable>
+            <Button label="Files" onPress={() => onFiles(item)} style={botStyles.files} />
+          </View>
         )}
       />
     </View>
@@ -74,16 +78,18 @@ const botStyles = StyleSheet.create({
   row: {
     flexDirection: "row",
     alignItems: "center",
-    gap: 13,
+    gap: 8,
     marginHorizontal: 14,
     marginVertical: 5,
-    padding: 14,
+    padding: 8,
     borderRadius: 15,
     backgroundColor: colors.surface,
     borderWidth: 1,
     borderColor: colors.border,
   },
+  rowMain: { flex: 1, minWidth: 0, flexDirection: "row", alignItems: "center", gap: 13, padding: 6, borderRadius: 10 },
   pressed: { backgroundColor: colors.raised },
+  files: { paddingVertical: 10, paddingHorizontal: 12 },
   rowText: { flex: 1, minWidth: 0 },
   name: { color: colors.text, fontSize: 17, fontWeight: "600" },
   unread: { width: 10, height: 10, borderRadius: 5, backgroundColor: colors.accent },
