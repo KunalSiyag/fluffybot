@@ -4,7 +4,7 @@
     "slug": "dotbox-phone",
     "scheme": "dotbox",
     "version": "1.0.0",
-    "orientation": "portrait",
+    "orientation": "default",
     "userInterfaceStyle": "dark",
     "backgroundColor": "#161616",
     "ios": {

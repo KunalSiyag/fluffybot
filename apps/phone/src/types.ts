@@ -19,6 +19,8 @@ export interface Task {
   archivedAt?: number;
   routineRunId?: string;
   updatedAt?: number;
+  modelSelection?: ModelSelection;
+  followsBotModel?: boolean;
 }
 
 export interface ModelSelection { instanceId: string; model: string }
@@ -38,6 +40,7 @@ export interface Bot {
   avatarUrl: string | null;
   avatarCrop?: string;
   defaultBot?: { person?: string };
+  sidebarHidden?: boolean;
   unread: boolean;
   busy?: boolean;
   activity?: BotActivity;
@@ -61,22 +64,49 @@ export interface InstanceInfo {
   instanceId: string;
   driverKind: string;
   displayName: string;
-  access: string;
+  access?: "subscription" | "custom" | "api";
   snapshot: {
     state: "available" | "unavailable";
-    authenticated: boolean | null;
+    reason?: string;
+    authenticated?: boolean;
+    authenticationUnavailableReason?: string;
+    account?: { email?: string; organization?: string; method?: "login" | "api-key" };
+    billing?: "metered" | "subscription";
     chatgptPlan?: boolean;
+    version?: string | null;
   };
-  authentication?: { method?: string; signOut?: boolean };
-  models: { default: string; options: Array<unknown> };
+  authentication?: { method: "device-code" | "paste-code" | "browser" | "browser-pkce"; signOut?: boolean };
+  models: {
+    default: string;
+    options: Array<{
+      id: string;
+      label: string;
+      custom?: boolean;
+      loaded?: boolean;
+      provider?: string;
+      variants?: Array<{ id: string; label: string }>;
+      orgBlocked?: true;
+    }>;
+  };
+  capabilities?: { effortLevels?: Array<"none" | "low" | "medium" | "high" | "xhigh" | "max"> };
+  install?: {
+    docsUrl?: string;
+    signInCommand?: string;
+    settings?: "connections";
+    managed?: { label: string; downloadBytes: number };
+    server?: { package?: string; standalone?: { version: string; downloadBytes: number } };
+  };
+  readOnly?: boolean;
+  cli?: string;
 }
 
 export interface AuthFlow {
-  phase: "waiting" | "succeeded" | "failed";
+  phase: "waiting" | "succeeded" | "failed" | "expired" | "cancelled";
   flowId: string | null;
   authorizationUrl: string | null;
   userCode?: string;
   expiresAt: string | null;
+  message?: string;
 }
 
 export interface OptionCard {
@@ -135,6 +165,63 @@ export interface Message {
   steered?: boolean;
   hasImage?: boolean;
   sendId?: string;
+  from?: { botId: string; name: string; color: string };
+  sender?: { name: string; id?: string };
+  channelMode?: "chat" | "goal";
+  queueId?: string;
+  goalRun?: GoalRun;
+}
+
+export interface GoalRun {
+  runId: string;
+  goal: string;
+  status: "working" | "completed" | "needs-input" | "blocked" | "limit-reached" | "paused" | "stopped" | "failed";
+  coordinatorBotId: string;
+  coordinatorName: string;
+  turnCount: number;
+  maxTurns: number;
+  detail?: string;
+  startedAt: number;
+  finishedAt?: number;
+}
+
+export type Responder =
+  | { kind: "member"; botId: string }
+  | { kind: "everyone" }
+  | { kind: "mentions" }
+  | { kind: "auto"; fallbackBotId?: string };
+
+export interface GroupTask {
+  threadId: string;
+  title: string;
+  createdAt: number;
+  updatedAt?: number;
+  working?: boolean;
+  busyBotId?: string | null;
+}
+
+export interface Group {
+  id: string;
+  threadId: string;
+  tasks?: GroupTask[];
+  name: string;
+  memberIds: string[];
+  defaultResponder: Responder;
+  bulletin: string;
+  description?: string | null;
+  unread: boolean;
+  createdAt: number;
+  dm?: boolean;
+  busyBotId?: string | null;
+  turnStartedAt?: number;
+  working: boolean;
+  setupCompletedAt?: number | null;
+  setupSkippedAt?: number | null;
+  holds?: Record<string, { at: number }>;
+  queue?: Array<{ botId: string; threadId: string; state: "running" | "queued"; position: number; of: number; waitingForBotId?: string }>;
+  messages?: Message[];
+  hasMore?: boolean;
+  activeLeafId?: string;
 }
 
 export interface PairResponse {
@@ -183,6 +270,8 @@ export type RealtimeFrame =
   | { kind: "bot"; bot: Bot }
   | { kind: "bot.deleted"; botId: string }
   | { kind: "bots.order"; botIds: string[] }
+  | { kind: "group"; group: Group }
+  | { kind: "group.deleted"; groupId: string }
   | { kind: "runtime"; event: RuntimeEvent }
   | { kind: "computer"; botId: string; state: "provisioning" | "waking" }
   | { kind: "ping" };

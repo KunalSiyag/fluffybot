@@ -1,9 +1,11 @@
 import { useFocusEffect } from "@react-navigation/native";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { loadTimeZone, saveTimeZone } from "../../api";
+import { loadProviderInstances } from "../../api-providers";
 import { loadPlans, loadUsage } from "../../api-settings";
 import { InitialAvatar } from "../../components/Avatar";
 import { Group, Note, Row, ScreenHeader } from "../../components/List";
+import { signedInCount } from "../../components/ProviderStatus";
 import { Screen } from "../../components/Screen";
 import type { ScreenProps } from "../../navigation";
 import { errorText, signOut, useApp, useSession } from "../../store";
@@ -27,6 +29,7 @@ export function AccountScreen({ navigation }: ScreenProps<"Account">) {
   const usage = useResource((current) => loadUsage(current, "bot"), !clientOnly);
   const plans = useResource(loadPlans, !clientOnly);
   const zone = useResource(loadTimeZone, false);
+  const providers = useResource(loadProviderInstances, false);
   const [autoZone, setAutoZone] = useState(false);
   const [zoneError, setZoneError] = useState("");
   const [signingOut, setSigningOut] = useState(false);
@@ -38,6 +41,13 @@ export function AccountScreen({ navigation }: ScreenProps<"Account">) {
       void readTimeZoneAuto().then(setAutoZone);
       if (!clientOnly) void reloadZone();
     }, [clientOnly, reloadZone]),
+  );
+
+  const reloadProviders = providers.reload;
+  useFocusEffect(
+    useCallback(() => {
+      if (!clientOnly) void reloadProviders();
+    }, [clientOnly, reloadProviders]),
   );
 
   const updateZone = zone.update;
@@ -109,6 +119,13 @@ export function AccountScreen({ navigation }: ScreenProps<"Account">) {
               value={usageValue}
               loading={!usageValue && (usage.loading || plans.loading)}
               onPress={() => navigation.navigate("Usage")}
+            />
+            <Row
+              title="AI providers"
+              value={providers.data ? `${signedInCount(providers.data)} signed in` : ""}
+              loading={!providers.data && providers.loading}
+              disabled={clientOnly}
+              onPress={() => navigation.navigate("Providers")}
             />
             <Row title="Vault" subtitle="Logins your bots can use" disabled={clientOnly} onPress={() => navigation.navigate("Vault")} />
           </Group>

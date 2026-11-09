@@ -103,6 +103,22 @@ export function BotScreen({ navigation, route }: ScreenProps<"Bot">) {
     }
   };
 
+  const setChief = async (value: boolean) => {
+    try {
+      mergeBot(await patchBot(session, bot.id, { chiefOfStaff: value }));
+    } catch (cause) {
+      Alert.alert("Couldn't change the Chief of Staff", errorText(cause));
+    }
+  };
+
+  const setShown = async (value: boolean) => {
+    try {
+      mergeBot(await patchBot(session, bot.id, { sidebarHidden: !value }));
+    } catch (cause) {
+      Alert.alert(`Couldn't change ${bot.name}`, errorText(cause));
+    }
+  };
+
   const newChat = async () => {
     setWorking("new");
     try {
@@ -213,7 +229,15 @@ export function BotScreen({ navigation, route }: ScreenProps<"Bot">) {
           <Group>
             <Row icon="time-outline" title="Routines" value={routinesOn === null ? undefined : routinesOn > 0 ? `${routinesOn} on` : "Off"} onPress={() => navigation.navigate("Routines", { botId })} />
             <Row icon="shield-checkmark-outline" title="Permissions" value={approvalLabel(bot.approvalMode, bot.autoApprove)} onPress={() => navigation.navigate("Permissions", { botId })} />
-            {bot.modelSelection ? <Row icon="hardware-chip-outline" title="Model" value={bot.modelSelection.model} /> : null}
+            <Row icon="hardware-chip-outline" title="Model" value={bot.modelSelection?.model ?? "Choose"} onPress={() => navigation.navigate("Model", { botId, threadId: bot.threadId })} />
+            {admin ? (
+              <Row
+                icon="star-outline"
+                title="Chief of Staff"
+                subtitle="Coordinates your other bots, gets their escalations and a daily brief, and sits at the top of your inbox."
+                toggle={{ value: Boolean(bot.chiefOfStaff), onChange: (value) => void setChief(value) }}
+              />
+            ) : null}
             {slackUrl ? <Row icon="logo-slack" title="Add to Slack" onPress={() => void Linking.openURL(slackUrl)} /> : null}
           </Group>
         </View>
@@ -249,6 +273,22 @@ export function BotScreen({ navigation, route }: ScreenProps<"Bot">) {
           </Group>
           <Note>Get notified when this bot finishes or is waiting for you.</Note>
         </View>
+
+        {bot.defaultBot ? (
+          <View>
+            <Group>
+              <Row title="Show in inbox" toggle={{ value: !bot.sidebarHidden, onChange: (value) => void setShown(value) }} />
+            </Group>
+            <Note>{`${bot.name} is Dotbox's built-in helper, so it can't be deleted — hide it instead. Search for it to bring it back.`}</Note>
+          </View>
+        ) : (
+          <View>
+            <Group>
+              <Row title="Delete bot" destructive chevron={false} disabled={!admin} onPress={confirmDelete} />
+            </Group>
+            {!admin && <Note>Sign in with your GMI key on this phone to delete bots.</Note>}
+          </View>
+        )}
       </ScrollView>
 
       <Modal visible={editing} animationType="slide" presentationStyle="pageSheet" onRequestClose={() => setEditing(false)}>

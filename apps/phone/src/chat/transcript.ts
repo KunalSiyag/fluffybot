@@ -3,14 +3,17 @@ import { splitAttachedTags, type AttachedRef } from "../markdown/parse";
 import { messageTime } from "../time";
 import type { Message } from "../types";
 
+export interface Speaker { botId: string; name: string; color: string }
+
 export type ChatItem =
-  | { kind: "user"; id: string; message: Message; text: string; attached: AttachedRef[] }
-  | { kind: "bot"; id: string; message: Message }
-  | { kind: "card"; id: string; message: Message }
-  | { kind: "work"; id: string; steps: Message[]; running: boolean; durationMs: number | null }
+  | { kind: "user"; id: string; message: Message; text: string; attached: AttachedRef[]; senderName?: string }
+  | { kind: "bot"; id: string; message: Message; speaker?: Speaker }
+  | { kind: "card"; id: string; message: Message; speaker?: Speaker }
+  | { kind: "work"; id: string; steps: Message[]; running: boolean; durationMs: number | null; speaker?: Speaker }
+  | { kind: "goal"; id: string; message: Message }
   | { kind: "notice"; id: string; tone: "error" | "muted"; text: string }
   | { kind: "thought"; id: string; thought: Thought; thinking: boolean }
-  | { kind: "streaming"; id: string; text: string }
+  | { kind: "streaming"; id: string; text: string; speaker?: Speaker }
   | { kind: "divider"; id: string; text: string };
 
 const STATUS_PREFIXES = ["notice:", "recovery:", "stopped:", "retrying"];
@@ -28,11 +31,20 @@ function noticeText(message: Message): { tone: "error" | "muted"; text: string }
   return { tone: "muted", text: tool.label || tool.summary || rest || "Notice" };
 }
 
-export function buildTranscript(messages: Message[], live: LiveThread): ChatItem[] {
+export function buildTranscript(messages: Message[], live: LiveThread, liveSpeaker?: Speaker): ChatItem[] {
   const items: ChatItem[] = [];
   const thoughtShown = new Set<string>();
   let group: { steps: Message[]; before: number | null } | null = null;
   let lastTime: number | null = null;
+  let lastSpeaker: string | null = null;
+
+  const label = (message: Message): Speaker | undefined => {
+    const from = message.from;
+    if (!from) return undefined;
+    if (from.botId === lastSpeaker) return undefined;
+    lastSpeaker = from.botId;
+    return { botId: from.botId, name: from.name, color: from.color };
+  };
 
   const closeGroup = (after: number | null) => {
     if (!group) return;
@@ -47,6 +59,7 @@ export function buildTranscript(messages: Message[], live: LiveThread): ChatItem
       steps,
       running,
       durationMs: start && end && end >= start ? end - start : null,
+      speaker: label(steps[0]!),
     });
     group = null;
   };
@@ -79,14 +92,17 @@ export function buildTranscript(messages: Message[], live: LiveThread): ChatItem
     closeGroup(at);
     maybeThought(message);
     if (message.kind === "options" && message.card) {
-      items.push({ kind: "card", id: message.id, message });
+      items.push({ kind: "card", id: message.id, message, speaker: label(message) });
+    } else if (message.kind === "goal.run" && message.goalRun) {
+      items.push({ kind: "goal", id: message.id, message });
     } else if (message.kind === "compaction") {
       items.push({ kind: "divider", id: message.id, text: "Earlier messages were summarized" });
     } else if (message.role === "user") {
+      lastSpeaker = null;
       const { text, attached } = splitAttachedTags(message.text ?? "");
-      if (text || attached.length) items.push({ kind: "user", id: message.id, message, text, attached });
+      if (text || attached.length) items.push({ kind: "user", id: message.id, message, text, attached, senderName: message.sender?.name });
     } else if (message.text?.trim() || message.attachments?.length) {
-      items.push({ kind: "bot", id: message.id, message });
+      items.push({ kind: "bot", id: message.id, message, speaker: label(message) });
     }
     lastTime = at;
   }
@@ -98,7 +114,10 @@ export function buildTranscript(messages: Message[], live: LiveThread): ChatItem
     items.push({ kind: "thought", id: `thought-${currentTurn}`, thought, thinking: thought.endedAt === null && !live.ended });
   }
   for (const text of live.texts) {
-    if (text.text.trim()) items.push({ kind: "streaming", id: `live-${text.itemId}`, text: text.text });
+    if (!text.text.trim()) continue;
+    const speaker: Speaker | undefined = liveSpeaker && liveSpeaker.botId !== lastSpeaker ? liveSpeaker : undefined;
+    if (speaker) lastSpeaker = speaker.botId;
+    items.push({ kind: "streaming", id: `live-${text.itemId}`, text: text.text, speaker });
   }
   return items;
 }

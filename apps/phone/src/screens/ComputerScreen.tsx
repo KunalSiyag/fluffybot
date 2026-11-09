@@ -60,7 +60,7 @@ export function ComputerScreen({ route }: ScreenProps<"Computer">) {
   const session = useSession();
   if (!bot || !session) {
     return (
-      <Screen>
+      <Screen wide>
         <TitleHeader title="Computer" />
         <EmptyState icon="alert-circle-outline" title="This bot is no longer here" />
       </Screen>
@@ -318,7 +318,7 @@ function ComputerView({ bot, session }: { bot: Bot; session: Session }) {
   }
 
   return (
-    <Screen>
+    <Screen wide>
       <TitleHeader
         title={bot.name}
         subtitle={subtitle || undefined}

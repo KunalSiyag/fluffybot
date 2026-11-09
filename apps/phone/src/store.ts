@@ -10,14 +10,16 @@ import {
   loadAuthSession,
   loadBots,
   loadOlderMessages,
+  loadThreadPage,
   openThread,
+  readGroup,
   pairWithCode,
   pairWithGmiKey,
   signOutSession,
   type AuthSession,
 } from "./api";
 import { applyRuntime, EMPTY_LIVE, settleStoredText, type LiveThread } from "./live";
-import { SESSION_STORAGE_KEY, type Bot, type Message, type PairResponse, type RealtimeFrame, type Session } from "./types";
+import { SESSION_STORAGE_KEY, type Bot, type Group, type Message, type PairResponse, type RealtimeFrame, type Session } from "./types";
 
 const SECURE_SESSION_KEY = "dotbox.session";
 const SECURE_GMI_KEY = "dotbox.gmi-key";
@@ -39,6 +41,7 @@ export interface AppState {
   auth: AuthSession | null;
   profile: { name: string; email: string } | null;
   bots: Bot[];
+  groups: Group[];
   sections: string[];
   botsLoading: boolean;
   botsError: string;
@@ -56,6 +59,7 @@ let state: AppState = {
   auth: null,
   profile: null,
   bots: [],
+  groups: [],
   sections: [],
   botsLoading: false,
   botsError: "",
@@ -101,6 +105,10 @@ export function useBot(botId: string | undefined): Bot | undefined {
   return useApp((current) => current.bots.find((bot) => bot.id === botId));
 }
 
+export function useGroup(groupId: string | undefined): Group | undefined {
+  return useApp((current) => current.groups.find((group) => group.id === groupId));
+}
+
 export function useSession(): Session | null {
   return useApp((current) => current.session);
 }
@@ -132,6 +140,14 @@ function botOwnsThread(bot: Bot, threadId: string): boolean {
 
 export function botForThread(threadId: string): Bot | undefined {
   return state.bots.find((bot) => botOwnsThread(bot, threadId));
+}
+
+function groupOwnsThread(group: Group, threadId: string): boolean {
+  return group.threadId === threadId || Boolean(group.tasks?.some((task) => task.threadId === threadId));
+}
+
+export function groupForThread(threadId: string): Group | undefined {
+  return state.groups.find((group) => groupOwnsThread(group, threadId));
 }
 
 export function visibleMessages(thread: ThreadState): Message[] {
@@ -194,6 +210,7 @@ async function adopt(session: Session, gmiKey?: string | null) {
     session,
     signInNotice: "",
     bots: current.session?.origin === session.origin ? current.bots : [],
+    groups: current.session?.origin === session.origin ? current.groups : [],
     threads: current.session?.origin === session.origin ? current.threads : {},
     live: {},
   }));
@@ -305,6 +322,7 @@ async function forget(notice: string) {
     auth: null,
     profile: null,
     bots: [],
+    groups: [],
     threads: {},
     live: {},
     connected: false,
@@ -317,7 +335,7 @@ export async function signOut() {
   await forget("");
 }
 
-function seedThreads(bots: Bot[], threads: Record<string, ThreadState>): Record<string, ThreadState> {
+function seedThreads(bots: Array<Bot | Group>, threads: Record<string, ThreadState>): Record<string, ThreadState> {
   let next = threads;
   for (const bot of bots) {
     if (!bot.messages || next[bot.threadId]?.messages.length) continue;
@@ -336,8 +354,9 @@ export async function refreshBots() {
     setState((current) => ({
       ...current,
       bots: snapshot.bots,
+      groups: snapshot.groups ?? [],
       sections: snapshot.sections ?? current.sections,
-      threads: seedThreads(snapshot.bots, current.threads),
+      threads: seedThreads([...snapshot.bots, ...(snapshot.groups ?? [])], current.threads),
       botsLoading: false,
     }));
   } catch (cause) {
@@ -371,6 +390,34 @@ export function mergeBot(bot: Bot) {
   });
 }
 
+export function mergeGroup(group: Group) {
+  setState((current) => {
+    const index = current.groups.findIndex((item) => item.id === group.id);
+    const previous = index >= 0 ? current.groups[index] : undefined;
+    const merged: Group = { ...previous, ...group, messages: group.messages ?? previous?.messages };
+    const groups = [...current.groups];
+    if (index >= 0) groups[index] = merged;
+    else groups.push(merged);
+    let threads = current.threads;
+    if (group.messages) {
+      threads = {
+        ...threads,
+        [group.threadId]: {
+          ...(threads[group.threadId] ?? EMPTY_THREAD),
+          messages: group.messages,
+          hasMore: group.hasMore ?? threads[group.threadId]?.hasMore ?? false,
+          activeLeafId: group.activeLeafId ?? threads[group.threadId]?.activeLeafId,
+        },
+      };
+    }
+    return { ...current, groups, threads };
+  });
+}
+
+export function removeGroup(groupId: string) {
+  setState((current) => ({ ...current, groups: current.groups.filter((group) => group.id !== groupId) }));
+}
+
 export function removeBot(botId: string) {
   setState((current) => ({ ...current, bots: current.bots.filter((bot) => bot.id !== botId) }));
 }
@@ -378,23 +425,52 @@ export function removeBot(botId: string) {
 let openThreadId: string | null = null;
 let readTimer: ReturnType<typeof setTimeout> | null = null;
 
-function scheduleRead(botId: string, threadId: string) {
+function scheduleRead(ownerId: string, threadId: string) {
   if (readTimer) clearTimeout(readTimer);
   readTimer = setTimeout(() => {
     readTimer = null;
     const session = state.session;
     if (!session || openThreadId !== threadId) return;
-    void fetch(`${session.origin}/api/bots/${encodeURIComponent(botId)}/read`, jsonInit(session.token, "POST", { threadId })).catch(() => undefined);
+    if (state.groups.some((group) => group.id === ownerId)) {
+      void readGroup(session, ownerId);
+      setState((current) => ({ ...current, groups: current.groups.map((group) => (group.id === ownerId ? { ...group, unread: false } : group)) }));
+      return;
+    }
+    void fetch(`${session.origin}/api/bots/${encodeURIComponent(ownerId)}/read`, jsonInit(session.token, "POST", { threadId })).catch(() => undefined);
     setState((current) => ({
       ...current,
-      bots: current.bots.map((bot) => (bot.id === botId ? { ...bot, unread: false } : bot)),
+      bots: current.bots.map((bot) => (bot.id === ownerId ? { ...bot, unread: false } : bot)),
     }));
   }, 600);
 }
 
-export function setOpenThread(botId: string | null, threadId: string | null) {
+export function setOpenThread(ownerId: string | null, threadId: string | null) {
   openThreadId = threadId;
-  if (botId && threadId) scheduleRead(botId, threadId);
+  if (ownerId && threadId) scheduleRead(ownerId, threadId);
+}
+
+export async function openGroupChat(group: Group, threadId = group.threadId) {
+  const session = requireSession();
+  const seeded = state.threads[threadId];
+  setState((current) => ({
+    ...current,
+    threads: { ...current.threads, [threadId]: { ...(seeded ?? EMPTY_THREAD), loading: true, error: "" } },
+  }));
+  try {
+    const page = await loadThreadPage(session, threadId);
+    setState((current) => ({
+      ...current,
+      threads: {
+        ...current.threads,
+        [threadId]: { messages: page.messages, hasMore: page.hasMore, activeLeafId: page.activeLeafId, loading: false, error: "" },
+      },
+    }));
+  } catch (cause) {
+    setState((current) => ({
+      ...current,
+      threads: { ...current.threads, [threadId]: { ...(current.threads[threadId] ?? EMPTY_THREAD), loading: false, error: errorText(cause) } },
+    }));
+  }
 }
 
 export async function openChat(bot: Bot, threadId = bot.threadId) {
@@ -462,18 +538,26 @@ export function addMessage(threadId: string, message: Message, fresh = true) {
       const messages = upsert(bot.messages ?? [], message);
       return { ...bot, messages: messages.length > PREVIEW_LIMIT ? messages.slice(-PREVIEW_LIMIT) : messages };
     });
+    const groups = current.groups.some((group) => group.threadId === threadId)
+      ? current.groups.map((group) => {
+        if (group.threadId !== threadId) return group;
+        const messages = upsert(group.messages ?? [], message);
+        return { ...group, messages: messages.length > PREVIEW_LIMIT ? messages.slice(-PREVIEW_LIMIT) : messages };
+      })
+      : current.groups;
     const live = current.live[threadId];
     const settled = live ? settleStoredText(live, message) : live;
     return {
       ...current,
       threads,
       bots,
+      groups,
       live: settled && settled !== live ? { ...current.live, [threadId]: settled } : current.live,
     };
   });
   if (fresh && message.role === "bot" && openThreadId === threadId) {
-    const bot = botForThread(threadId);
-    if (bot) scheduleRead(bot.id, threadId);
+    const owner = botForThread(threadId) ?? groupForThread(threadId);
+    if (owner) scheduleRead(owner.id, threadId);
   }
 }
 
@@ -484,7 +568,9 @@ function receive(frame: RealtimeFrame) {
         void refreshBots();
         if (openThreadId) {
           const bot = botForThread(openThreadId);
+          const group = bot ? undefined : groupForThread(openThreadId);
           if (bot) void openChat(bot, openThreadId);
+          else if (group) void openGroupChat(group, openThreadId);
         }
       }
       return;
@@ -493,6 +579,12 @@ function receive(frame: RealtimeFrame) {
       return;
     case "bot.deleted":
       removeBot(frame.botId);
+      return;
+    case "group":
+      mergeGroup(frame.group);
+      return;
+    case "group.deleted":
+      removeGroup(frame.groupId);
       return;
     case "bots.order": {
       const order = new Map(frame.botIds.map((botId, index) => [botId, index]));

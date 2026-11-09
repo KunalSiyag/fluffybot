@@ -1,5 +1,5 @@
 import { FileSystemUploadType, uploadAsync } from "expo-file-system/legacy";
-import type { AuthFlow, Bot, InstanceInfo, Message, PairResponse, Session } from "./types";
+import type { AuthFlow, Bot, Group, InstanceInfo, Message, PairResponse, Responder, Session } from "./types";
 
 export class ApiError extends Error {
   constructor(
@@ -150,7 +150,7 @@ export async function signOutSession(session: Session): Promise<void> {
   await fetch(api(session, "/api/auth/logout"), jsonInit(session.token, "POST", {})).catch(() => undefined);
 }
 
-export interface BotsSnapshot { bots: Bot[]; sections?: string[] }
+export interface BotsSnapshot { bots: Bot[]; groups?: Group[]; sections?: string[] }
 
 export async function loadBots(session: Session): Promise<BotsSnapshot> {
   return request<BotsSnapshot>(api(session, "/api/bots?messages=50"), jsonInit(session.token));
@@ -414,4 +414,54 @@ export async function exportThread(session: Session, threadId: string): Promise<
   const response = await fetch(api(session, `/api/threads/${id(threadId)}/export?format=markdown`), jsonInit(session.token));
   if (!response.ok) throw await responseError(response);
   return response.text();
+}
+
+export async function createGroup(
+  session: Session,
+  body: { name?: string; memberIds: string[]; setup: { bulletin: string; defaultResponder: Responder } },
+): Promise<Group> {
+  const result = await request<{ group: Group }>(api(session, "/api/groups"), jsonInit(session.token, "POST", body));
+  return result.group;
+}
+
+export async function patchGroup(session: Session, groupId: string, patch: Record<string, unknown>): Promise<Group> {
+  const result = await request<{ group: Group }>(api(session, `/api/groups/${id(groupId)}`), jsonInit(session.token, "PATCH", patch));
+  return result.group;
+}
+
+export async function completeGroupSetup(session: Session, groupId: string): Promise<Group> {
+  const result = await request<{ group: Group }>(api(session, `/api/groups/${id(groupId)}/setup`), jsonInit(session.token, "PATCH", { action: "skip" }));
+  return result.group;
+}
+
+export async function deleteGroup(session: Session, groupId: string): Promise<void> {
+  await request(api(session, `/api/groups/${id(groupId)}`), jsonInit(session.token, "DELETE"));
+}
+
+export async function sendGroupMessage(
+  session: Session,
+  groupId: string,
+  body: { text: string; threadId: string; sendId: string; mode?: "chat" | "goal" },
+): Promise<{ ok: boolean; threadId?: string; message?: Message; queued?: boolean; queueId?: string }> {
+  return request(api(session, `/api/groups/${id(groupId)}/messages`), jsonInit(session.token, "POST", body));
+}
+
+export async function readGroup(session: Session, groupId: string): Promise<void> {
+  await fetch(api(session, `/api/groups/${id(groupId)}/read`), jsonInit(session.token, "POST", {})).catch(() => undefined);
+}
+
+export async function stopGroup(session: Session, groupId: string, threadId: string): Promise<void> {
+  await request(api(session, `/api/groups/${id(groupId)}/interrupt`), jsonInit(session.token, "POST", { threadId }));
+}
+
+export async function holdGroupMember(session: Session, groupId: string, botId: string, held: boolean): Promise<Group> {
+  const result = await request<{ group: Group }>(api(session, `/api/groups/${id(groupId)}/holds`), jsonInit(session.token, "POST", { botId, held }));
+  return result.group;
+}
+
+export async function loadThreadPage(
+  session: Session,
+  threadId: string,
+): Promise<{ messages: Message[]; hasMore: boolean; activeLeafId?: string }> {
+  return request(api(session, `/api/threads/${id(threadId)}/messages?limit=50`), jsonInit(session.token));
 }

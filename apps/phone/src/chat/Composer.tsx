@@ -2,12 +2,15 @@ import * as DocumentPicker from "expo-document-picker";
 import * as ImagePicker from "expo-image-picker";
 import { useRef, useState } from "react";
 import { ActionSheetIOS, ActivityIndicator, Alert, Image, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
-import { attachmentTag, IMAGE_UPLOAD_MIMES, randomId, sendMessage, stopTurn, uploadAttachment, type UploadedFile } from "../api";
+import { attachmentTag, IMAGE_UPLOAD_MIMES, randomId, uploadAttachment, type UploadedFile } from "../api";
+import { Mascot } from "../components/Avatar";
 import { tap } from "../components/Buttons";
 import { Icon } from "../components/Icon";
-import { addMessage, errorText } from "../store";
+import { errorText } from "../store";
 import { colors } from "../theme";
-import type { Bot, Session } from "../types";
+import type { Bot, Message, Session } from "../types";
+
+export interface SendResult { message?: Message; threadId?: string; queued?: boolean }
 
 interface Pending {
   key: string;
@@ -27,20 +30,25 @@ function extensionMime(name: string, fallback: string): string {
 
 export function Composer({
   session,
-  bot,
-  threadId,
+  placeholder,
   busy,
-  turnId,
+  onSend,
+  onStop,
   onError,
+  members,
+  allowGoal = false,
 }: {
   session: Session;
-  bot: Bot;
-  threadId: string;
+  placeholder: string;
   busy: boolean;
-  turnId: string | null;
+  onSend: (text: string, sendId: string, mode: "chat" | "goal") => Promise<SendResult>;
+  onStop: () => Promise<void>;
   onError: (message: string) => void;
+  members?: Bot[];
+  allowGoal?: boolean;
 }) {
   const [draft, setDraft] = useState("");
+  const [goal, setGoal] = useState(false);
   const [files, setFiles] = useState<Pending[]>([]);
   const [sending, setSending] = useState(false);
   const [stopping, setStopping] = useState(false);
@@ -116,10 +124,11 @@ export function Composer({
     if (!sendKey.current || sendKey.current.text !== text) sendKey.current = { text, sendId: randomId(24) };
     setSending(true);
     try {
-      const result = await sendMessage(session, bot.id, threadId, text, sendKey.current.sendId);
-      if (result.message) addMessage(result.threadId ?? threadId, result.message);
+      const result = await onSend(text, sendKey.current.sendId, goal ? "goal" : "chat");
+      if (result.queued) onError("Queued — it goes in when the current turn finishes.");
       setDraft("");
       setFiles([]);
+      setGoal(false);
       sendKey.current = null;
     } catch (cause) {
       onError(errorText(cause));
@@ -132,7 +141,7 @@ export function Composer({
     tap();
     setStopping(true);
     try {
-      await stopTurn(session, bot.id, threadId, turnId);
+      await onStop();
     } catch (cause) {
       onError(errorText(cause));
     } finally {
@@ -141,9 +150,37 @@ export function Composer({
   };
 
   const showStop = busy && !draft.trim() && files.length === 0;
+  const mentionQuery = members ? draft.match(/(?:^|\s)@([\w.-]*)$/)?.[1] : undefined;
+  const mentionOptions = mentionQuery === undefined || !members
+    ? []
+    : [
+      ...members.filter((member) => member.name.toLowerCase().startsWith(mentionQuery.toLowerCase())).map((member) => ({ key: member.id, label: member.name, bot: member })),
+      ...("everyone".startsWith(mentionQuery.toLowerCase()) ? [{ key: "everyone", label: "everyone", bot: null }] : []),
+    ];
+
+  const mention = (label: string) => {
+    tap();
+    setDraft((current) => current.replace(/@[\w.-]*$/, `@${label} `));
+  };
 
   return (
     <View style={composerStyles.wrap}>
+      {mentionOptions.length > 0 && (
+        <ScrollView horizontal keyboardShouldPersistTaps="always" showsHorizontalScrollIndicator={false} contentContainerStyle={composerStyles.files}>
+          {mentionOptions.map((option) => (
+            <Pressable key={option.key} accessibilityRole="button" onPress={() => mention(option.label)} style={composerStyles.mention}>
+              {option.bot ? <Mascot color={option.bot.color} body={option.bot.mascotBody} faceColor={option.bot.mascotFaceColor} size={22} /> : <Icon name="people-outline" size={18} color={colors.secondary} />}
+              <Text style={composerStyles.mentionText}>@{option.label}</Text>
+            </Pressable>
+          ))}
+        </ScrollView>
+      )}
+      {allowGoal && (
+        <Pressable accessibilityRole="switch" accessibilityState={{ checked: goal }} onPress={() => { tap(); setGoal(!goal); }} style={[composerStyles.goalChip, goal && composerStyles.goalChipOn]}>
+          <Icon name="flag-outline" size={15} color={goal ? colors.background : colors.muted} />
+          <Text style={[composerStyles.goalText, goal && { color: colors.background }]}>{goal ? "Team goal: the bots work it out together" : "Team goal"}</Text>
+        </Pressable>
+      )}
       {files.length > 0 && (
         <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={composerStyles.files}>
           {files.map((file) => (
@@ -171,7 +208,7 @@ export function Composer({
           style={composerStyles.input}
           value={draft}
           onChangeText={setDraft}
-          placeholder={`Ask ${bot.name} …`}
+          placeholder={placeholder}
           placeholderTextColor={colors.muted}
           multiline
           maxLength={100_000}
@@ -191,6 +228,11 @@ export function Composer({
 }
 
 const composerStyles = StyleSheet.create({
+  mention: { flexDirection: "row", alignItems: "center", gap: 6, backgroundColor: colors.surface, borderRadius: 18, paddingHorizontal: 10, paddingVertical: 7 },
+  mentionText: { color: colors.text, fontSize: 15 },
+  goalChip: { alignSelf: "flex-start", flexDirection: "row", alignItems: "center", gap: 6, borderRadius: 16, paddingHorizontal: 12, paddingVertical: 6, backgroundColor: colors.surface },
+  goalChipOn: { backgroundColor: colors.text },
+  goalText: { color: colors.muted, fontSize: 13.5, fontWeight: "500" },
   wrap: { paddingHorizontal: 14, paddingTop: 6, paddingBottom: 8, gap: 8 },
   files: { gap: 8, paddingHorizontal: 2 },
   file: { flexDirection: "row", alignItems: "center", gap: 8, backgroundColor: colors.surface, borderRadius: 14, padding: 8, maxWidth: 240 },

@@ -17,6 +17,11 @@ export type RootStackParamList = {
   Vault: undefined;
   TimeZone: undefined;
   Computers: undefined;
+  GroupChat: { groupId: string; threadId?: string };
+  Group: { groupId: string };
+  NewGroup: undefined;
+  Providers: undefined;
+  Model: { botId: string; threadId?: string };
 };
 
 export type ScreenProps<Name extends keyof RootStackParamList> = NativeStackScreenProps<RootStackParamList, Name>;

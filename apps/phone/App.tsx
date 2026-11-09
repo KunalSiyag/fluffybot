@@ -18,6 +18,11 @@ import { BotScreen } from "./src/screens/BotScreen";
 import { ChatScreen } from "./src/screens/ChatScreen";
 import { ComputerScreen } from "./src/screens/ComputerScreen";
 import { ConnectScreen } from "./src/screens/ConnectScreen";
+import { GroupChatScreen } from "./src/screens/GroupChatScreen";
+import { GroupScreen } from "./src/screens/GroupScreen";
+import { NewGroupScreen } from "./src/screens/NewGroupScreen";
+import { ProvidersScreen } from "./src/screens/account/ProvidersScreen";
+import { ModelScreen } from "./src/screens/bot/ModelScreen";
 import { InboxScreen } from "./src/screens/InboxScreen";
 import { LibraryScreen } from "./src/screens/LibraryScreen";
 import { NewBotScreen } from "./src/screens/NewBotScreen";
@@ -67,6 +72,11 @@ export default function App() {
                 <Stack.Screen name="Vault" component={VaultScreen} />
                 <Stack.Screen name="TimeZone" component={TimeZoneScreen} />
                 <Stack.Screen name="Computers" component={ComputersScreen} />
+                <Stack.Screen name="GroupChat" component={GroupChatScreen} />
+                <Stack.Screen name="Group" component={GroupScreen} />
+                <Stack.Screen name="NewGroup" component={NewGroupScreen} options={{ presentation: "modal" }} />
+                <Stack.Screen name="Providers" component={ProvidersScreen} />
+                <Stack.Screen name="Model" component={ModelScreen} options={{ presentation: "modal" }} />
               </>
             ) : (
               <Stack.Screen name="Connect" component={ConnectScreen} />

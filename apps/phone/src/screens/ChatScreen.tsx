@@ -2,41 +2,21 @@ import { useFocusEffect } from "@react-navigation/native";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { ActivityIndicator, FlatList, Keyboard, KeyboardAvoidingView, Platform, Pressable, StyleSheet, Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { loadInstances } from "../api";
-import { ApprovalCard } from "../components/ApprovalCard";
+import { loadInstances, sendMessage, stopTurn } from "../api";
 import { BotAvatar } from "../components/Avatar";
 import { CircleButton, tap } from "../components/Buttons";
 import { EngineSignInCard } from "../components/EngineSignInCard";
+import { Icon } from "../components/Icon";
 import { EmptyState } from "../components/List";
 import { Screen } from "../components/Screen";
-import { BotBubble, DividerRow, NoticeRow, StreamingBubble, ThoughtRow, UserBubble, WorkGroup, WorkingLine } from "../chat/ChatRows";
+import { WorkingLine } from "../chat/ChatRows";
+import { renderChatItem } from "../chat/renderItem";
 import { Composer } from "../chat/Composer";
-import { buildTranscript, type ChatItem } from "../chat/transcript";
+import { buildTranscript } from "../chat/transcript";
 import type { ScreenProps } from "../navigation";
-import { errorText, getState, loadOlder, openChat, refreshBots, setOpenThread, useApp, useBot, useLive, useSession, useThread, visibleMessages } from "../store";
+import { addMessage, errorText, getState, loadOlder, openChat, refreshBots, setOpenThread, useApp, useBot, useLive, useSession, useThread, visibleMessages } from "../store";
 import { colors, styles } from "../theme";
-import type { InstanceInfo, Session } from "../types";
-
-function renderItem(item: ChatItem, session: Session, threadId: string) {
-  switch (item.kind) {
-    case "user":
-      return <UserBubble session={session} text={item.text} attached={item.attached} />;
-    case "bot":
-      return <BotBubble session={session} message={item.message} />;
-    case "card":
-      return <ApprovalCard session={session} threadId={threadId} message={item.message} />;
-    case "work":
-      return <WorkGroup steps={item.steps} running={item.running} durationMs={item.durationMs} />;
-    case "notice":
-      return <NoticeRow tone={item.tone} text={item.text} />;
-    case "thought":
-      return <ThoughtRow thought={item.thought} thinking={item.thinking} />;
-    case "streaming":
-      return <StreamingBubble text={item.text} />;
-    case "divider":
-      return <DividerRow text={item.text} />;
-  }
-}
+import type { InstanceInfo } from "../types";
 
 export function ChatScreen({ navigation, route }: ScreenProps<"Chat">) {
   const { botId } = route.params;
@@ -139,7 +119,7 @@ export function ChatScreen({ navigation, route }: ScreenProps<"Chat">) {
           inverted
           data={data}
           keyExtractor={(item) => item.id}
-          renderItem={({ item }) => renderItem(item, session, threadId)}
+          renderItem={({ item }) => renderChatItem(item, session, threadId)}
           contentContainerStyle={chatStyles.list}
           keyboardDismissMode="interactive"
           keyboardShouldPersistTaps="handled"
@@ -176,7 +156,28 @@ export function ChatScreen({ navigation, route }: ScreenProps<"Chat">) {
           }
         />
         <View style={{ paddingBottom: keyboard ? 0 : insets.bottom }}>
-          <Composer session={session} bot={bot} threadId={threadId} busy={working} turnId={live.turnId} onError={setNotice} />
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Change model"
+            onPress={() => { tap(); navigation.navigate("Model", { botId, threadId }); }}
+            style={({ pressed }) => [chatStyles.modelChip, pressed && { backgroundColor: colors.pressed }]}
+          >
+            <Icon name="hardware-chip-outline" size={14} color={colors.muted} />
+            <Text style={chatStyles.modelText} numberOfLines={1}>{(task?.modelSelection ?? bot.modelSelection)?.model ?? "Choose a model"}</Text>
+            <Icon name="chevron-down" size={13} color={colors.muted} />
+          </Pressable>
+          <Composer
+            session={session}
+            placeholder={`Ask ${bot.name} …`}
+            busy={working}
+            onError={setNotice}
+            onSend={async (text, sendId) => {
+              const result = await sendMessage(session, bot.id, threadId, text, sendId);
+              if (result.message) addMessage(result.threadId ?? threadId, result.message);
+              return result;
+            }}
+            onStop={() => stopTurn(session, bot.id, threadId, live.turnId)}
+          />
         </View>
       </KeyboardAvoidingView>
     </Screen>
@@ -192,5 +193,7 @@ const chatStyles = StyleSheet.create({
   list: { paddingHorizontal: 16, paddingTop: 8, paddingBottom: 12, gap: 14 },
   tail: { gap: 10 },
   intro: { alignItems: "center", gap: 6, paddingTop: 24, paddingBottom: 12 },
+  modelChip: { alignSelf: "flex-start", flexDirection: "row", alignItems: "center", gap: 6, marginLeft: 18, marginTop: 4, paddingHorizontal: 10, paddingVertical: 5, borderRadius: 14, backgroundColor: colors.surface, maxWidth: "70%" },
+  modelText: { color: colors.muted, fontSize: 13, flexShrink: 1 },
   introName: { color: colors.text, fontSize: 20, fontWeight: "700", marginTop: 6 },
 });

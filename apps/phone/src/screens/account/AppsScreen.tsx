@@ -1,7 +1,22 @@
-import { useEffect, useState } from "react";
-import { AppState, Image, Linking, StyleSheet } from "react-native";
+import { useEffect, useRef, useState, type ReactNode } from "react";
+import { ActivityIndicator, Alert, AppState, Image, Linking, StyleSheet, Text, TextInput, View } from "react-native";
+import { ApiError } from "../../api";
 import {
-  authorizeApp,
+  ACCOUNT_ALIAS_REQUIRED,
+  PLUGIN_NAME,
+  addPlugin,
+  authorizeAppAccount,
+  cancelPluginSignIn,
+  completePluginSignIn,
+  loadAppStatus,
+  loadPluginSignIn,
+  removePlugin,
+  saveComposioKey,
+  startPluginSignIn,
+  testPlugin,
+  type PluginSignIn,
+} from "../../api-providers";
+import {
   disconnectApp,
   loadAppCatalog,
   loadConnectedApps,
@@ -9,26 +24,27 @@ import {
   setPluginEnabled,
   type AppCard,
   type AppConnection,
-  type AppSetup,
   type PluginServer,
 } from "../../api-settings";
 import { InitialAvatar } from "../../components/Avatar";
+import { Button } from "../../components/Buttons";
 import { EmptyState, Group, Note, Row, ScreenHeader } from "../../components/List";
+import { safeLink } from "../../components/ProviderStatus";
 import { Screen } from "../../components/Screen";
 import type { ScreenProps } from "../../navigation";
 import { errorText, useApp, useSession } from "../../store";
-import type { Bot } from "../../types";
+import { colors, styles } from "../../theme";
+import type { Bot, Session } from "../../types";
 import { plural } from "./format";
 import { ADMIN_ONLY, InlineError, SearchField, Section, SettingsScroll, confirm, useClientOnly, useResource } from "./parts";
 
 const BROWSE_LIMIT = 24;
 const SEARCH_LIMIT = 60;
-
-const SETUP_HELP: Record<AppSetup, string> = {
-  ready: "",
-  "needs-setup": "Add a Composio key in Dotbox on your computer to let your bots use apps like Gmail, Slack and GitHub.",
-  "service-unavailable": "The connected-apps service is not reachable right now. Try again in a little while.",
-};
+const APP_POLL_MS = 5_000;
+const APP_POLL_TRIES = 24;
+const PLUGIN_POLL_MS = 2_000;
+const COMPOSIO_DASHBOARD = "https://dashboard.composio.dev";
+const SERVICE_UNAVAILABLE = "The connected-apps service is not reachable right now. Try again in a little while.";
 
 function AppLogo({ card }: { card: AppCard }) {
   const [failed, setFailed] = useState(false);
@@ -62,6 +78,301 @@ function pluginSubtitle(server: PluginServer, bots: Bot[]): string {
   return parts.join(" · ");
 }
 
+async function openSafely(url: string | null): Promise<void> {
+  const link = safeLink(url);
+  if (!link) throw new Error("The sign-in page address was not valid. Try again.");
+  await Linking.openURL(link);
+}
+
+function ComposioSetup({ session, onSaved }: { session: Session; onSaved: () => void }) {
+  const [key, setKey] = useState("");
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState("");
+
+  const save = async () => {
+    const value = key.trim();
+    if (!value) return;
+    setSaving(true);
+    setError("");
+    try {
+      await saveComposioKey(session, value);
+      setKey("");
+      onSaved();
+    } catch (cause) {
+      setError(errorText(cause));
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <Section label="Set up connected apps" note="If COMPOSIO_API_KEY is set on the server's container, it overrides a key saved here.">
+      <Group>
+        <View style={appsStyles.panel}>
+          <Text style={appsStyles.body}>
+            Dotbox connects apps like Gmail and Slack through Composio. Create a free Composio account, copy your project API key (starts with ak_), and paste it here.
+          </Text>
+          <Button label="Open Composio" onPress={() => void Linking.openURL(COMPOSIO_DASHBOARD).catch(() => undefined)} />
+          <TextInput
+            style={styles.input}
+            value={key}
+            onChangeText={setKey}
+            placeholder="ak_…"
+            placeholderTextColor={colors.faint}
+            secureTextEntry
+            autoCapitalize="none"
+            autoCorrect={false}
+            autoComplete="off"
+            textContentType="none"
+            editable={!saving}
+            returnKeyType="done"
+            onSubmitEditing={() => void save()}
+          />
+          <Button label="Save" primary disabled={!key.trim()} loading={saving} onPress={() => void save()} />
+          <InlineError text={error} />
+        </View>
+      </Group>
+    </Section>
+  );
+}
+
+type PluginStep =
+  | { kind: "form" }
+  | { kind: "failed"; name: string; message: string }
+  | { kind: "signIn"; name: string; auth: PluginSignIn };
+
+function AddPlugin({
+  session,
+  onServers,
+  onClose,
+}: {
+  session: Session;
+  onServers: (servers: PluginServer[]) => void;
+  onClose: (message: string) => void;
+}) {
+  const [name, setName] = useState("");
+  const [url, setUrl] = useState("");
+  const [authorization, setAuthorization] = useState("");
+  const [callbackUrl, setCallbackUrl] = useState("");
+  const [step, setStep] = useState<PluginStep>({ kind: "form" });
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const alive = useRef(true);
+  const finish = useRef<(server: string) => Promise<void>>(async () => undefined);
+
+  useEffect(() => {
+    alive.current = true;
+    return () => { alive.current = false; };
+  }, []);
+
+  const turnOn = async (server: string) => {
+    const result = await testPlugin(session, server);
+    if (!alive.current) return;
+    if (result.ok) {
+      onServers(await setPluginEnabled(session, server, true));
+      onClose(`${server} is on, with ${plural(result.total ?? result.tools.length, "tool")}.`);
+      return;
+    }
+    if (result.auth === "required") {
+      const auth = await startPluginSignIn(session, server);
+      if (!alive.current) return;
+      setCallbackUrl("");
+      setStep({ kind: "signIn", name: server, auth });
+      await openSafely(auth.authorizationUrl);
+      return;
+    }
+    setStep({ kind: "failed", name: server, message: result.error });
+  };
+
+  useEffect(() => {
+    finish.current = turnOn;
+  });
+
+  const run = async (action: () => Promise<void>) => {
+    setBusy(true);
+    setError("");
+    try {
+      await action();
+    } catch (cause) {
+      if (alive.current) setError(errorText(cause));
+    } finally {
+      if (alive.current) setBusy(false);
+    }
+  };
+
+  const submit = () => run(async () => {
+    const server = name.trim();
+    const address = url.trim();
+    if (!PLUGIN_NAME.test(server)) throw new Error("Use 1–32 lowercase letters, numbers, underscores or hyphens, starting with a letter.");
+    if (!/^https?:\/\/\S+$/i.test(address)) throw new Error("Enter the server's full address, starting with https://.");
+    onServers(await addPlugin(session, { name: server, url: address, ...(authorization.trim() ? { authorization: authorization.trim() } : {}) }));
+    await turnOn(server);
+  });
+
+  const removeAndEdit = (server: string) => run(async () => {
+    onServers(await removePlugin(session, server));
+    setStep({ kind: "form" });
+  });
+
+  const cancelSignIn = (server: string, flowId: string) => run(async () => {
+    await cancelPluginSignIn(session, server, flowId).catch(() => undefined);
+    setStep({ kind: "failed", name: server, message: "Sign-in cancelled." });
+  });
+
+  const sendCallback = (server: string, flowId: string) => run(async () => {
+    const auth = await completePluginSignIn(session, server, flowId, callbackUrl.trim());
+    if (auth.phase === "succeeded") await turnOn(server);
+    else setStep({ kind: "signIn", name: server, auth });
+  });
+
+  const signInFlow = step.kind === "signIn" && step.auth.phase === "waiting" ? step : null;
+  useEffect(() => {
+    if (!signInFlow) return;
+    const { name: server, auth } = signInFlow;
+    let stopped = false;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const tick = async () => {
+      try {
+        const next = await loadPluginSignIn(session, server, auth.flowId);
+        if (stopped) return;
+        if (next.phase === "waiting") {
+          timer = setTimeout(() => void tick(), PLUGIN_POLL_MS);
+          return;
+        }
+        if (next.phase === "succeeded") {
+          setBusy(true);
+          await finish.current(server).catch((cause: unknown) => setError(errorText(cause)));
+          if (alive.current) setBusy(false);
+          return;
+        }
+        setStep({ kind: "signIn", name: server, auth: next });
+      } catch (cause) {
+        if (stopped) return;
+        if (cause instanceof ApiError && cause.status === 404) {
+          setStep({ kind: "failed", name: server, message: cause.message });
+          return;
+        }
+        timer = setTimeout(() => void tick(), PLUGIN_POLL_MS);
+      }
+    };
+    timer = setTimeout(() => void tick(), PLUGIN_POLL_MS);
+    return () => {
+      stopped = true;
+      clearTimeout(timer);
+    };
+  }, [signInFlow, session]);
+
+  let body: ReactNode;
+  if (step.kind === "signIn") {
+    const { auth } = step;
+    body = auth.phase === "waiting" ? (
+      <>
+        <Text style={appsStyles.body}>{`Sign in to ${step.name} in your browser. This updates by itself when you are done.`}</Text>
+        <Button label="Open the sign-in page again" onPress={() => void run(() => openSafely(auth.authorizationUrl))} />
+        <View style={appsStyles.line}>
+          <ActivityIndicator size="small" color={colors.muted} />
+          <Text style={styles.muted}>Waiting for you to finish in the browser…</Text>
+        </View>
+        {auth.pasteBack && (
+          <>
+            <Text style={styles.muted}>If the last page did not load, copy its full address and paste it here.</Text>
+            <TextInput
+              style={styles.input}
+              value={callbackUrl}
+              onChangeText={setCallbackUrl}
+              placeholder="Page address"
+              placeholderTextColor={colors.faint}
+              autoCapitalize="none"
+              autoCorrect={false}
+              autoComplete="off"
+              keyboardType="url"
+              editable={!busy}
+            />
+            <Button label="Send address" disabled={!callbackUrl.trim() || busy} onPress={() => void sendCallback(step.name, auth.flowId)} />
+          </>
+        )}
+        <Button label="Cancel sign-in" disabled={busy} onPress={() => void cancelSignIn(step.name, auth.flowId)} />
+      </>
+    ) : (
+      <>
+        <Text style={appsStyles.body}>
+          {auth.message || (auth.phase === "expired" ? "This sign-in expired." : auth.phase === "cancelled" ? "Sign-in cancelled." : "Sign-in could not be completed.")}
+        </Text>
+        <View style={appsStyles.actions}>
+          <Button label="Keep it off" style={appsStyles.action} disabled={busy} onPress={() => onClose(`${step.name} was added and stays off.`)} />
+          <Button label="Try again" primary style={appsStyles.action} loading={busy} onPress={() => void run(() => turnOn(step.name))} />
+        </View>
+      </>
+    );
+  } else if (step.kind === "failed") {
+    body = (
+      <>
+        <Text style={appsStyles.body}>{`${step.name} was added, but it didn't answer: ${step.message} It stays off.`}</Text>
+        <View style={appsStyles.actions}>
+          <Button label="Keep it off" style={appsStyles.action} disabled={busy} onPress={() => onClose(`${step.name} was added and stays off.`)} />
+          <Button label="Remove and edit" danger style={appsStyles.action} loading={busy} onPress={() => void removeAndEdit(step.name)} />
+        </View>
+      </>
+    );
+  } else {
+    body = (
+      <>
+        <Text style={appsStyles.body}>Add a remote MCP server by its address. It is tested before it is turned on.</Text>
+        <TextInput
+          style={styles.input}
+          value={name}
+          onChangeText={(text) => setName(text.toLowerCase())}
+          placeholder="Name, like linear"
+          placeholderTextColor={colors.faint}
+          autoCapitalize="none"
+          autoCorrect={false}
+          autoComplete="off"
+          maxLength={32}
+          editable={!busy}
+        />
+        <TextInput
+          style={styles.input}
+          value={url}
+          onChangeText={setUrl}
+          placeholder="https://example.com/mcp"
+          placeholderTextColor={colors.faint}
+          autoCapitalize="none"
+          autoCorrect={false}
+          autoComplete="off"
+          keyboardType="url"
+          editable={!busy}
+        />
+        <TextInput
+          style={styles.input}
+          value={authorization}
+          onChangeText={setAuthorization}
+          placeholder="Authorization header (optional)"
+          placeholderTextColor={colors.faint}
+          secureTextEntry
+          autoCapitalize="none"
+          autoCorrect={false}
+          autoComplete="off"
+          textContentType="none"
+          editable={!busy}
+        />
+        <View style={appsStyles.actions}>
+          <Button label="Cancel" style={appsStyles.action} disabled={busy} onPress={() => onClose("")} />
+          <Button label="Add" primary style={appsStyles.action} disabled={!name.trim() || !url.trim()} loading={busy} onPress={() => void submit()} />
+        </View>
+      </>
+    );
+  }
+
+  return (
+    <Group style={appsStyles.formCard}>
+      <View style={appsStyles.panel}>
+        {body}
+        <InlineError text={error} />
+      </View>
+    </Group>
+  );
+}
+
 export function AppsScreen(_props: ScreenProps<"Apps">) {
   const session = useSession();
   const bots = useApp((state) => state.bots);
@@ -73,6 +384,12 @@ export function AppsScreen(_props: ScreenProps<"Apps">) {
   const [busy, setBusy] = useState<string | null>(null);
   const [appError, setAppError] = useState("");
   const [pluginError, setPluginError] = useState("");
+  const [waiting, setWaiting] = useState<{ slug: string; label: string } | null>(null);
+  const [waitNote, setWaitNote] = useState("");
+  const [aliasFor, setAliasFor] = useState<AppCard | null>(null);
+  const [alias, setAlias] = useState("");
+  const [adding, setAdding] = useState(false);
+  const [pluginNote, setPluginNote] = useState("");
 
   const reloadConnected = connected.reload;
   useEffect(() => {
@@ -82,6 +399,45 @@ export function AppsScreen(_props: ScreenProps<"Apps">) {
     });
     return () => subscription.remove();
   }, [clientOnly, reloadConnected]);
+
+  const updateConnected = connected.update;
+  useEffect(() => {
+    if (!waiting || !session) return;
+    const { slug, label } = waiting;
+    let stopped = false;
+    let checking = false;
+    let tries = 0;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const check = async () => {
+      if (stopped || checking) return;
+      checking = true;
+      clearTimeout(timer);
+      tries += 1;
+      const service = await loadAppStatus(session, slug).then((status) => status.services[slug]).catch(() => undefined);
+      checking = false;
+      if (stopped) return;
+      if (service?.connected) {
+        updateConnected((data) => ({ ...data, services: { ...data.services, [slug]: service } }));
+        setWaiting(null);
+        return;
+      }
+      if (tries >= APP_POLL_TRIES) {
+        setWaiting(null);
+        setWaitNote(`${label} isn't connected yet. If you finished in the browser, pull down to check again.`);
+        return;
+      }
+      timer = setTimeout(() => void check(), APP_POLL_MS);
+    };
+    timer = setTimeout(() => void check(), APP_POLL_MS);
+    const subscription = AppState.addEventListener("change", (status) => {
+      if (status === "active") void check();
+    });
+    return () => {
+      stopped = true;
+      clearTimeout(timer);
+      subscription.remove();
+    };
+  }, [waiting, session, updateConnected]);
 
   if (clientOnly || catalog.forbidden) {
     return (
@@ -114,22 +470,31 @@ export function AppsScreen(_props: ScreenProps<"Apps">) {
   const shown = available.slice(0, needle ? SEARCH_LIMIT : BROWSE_LIMIT);
   const servers = (plugins.data ?? []).filter((server) => matches(needle, server.name, server.url, server.command));
 
-  const connect = async (card: AppCard) => {
+  const connect = async (card: AppCard, accountAlias?: string) => {
     if (!session) return;
     setBusy(card.slug);
     setAppError("");
+    setWaitNote("");
     try {
-      await Linking.openURL(await authorizeApp(session, card.slug));
+      const url = await authorizeAppAccount(session, card.slug, accountAlias);
+      setAliasFor(null);
+      setAlias("");
+      await openSafely(url);
+      setWaiting({ slug: card.slug, label: card.label });
     } catch (cause) {
-      setAppError(errorText(cause));
+      if (cause instanceof ApiError && cause.status === 400 && cause.message === ACCOUNT_ALIAS_REQUIRED) {
+        setAliasFor(card);
+        setAlias("");
+      } else {
+        setAppError(errorText(cause));
+      }
     } finally {
       setBusy(null);
     }
   };
 
-  const disconnect = async (card: AppCard) => {
+  const disconnectNow = async (card: AppCard) => {
     if (!session) return;
-    if (!(await confirm(`Disconnect ${card.label}?`, "Your bots lose access to it until you connect it again.", "Disconnect"))) return;
     setBusy(card.slug);
     setAppError("");
     try {
@@ -140,6 +505,23 @@ export function AppsScreen(_props: ScreenProps<"Apps">) {
     } finally {
       setBusy(null);
     }
+  };
+
+  const disconnect = async (card: AppCard) => {
+    if (!(await confirm(`Disconnect ${card.label}?`, "Your bots lose access to it until you connect it again.", "Disconnect"))) return;
+    await disconnectNow(card);
+  };
+
+  const manage = (card: AppCard) => {
+    if (!listed.has(card.slug)) {
+      void disconnect(card);
+      return;
+    }
+    Alert.alert(card.label, "Disconnecting removes your bots' access until you connect it again.", [
+      { text: "Add another account", onPress: () => { setAliasFor(card); setAlias(""); } },
+      { text: "Disconnect", style: "destructive", onPress: () => void disconnectNow(card) },
+      { text: "Cancel", style: "cancel" },
+    ]);
   };
 
   const togglePlugin = async (server: PluginServer, enabled: boolean) => {
@@ -164,6 +546,11 @@ export function AppsScreen(_props: ScreenProps<"Apps">) {
     void plugins.reload(true);
   };
 
+  const composioSaved = () => {
+    void catalog.reload();
+    void connected.reload();
+  };
+
   const notConfigured = catalog.data && !catalog.data.configured;
 
   return (
@@ -178,12 +565,62 @@ export function AppsScreen(_props: ScreenProps<"Apps">) {
               <Row title="Loading apps" loading />
             </Group>
           </Section>
+        ) : notConfigured && catalog.data?.setup === "needs-setup" && session ? (
+          <ComposioSetup session={session} onSaved={composioSaved} />
         ) : notConfigured ? (
           <Section>
-            <EmptyState icon="apps-outline" title="Connected apps are not set up on this server" body={SETUP_HELP[catalog.data?.setup ?? "needs-setup"]} />
+            <EmptyState icon="apps-outline" title="Connected apps are not set up on this server" body={SERVICE_UNAVAILABLE} />
           </Section>
         ) : (
           <>
+            {waiting && (
+              <Section note={`Connecting ${waiting.label}. This updates by itself when you come back.`}>
+                <Group>
+                  <Row
+                    title={`Connecting ${waiting.label}`}
+                    subtitle="Waiting for you to finish in the browser…"
+                    loading
+                    value="Cancel"
+                    chevron={false}
+                    onPress={() => setWaiting(null)}
+                  />
+                </Group>
+              </Section>
+            )}
+
+            {aliasFor && (
+              <Section label="Add an account">
+                <Group>
+                  <View style={appsStyles.panel}>
+                    <Text style={appsStyles.body}>{`Name this ${aliasFor.label} account so it stays apart from the one already connected, like Work or Personal.`}</Text>
+                    <TextInput
+                      style={styles.input}
+                      value={alias}
+                      onChangeText={setAlias}
+                      placeholder="Account name"
+                      placeholderTextColor={colors.faint}
+                      autoCorrect={false}
+                      maxLength={64}
+                      editable={busy === null}
+                      returnKeyType="go"
+                      onSubmitEditing={() => { if (alias.trim()) void connect(aliasFor, alias.trim()); }}
+                    />
+                    <View style={appsStyles.actions}>
+                      <Button label="Cancel" style={appsStyles.action} disabled={busy !== null} onPress={() => setAliasFor(null)} />
+                      <Button
+                        label="Connect"
+                        primary
+                        style={appsStyles.action}
+                        disabled={!alias.trim()}
+                        loading={busy === aliasFor.slug}
+                        onPress={() => void connect(aliasFor, alias.trim())}
+                      />
+                    </View>
+                  </View>
+                </Group>
+              </Section>
+            )}
+
             <Section
               label="Connected"
               note={connected.data?.inventoryComplete === false ? "Some connections could not be read. Pull down to try again." : undefined}
@@ -202,7 +639,7 @@ export function AppsScreen(_props: ScreenProps<"Apps">) {
                         loading={busy === card.slug}
                         disabled={busy !== null}
                         chevron={false}
-                        onPress={() => void disconnect(card)}
+                        onPress={() => manage(card)}
                       />
                     );
                   })}
@@ -210,6 +647,7 @@ export function AppsScreen(_props: ScreenProps<"Apps">) {
               ) : (
                 !connected.loading && <Note>{needle ? "No connected apps match." : "No apps connected yet."}</Note>
               )}
+              {!!waitNote && <Note>{waitNote}</Note>}
               <InlineError text={connected.error} />
             </Section>
 
@@ -240,12 +678,12 @@ export function AppsScreen(_props: ScreenProps<"Apps">) {
           </>
         )}
 
-        <Section label="Plugins" note={plugins.data && plugins.data.length === 0 ? "No plugins yet. Add MCP servers in Dotbox on your computer." : undefined}>
+        <Section label="Plugins" note={pluginNote || undefined}>
           {plugins.loading ? (
             <Group>
               <Row title="Loading plugins" loading />
             </Group>
-          ) : servers.length > 0 ? (
+          ) : (
             <Group>
               {servers.map((server) => (
                 <Row
@@ -260,9 +698,28 @@ export function AppsScreen(_props: ScreenProps<"Apps">) {
                   }}
                 />
               ))}
+              <Row
+                icon={adding ? "close-circle-outline" : "add-circle-outline"}
+                title={adding ? "Close" : "Add plugin"}
+                subtitle={adding ? undefined : "Connect a remote MCP server by its address"}
+                chevron={false}
+                onPress={() => {
+                  setAdding((open) => !open);
+                  setPluginNote("");
+                }}
+              />
             </Group>
-          ) : (
-            !!needle && !!plugins.data?.length && <Note>No plugins match.</Note>
+          )}
+          {!!needle && !!plugins.data?.length && servers.length === 0 && <Note>No plugins match.</Note>}
+          {adding && session && (
+            <AddPlugin
+              session={session}
+              onServers={(next) => plugins.update(() => next)}
+              onClose={(message) => {
+                setAdding(false);
+                setPluginNote(message);
+              }}
+            />
           )}
           <InlineError text={pluginError || plugins.error} />
         </Section>
@@ -273,4 +730,10 @@ export function AppsScreen(_props: ScreenProps<"Apps">) {
 
 const appsStyles = StyleSheet.create({
   logo: { width: 32, height: 32, borderRadius: 8, backgroundColor: "#ffffff" },
+  panel: { paddingHorizontal: 18, paddingVertical: 16, gap: 12 },
+  body: { color: colors.text, fontSize: 15, lineHeight: 21 },
+  line: { flexDirection: "row", alignItems: "center", gap: 9 },
+  actions: { flexDirection: "row", gap: 8 },
+  action: { flex: 1, paddingHorizontal: 10 },
+  formCard: { marginTop: 12 },
 });

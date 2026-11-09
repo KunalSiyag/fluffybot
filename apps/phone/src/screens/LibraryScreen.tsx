@@ -7,7 +7,7 @@ import { attachmentUrl, authHeaders, downloadMessageFile } from "../api";
 import { Button } from "../components/Buttons";
 import { Icon, type IconName } from "../components/Icon";
 import { EmptyState, Group, Note, SectionLabel } from "../components/List";
-import { Screen } from "../components/Screen";
+import { COLUMN_WIDTH, Screen } from "../components/Screen";
 import { TitleHeader } from "../computer/TitleHeader";
 import type { ScreenProps } from "../navigation";
 import { errorText, loadOlder, useBot, useSession, useThread } from "../store";
@@ -136,7 +136,8 @@ function Library({ bot, session }: { bot: Bot; session: Session }) {
   const [olderError, setOlderError] = useState("");
   const { width } = useWindowDimensions();
   const insets = useSafeAreaInsets();
-  const tile = Math.floor((width - PAGE_PADDING * 2 - GRID_GAP * (GRID_COLUMNS - 1)) / GRID_COLUMNS);
+  const columnWidth = Math.min(width - insets.left - insets.right, COLUMN_WIDTH);
+  const tile = Math.floor((columnWidth - PAGE_PADDING * 2 - GRID_GAP * (GRID_COLUMNS - 1)) / GRID_COLUMNS);
 
   const share = async (file: SharedFile) => {
     if (downloading.has(file.key)) return;

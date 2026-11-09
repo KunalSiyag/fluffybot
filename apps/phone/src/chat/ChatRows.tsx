@@ -8,8 +8,9 @@ import { phrase, type LiveStatus, type Thought } from "../live";
 import { Markdown } from "../markdown/Markdown";
 import type { AttachedRef } from "../markdown/parse";
 import { colors, fonts } from "../theme";
+import { useBot } from "../store";
 import type { Bot, Message, Session } from "../types";
-import { formatDuration, stepIcon, stepTitle } from "./transcript";
+import { formatDuration, stepIcon, stepTitle, type Speaker } from "./transcript";
 
 function AuthImage({ session, path, size }: { session: Session; path: string; size: number }) {
   const [ratio, setRatio] = useState(1);
@@ -45,9 +46,48 @@ function FileChip({ name }: { name: string }) {
   );
 }
 
-export const UserBubble = memo(function UserBubble({ session, text, attached, pending }: { session: Session; text: string; attached: AttachedRef[]; pending?: boolean }) {
+export function SpeakerLabel({ speaker }: { speaker: Speaker }) {
+  const bot = useBot(speaker.botId);
+  return (
+    <View style={rowStyles.speaker}>
+      <Mascot color={bot?.color ?? speaker.color} body={bot?.mascotBody} faceColor={bot?.mascotFaceColor} size={20} />
+      <Text style={rowStyles.speakerName} numberOfLines={1}>{bot?.name ?? speaker.name}</Text>
+    </View>
+  );
+}
+
+const GOAL_STATUS: Record<string, string> = {
+  working: "Working",
+  completed: "Done",
+  "needs-input": "Needs you",
+  blocked: "Blocked",
+  "limit-reached": "Turn limit reached",
+  paused: "Paused",
+  stopped: "Stopped",
+  failed: "Failed",
+};
+
+export function GoalCard({ message }: { message: Message }) {
+  const run = message.goalRun;
+  if (!run) return null;
+  const active = run.status === "working";
+  return (
+    <View style={rowStyles.goal}>
+      <View style={rowStyles.goalHead}>
+        {active ? <ActivityIndicator size="small" color={colors.accent} /> : <Icon name={run.status === "completed" ? "checkmark-circle" : "flag-outline"} size={18} color={run.status === "completed" ? colors.accent : colors.muted} />}
+        <Text style={rowStyles.goalTitle}>Team goal · {GOAL_STATUS[run.status] ?? run.status}</Text>
+        <Text style={rowStyles.goalTurns}>Turn {run.turnCount} of {run.maxTurns}</Text>
+      </View>
+      <Text style={rowStyles.goalText}>{run.goal}</Text>
+      <Text style={rowStyles.goalMeta}>Led by {run.coordinatorName}{run.detail ? ` · ${run.detail}` : ""}</Text>
+    </View>
+  );
+}
+
+export const UserBubble = memo(function UserBubble({ session, text, attached, pending, senderName }: { session: Session; text: string; attached: AttachedRef[]; pending?: boolean; senderName?: string }) {
   return (
     <View style={rowStyles.userRow}>
+      {!!senderName && <Text style={rowStyles.senderName}>{senderName}</Text>}
       {attached.map((file) => (file.kind === "image"
         ? <AuthImage key={file.path} session={session} path={file.path} size={220} />
         : <FileChip key={file.path} name={file.name} />))}
@@ -229,6 +269,15 @@ export function WorkingLine({ bot, status, startedAt, waking }: { bot: Bot; stat
 }
 
 const rowStyles = StyleSheet.create({
+  speaker: { flexDirection: "row", alignItems: "center", gap: 7, marginBottom: -4, marginLeft: 4 },
+  speakerName: { color: colors.secondary, fontSize: 13.5, fontWeight: "600" },
+  senderName: { color: colors.muted, fontSize: 12.5, marginRight: 6 },
+  goal: { backgroundColor: colors.surface, borderRadius: 20, padding: 14, gap: 6, marginRight: 18, borderWidth: StyleSheet.hairlineWidth, borderColor: "#ffffff1a" },
+  goalHead: { flexDirection: "row", alignItems: "center", gap: 8 },
+  goalTitle: { flex: 1, color: colors.text, fontSize: 15.5, fontWeight: "600" },
+  goalTurns: { color: colors.muted, fontSize: 13 },
+  goalText: { color: colors.secondary, fontSize: 15, lineHeight: 21 },
+  goalMeta: { color: colors.muted, fontSize: 13 },
   userRow: { alignItems: "flex-end", gap: 6, paddingLeft: 48 },
   userBubble: { backgroundColor: colors.bubbleUser, borderRadius: 22, paddingHorizontal: 16, paddingVertical: 11 },
   userText: { color: colors.text, fontSize: 17, lineHeight: 24 },
