@@ -7,6 +7,8 @@ import { AgentboxV2Client } from "./client-v2.ts";
 import { startAdapter, type AdapterOptions } from "./adapter.ts";
 
 const LOOPBACK = new Set(["127.0.0.1", "::1", "localhost"]);
+/** Chrome takes about 20 s to start on a 2 vCPU sandbox, so it starts as soon as a computer is reachable. */
+export const DEFAULT_WARM_COMMAND = "if command -v dotbox-browser >/dev/null; then pgrep -x chrome >/dev/null || dotbox-browser about:blank; fi";
 
 export interface AdapterEnvConfig {
   apiKey: string;
@@ -56,6 +58,7 @@ export function configFromEnv(env: NodeJS.ProcessEnv = process.env): AdapterEnvC
   let secure: boolean | undefined;
   let snapshots: boolean | undefined;
   let snapshotLeadSeconds: number | undefined;
+  let shellChannel: boolean | undefined;
   try {
     port = optionalInt(env, "DOTBOX_ADAPTER_PORT", 1, 65_535) ?? 8790;
   } catch (error) {
@@ -82,6 +85,12 @@ export function configFromEnv(env: NodeJS.ProcessEnv = process.env): AdapterEnvC
   try {
     snapshots = optionalBool(env, "DOTBOX_AGENTBOX_SNAPSHOTS");
     if (snapshots && version === "v1") problems.push("DOTBOX_AGENTBOX_SNAPSHOTS needs GMI_AGENTBOX_API_VERSION=v2");
+  } catch (error) {
+    problems.push((error as Error).message);
+  }
+  try {
+    shellChannel = optionalBool(env, "DOTBOX_AGENTBOX_SHELL_CHANNEL");
+    if (shellChannel && version === "v1") problems.push("DOTBOX_AGENTBOX_SHELL_CHANNEL needs GMI_AGENTBOX_API_VERSION=v2");
   } catch (error) {
     problems.push((error as Error).message);
   }
@@ -122,6 +131,8 @@ export function configFromEnv(env: NodeJS.ProcessEnv = process.env): AdapterEnvC
       resumeCommand: env.DOTBOX_AGENTBOX_RESUME_CMD?.trim() || undefined,
       snapshots: snapshots ?? version === "v2",
       snapshotLeadSeconds,
+      shellChannel: shellChannel ?? version === "v2",
+      warmCommand: env.DOTBOX_AGENTBOX_WARM_CMD === undefined ? DEFAULT_WARM_COMMAND : env.DOTBOX_AGENTBOX_WARM_CMD.trim() || undefined,
       commandMaxMs: commandMaxSeconds ? commandMaxSeconds * 1_000 : undefined,
     },
   };
@@ -148,7 +159,7 @@ async function main(): Promise<void> {
     port: config.port,
     log: (line) => console.log(`[agentbox-adapter] ${line}`),
   });
-  console.log(`[agentbox-adapter] cloud computer API on ${url} -> Agentbox ${config.version} ${client.baseUrl} (${config.version === "v2" ? "template" : "agent"} ${config.adapter.agent}, snapshots ${config.adapter.snapshots ? "on" : "off"})`);
+  console.log(`[agentbox-adapter] cloud computer API on ${url} -> Agentbox ${config.version} ${client.baseUrl} (${config.version === "v2" ? "template" : "agent"} ${config.adapter.agent}, snapshots ${config.adapter.snapshots ? "on" : "off"}, shell channel ${config.adapter.shellChannel ? "on" : "off"})`);
   console.log(`[agentbox-adapter] run the server with OMB_BOAT_API=${url} and BOX_TOKEN set to DOTBOX_ADAPTER_TOKEN`);
   const stop = () => server.close(() => process.exit(0));
   process.once("SIGINT", stop);

@@ -414,6 +414,26 @@ export class AgentboxV2Client {
     await this.#json({ method: "DELETE", path: `/snapshots/${encodeURIComponent(id)}`, idempotent: true });
   }
 
+  /** Opens the sandbox's interactive shell (one per sandbox; it outlives a disconnect) and returns where to attach.
+   * GMI answers 202 while the session is still being created. */
+  async openShell(id: string): Promise<{ url: string; token: string }> {
+    return this.#data(id, async (base, token) => {
+      for (let attempt = 0; ; attempt += 1) {
+        const { status, data } = await this.#json({ method: "POST", path: "/shell", json: {}, idempotent: true }, base, { "x-access-token": token });
+        const connectUrl = str(data.connect_url);
+        if (status !== 202 && connectUrl.startsWith("/")) return { url: `${base.replace(/^http/, "ws")}${connectUrl}`, token };
+        if (status !== 202 || attempt >= 40) throw new AgentboxError(502, "Agentbox did not open a shell session", "invalid_response");
+        await this.#sleep(250);
+      }
+    });
+  }
+
+  /** Destroys the sandbox's shell session and whatever runs in it. */
+  async closeShell(id: string): Promise<void> {
+    await this.#data(id, (base, token) =>
+      this.#json({ method: "POST", path: "/shell/control", json: { action: "close" }, idempotent: true }, base, { "x-access-token": token }));
+  }
+
   /** `accepted` (HTTP 202) means the command is still running: poll getExecution. */
   async execute(
     id: string,

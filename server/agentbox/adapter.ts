@@ -24,6 +24,8 @@ import {
   type AgentboxSandbox,
   type AgentboxSnapshot,
 } from "./client.ts";
+import { AGENTD_SOURCE, AGENTD_VERSION } from "./agentd.ts";
+import { ChannelLost, openAgentChannel, webSocketShell, type AgentChannel, type ShellConnect } from "./shell-channel.ts";
 
 const BOAT_ID_ALPHABET = "23456789abcdefghjkmnpqrstuvwxyz";
 const BOAT_ID = /^bx_[23456789abcdefghjkmnpqrstuvwxyz]{8}$/;
@@ -37,6 +39,10 @@ const SYNC_WAIT_SECONDS = 25;
 const SNAPSHOT_LIST_TTL_MS = 30_000;
 const SNAPSHOT_DELETE_RETRY_MS = 30_000;
 const SNAPSHOT_DELETE_ATTEMPTS = 10;
+const CHANNEL_RETRY_MS = 60_000;
+/** Bigger files are slow through a PTY (about 1 MB/s), so they go over the data-plane HTTP API. */
+const CHANNEL_READ_MAX_BYTES = 1024 * 1024;
+const AGENTD_PATH = `/tmp/dotbox-agentd-${AGENTD_VERSION}.cjs`;
 
 type SnapshotCalls = Required<Pick<AdapterOptions["client"], "createSnapshot" | "getSnapshot" | "listSnapshots" | "deleteSnapshot">>;
 
@@ -52,6 +58,8 @@ export interface AdapterOptions {
     getSnapshot?(id: string): Promise<AgentboxSnapshot>;
     listSnapshots?(options: { page?: number; pageSize?: number }): Promise<AgentboxPage<AgentboxSnapshot>>;
     deleteSnapshot?(id: string): Promise<void>;
+    openShell?(id: string): Promise<{ url: string; token: string }>;
+    closeShell?(id: string): Promise<void>;
   };
   /** Shared secret the server sends as its Boat token. */
   token: string;
@@ -83,6 +91,13 @@ export interface AdapterOptions {
   snapshotWaitMs?: number;
   /** How often running computers are checked against snapshotLeadSeconds. Default 10 minutes. */
   sweepIntervalMs?: number;
+  /** Sandbox v2: run commands and small file reads over one persistent shell connection per running computer, with
+   * the data-plane API as the fallback. Needs a client with openShell and closeShell. */
+  shellChannel?: boolean;
+  /** Transport for the shell channel; defaults to a WebSocket. */
+  shellConnect?: (url: string, token: string) => ShellConnect;
+  /** Run in the background each time a computer's shell channel opens, to start slow apps before they are needed. */
+  warmCommand?: string;
   /** Upper bound for one command when the caller never hangs up. */
   commandMaxMs?: number;
   pollIntervalMs?: number;
@@ -259,6 +274,14 @@ export function createAdapter(options: AdapterOptions) {
   const chores = new Set<Promise<unknown>>();
   const retryTimers = new Set<ReturnType<typeof setTimeout>>();
   let snapshotList: { at: number; items: AgentboxSnapshot[] } | null = null;
+  const shellCalls = options.shellChannel && client.openShell && client.closeShell
+    ? client as Required<Pick<AdapterOptions["client"], "openShell" | "closeShell">>
+    : null;
+  const shellConnect = options.shellConnect ?? webSocketShell;
+  /** Sandbox id → its open command channel. */
+  const channels = new Map<string, AgentChannel>();
+  const channelJobs = new Map<string, Promise<void>>();
+  const channelRetryAt = new Map<string, number>();
   let agentInfo: Promise<AgentboxAgent> | null = null;
 
   const agent = () => {
@@ -635,6 +658,73 @@ export function createAdapter(options: AdapterOptions) {
     return { entry, sandbox };
   }
 
+  /** The open channel to a computer that is up and done booting, or null. Reading it costs no Agentbox call. */
+  function channelFor(boxId: string, taskId: string): AgentChannel | null {
+    if (needsBoot.has(boxId) || sleepJobs.has(boxId)) return null;
+    const channel = channels.get(taskId);
+    if (channel?.alive) return channel;
+    if (channel) channels.delete(taskId);
+    return null;
+  }
+
+  /** Starts opening a channel to a running computer in the background; commands use the data-plane API meanwhile. */
+  function warmChannel(boxId: string, taskId: string): void {
+    const calls = shellCalls;
+    if (!calls || channels.get(taskId)?.alive || channelJobs.has(taskId) || (channelRetryAt.get(taskId) ?? 0) > now()) return;
+    if (needsBoot.has(boxId) || sleepJobs.has(boxId)) return;
+    const started = now();
+    const job = (async () => {
+      try {
+        // A fresh session, so a helper an earlier adapter left running never answers this one.
+        await calls.closeShell(taskId).catch(() => {});
+        await client.uploadFile(taskId, AGENTD_PATH, Buffer.from(AGENTD_SOURCE));
+        const { url, token } = await calls.openShell(taskId);
+        let channel: AgentChannel | null = null;
+        channel = await openAgentChannel({
+          connect: shellConnect(url, token),
+          launchCommand: `stty -echo; exec node ${AGENTD_PATH}`,
+          onLost: () => {
+            if (channels.get(taskId) === channel) channels.delete(taskId);
+          },
+        });
+        channels.set(taskId, channel);
+        channelRetryAt.delete(taskId);
+        log(`command channel to ${boxId} open in ${now() - started}ms`);
+        if (options.warmCommand) {
+          channel.exec(options.warmCommand, { maxMs: 120_000 })
+            .then((result) => {
+              if (result.exitCode !== 0) log(`warm command on ${boxId} exited ${result.exitCode ?? "?"}`);
+            })
+            .catch((error) => log(`warm command on ${boxId} failed: ${message(error)}`));
+        }
+      } catch (error) {
+        remember(channelRetryAt, taskId, now() + CHANNEL_RETRY_MS);
+        log(`command channel to ${boxId} unavailable, using the data-plane API: ${message(error)}`);
+      }
+    })().finally(() => channelJobs.delete(taskId));
+    channelJobs.set(taskId, job);
+    chore(job);
+  }
+
+  function dropChannel(taskId: string): void {
+    channels.get(taskId)?.close();
+    channels.delete(taskId);
+    channelRetryAt.delete(taskId);
+  }
+
+  /** A small file through the channel, or null when it should come over HTTP instead. */
+  async function channelRead(channel: AgentChannel, path: string): Promise<Buffer | null> {
+    try {
+      const result = await channel.read(path, { maxBytes: Math.min(maxFileBytes, CHANNEL_READ_MAX_BYTES) });
+      if (result.ok) return result.data;
+      if (result.code === "not_found") throw new HttpError(404, "not_found", "file not found");
+      return null;
+    } catch (error) {
+      if (error instanceof ChannelLost) return null;
+      throw error;
+    }
+  }
+
   // ---- routes ----
 
   async function listRoute(url: URL, res: ServerResponse) {
@@ -697,7 +787,9 @@ export function createAdapter(options: AdapterOptions) {
       if (snapshot) return send(res, 200, { ok: true, sandbox: sleepingFromSnapshot(boxId, snapshot) });
       return sendError(res, 404, "not_found", "sandbox not found");
     }
-    send(res, 200, { ok: true, sandbox: boatSandbox(boxId, entry.name, sandbox) });
+    const view = boatSandbox(boxId, entry.name, sandbox);
+    if (view.state === "ready") warmChannel(boxId, entry.taskId);
+    send(res, 200, { ok: true, sandbox: view });
   }
 
   async function renameRoute(boxId: string, req: IncomingMessage, res: ServerResponse) {
@@ -735,6 +827,7 @@ export function createAdapter(options: AdapterOptions) {
     if (snapshotCalls && !livePending(boxId)) return stopWithSnapshot(boxId, res);
     const entry = await launchedOr404(boxId);
     needsBoot.delete(boxId);
+    dropChannel(entry.taskId);
     await pauseComputer(boxId, entry);
     send(res, 200, { ok: true, sandbox: { id: boxId, name: entry.name, state: "archiving" } });
   }
@@ -749,6 +842,7 @@ export function createAdapter(options: AdapterOptions) {
       return send(res, 200, { ok: true, sandbox: sleepingFromSnapshot(boxId, snapshot) });
     }
     needsBoot.delete(boxId);
+    dropChannel(entry.taskId);
     if (!sleepJobs.has(boxId)) {
       if (sandboxStatus(sandbox) === "running") {
         const job = (async () => {
@@ -784,6 +878,7 @@ export function createAdapter(options: AdapterOptions) {
       }
     }
     const entry = await launchedOr404(boxId);
+    dropChannel(entry.taskId);
     await client.resume(entry.taskId, options.timeoutSeconds);
     if (options.resumeCommand) remember(needsBoot, boxId, true);
     send(res, 200, { ok: true, sandbox: { id: boxId, name: entry.name, state: "provisioning" } });
@@ -814,6 +909,7 @@ export function createAdapter(options: AdapterOptions) {
     if (livePending(boxId) && !launching.has(boxId)) return finish();
     const entry = await resolve(boxId);
     if (!entry) return (await onlySnapshots()) ? finish() : sendError(res, 404, "not_found", "sandbox not found");
+    dropChannel(entry.taskId);
     try {
       await client.deleteSandbox(entry.taskId);
     } catch (error) {
@@ -841,14 +937,37 @@ export function createAdapter(options: AdapterOptions) {
     if (typeof command !== "string" || !command.trim() || command.length > MAX_COMMAND_LENGTH) {
       throw new HttpError(400, "invalid_command", "command must be a non-empty string");
     }
-    const { entry } = await runningTask(boxId);
     // The server's own timeout is client-side: when it hangs up, the execution is cancelled.
     const hangup = new AbortController();
     res.on("close", () => {
       if (!res.writableEnded) hangup.abort();
     });
-    const execution = await runToCompletion(entry.taskId, command, { maxMs: commandMaxMs, signal: hangup.signal });
-    const stderr = typeof execution.stderr === "string" ? execution.stderr : "";
+    const known = await launchedOr404(boxId);
+    const channel = channelFor(boxId, known.taskId);
+    let execution: CommandResult | null = null;
+    if (channel) {
+      try {
+        const result = await channel.exec(command, { maxMs: commandMaxMs, signal: hangup.signal });
+        execution = {
+          status: result.timedOut ? "timed_out" : result.exitCode === 0 ? "succeeded" : "failed",
+          exit_code: result.exitCode,
+          stdout: result.stdout,
+          stderr: result.stderr,
+          stdout_truncated: result.stdoutTruncated,
+          stderr_truncated: result.stderrTruncated,
+          timedOut: result.timedOut,
+        };
+      } catch (error) {
+        if (hangup.signal.aborted) throw new HttpError(499, "client_closed", "the caller hung up");
+        if (!(error instanceof ChannelLost)) throw error;
+        if (error.sent) throw new HttpError(502, "channel_lost", "the connection to the cloud computer dropped mid-command; it may have run");
+      }
+    }
+    if (!execution) {
+      const { entry } = await runningTask(boxId);
+      warmChannel(boxId, entry.taskId);
+      execution = await runToCompletion(entry.taskId, command, { maxMs: commandMaxMs, signal: hangup.signal });
+    }    const stderr = typeof execution.stderr === "string" ? execution.stderr : "";
     send(res, 200, {
       ok: true,
       type: "command.result",
@@ -885,10 +1004,19 @@ export function createAdapter(options: AdapterOptions) {
     return path;
   }
 
+  async function downloadSmallFirst(boxId: string, path: string): Promise<Buffer> {
+    const known = await launchedOr404(boxId);
+    const channel = channelFor(boxId, known.taskId);
+    const viaChannel = channel ? await channelRead(channel, path) : null;
+    if (viaChannel) return viaChannel;
+    const { entry } = await runningTask(boxId);
+    warmChannel(boxId, entry.taskId);
+    return client.downloadFile(entry.taskId, path, { maxBytes: maxFileBytes });
+  }
+
   async function artifactRoute(boxId: string, url: URL, res: ServerResponse) {
     const path = pathParam(url);
-    const { entry } = await runningTask(boxId);
-    const bytes = await client.downloadFile(entry.taskId, path, { maxBytes: maxFileBytes });
+    const bytes = await downloadSmallFirst(boxId, path);
     res.writeHead(200, { "content-type": "application/octet-stream", "content-length": bytes.length, "cache-control": "no-store" });
     res.end(bytes);
   }
@@ -896,8 +1024,7 @@ export function createAdapter(options: AdapterOptions) {
   async function readFileRoute(boxId: string, url: URL, res: ServerResponse) {
     const path = pathParam(url);
     const encoding = url.searchParams.get("encoding") === "base64" ? "base64" : "utf8";
-    const { entry } = await runningTask(boxId);
-    const bytes = await client.downloadFile(entry.taskId, path, { maxBytes: maxFileBytes });
+    const bytes = await downloadSmallFirst(boxId, path);
     send(res, 200, { ok: true, path, encoding, size: bytes.length, content: bytes.toString(encoding) });
   }
 
@@ -987,7 +1114,7 @@ export function createAdapter(options: AdapterOptions) {
     /** For tests and diagnostics; never includes secrets. */
     snapshot: () => ({
       pending: [...pending.keys()], known: Object.fromEntries(known), deleted: [...deleted.keys()], booting: [...booting.keys()],
-      sleeping: [...sleepJobs.keys()],
+      sleeping: [...sleepJobs.keys()], channels: [...channels.keys()],
     }),
     /** Resolves when every resume command, sleep and snapshot cleanup started so far has finished. */
     settle: async () => {
@@ -998,6 +1125,7 @@ export function createAdapter(options: AdapterOptions) {
     close: () => {
       for (const timer of retryTimers) clearTimeout(timer);
       retryTimers.clear();
+      for (const taskId of channels.keys()) dropChannel(taskId);
     },
   };
 }

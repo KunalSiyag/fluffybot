@@ -7,6 +7,7 @@ const jpeg = "/9j/4AAQSkZJRgABAQEAYABgAAD/2wBDAAMCAgMCAgMDAwMEAwMEBQgFBQQEBQoHBw
 let server: Server;
 let tools: typeof import("./cloud-computer-tools.ts");
 let holdCommand = false;
+let commandStdout = "captured";
 let commandStarted: (() => void) | undefined;
 const calls: Array<{ path: string; body: any; authorization?: string }> = [];
 const cfg: AppConfig = { box: { token: "synthetic-box-key" } } as AppConfig;
@@ -19,7 +20,7 @@ beforeAll(async () => {
     calls.push({ path, body: body ? JSON.parse(body) : null, authorization: req.headers.authorization });
     if (path.endsWith("/commands")) {
       commandStarted?.();
-      if (!holdCommand) res.end(JSON.stringify({ exitCode: 0, stdout: "captured", stderr: "" }));
+      if (!holdCommand) res.end(JSON.stringify({ exitCode: 0, stdout: commandStdout, stderr: "" }));
       return;
     }
     if (path.includes("/artifacts?")) { res.end(Buffer.from(jpeg, "base64")); return; }
@@ -32,7 +33,7 @@ beforeAll(async () => {
   vi.stubEnv("OMB_CLOUD_BOAT_TOKEN", undefined);
   tools = await import("./cloud-computer-tools.ts");
 });
-beforeEach(() => { calls.length = 0; holdCommand = false; commandStarted = undefined; });
+beforeEach(() => { calls.length = 0; holdCommand = false; commandStarted = undefined; commandStdout = "captured"; });
 afterAll(async () => { vi.unstubAllEnvs(); server.closeAllConnections(); await new Promise<void>(resolve => server.close(() => resolve())); });
 
 const rpc = (request: unknown, gate: { held: boolean; reason?: "person"; blockedReason?: string } = { held: false }, signal = new AbortController().signal) => {
@@ -47,18 +48,19 @@ const rpc = (request: unknown, gate: { held: boolean; reason?: "person"; blocked
 };
 
 describe("cloud computer tools", () => {
-  it("lists the same ten tools for every engine", async () => {
+  it("lists the same pixel and browser tools for every engine", async () => {
     const listed = await rpc({ method: "tools/list", params: {} }).done as { tools: Array<{ name: string }> };
     expect(listed.tools.map(tool => tool.name)).toEqual([
       "screenshot", "get_screen_size", "click", "move", "drag", "type_text", "key_press", "scroll", "open_url", "exec",
+      "browser_open", "browser_snapshot", "browser_click", "browser_fill", "browser_press", "browser_scroll", "browser_read", "browser_back",
     ]);
     expect(calls).toEqual([]);
   });
 
   it.each([
     ["click", { x: 3, y: 4, button: "right", count: 2 }, "click --repeat 2 --delay 100 3"],
-    ["move", { x: 7, y: 8 }, "mousemove --sync 7 8"],
-    ["drag", { x: 1, y: 2, to_x: 3, to_y: 4 }, "mousedown 1 mousemove --sync 3 4 mouseup 1"],
+    ["move", { x: 7, y: 8 }, "xdotool mousemove 7 8"],
+    ["drag", { x: 1, y: 2, to_x: 3, to_y: 4 }, "mousedown 1 sleep 0.1 mousemove 3 4 sleep 0.1 mouseup 1"],
     ["scroll", { x: 4, y: 3, direction: "down", amount: 2 }, "click --repeat 2 --delay 80 5"],
     ["key_press", { key: "ctrl+l" }, "key --clearmodifiers"],
     ["type_text", { text: "Unicode: 日本語 ' $(echo unsafe)" }, "base64 -d | xclip"],
@@ -67,12 +69,18 @@ describe("cloud computer tools", () => {
     ["get_screen_size", {}, "getdisplaygeometry"],
   ] as const)("runs %s on the assigned Boat only, with the server's own account", async (name, args, expected) => {
     const call = rpc({ method: "tools/call", params: { name, arguments: args } });
-    const result = await call.done as { isError?: boolean; content: Array<{ text?: string }> };
+    const result = await call.done as { isError?: boolean; content: Array<{ type: string; text?: string }> };
     expect(result.isError).not.toBe(true);
-    if (name === "open_url") expect(result.content[0].text).toContain("Page loading is not confirmed");
+    if (name === "open_url") expect(result.content[0].text).toContain("may still be loading");
     expect(call.gated()).toBe(1);
     expect(call.checks()).toBe(2);
-    expect(calls.map(entry => entry.path)).toEqual(["/sandboxes/bx_23456789/commands"]);
+    const showsScreen = !["exec", "get_screen_size"].includes(name);
+    expect(result.content.map(part => part.type)).toEqual(showsScreen ? ["text", "image"] : ["text"]);
+    expect(calls.map(entry => entry.path.split("?")[0])).toEqual(showsScreen
+      ? ["/sandboxes/bx_23456789/commands", "/sandboxes/bx_23456789/commands", "/sandboxes/bx_23456789/artifacts"]
+      : ["/sandboxes/bx_23456789/commands"]);
+    if (showsScreen) expect(calls[1].body.command).toMatch(/^sleep \d\.\d\d; .*scrot/);
+    expect(calls[0].body.command).not.toContain("--sync");
     expect(calls[0].authorization).toBe("Bearer synthetic-box-key");
     expect(calls[0].body.command).toContain("exec env -i");
     expect(calls[0].body.command).toContain(expected);
@@ -88,8 +96,57 @@ describe("cloud computer tools", () => {
     expect(calls[1].path).toContain("ogb-panel.jpg.model.jpg");
   });
 
+  it("takes a screenshot in one command when its inline frame checks out, and over HTTP when it does not", async () => {
+    const frame = Buffer.from(jpeg, "base64");
+    commandStdout = `captured\ndotbox-frame:${frame.length}:${jpeg}\n`;
+    const result = await rpc({ method: "tools/call", params: { name: "screenshot", arguments: {} } }).done;
+    expect(result).toEqual({ content: [{ type: "image", mimeType: "image/jpeg", data: jpeg }] });
+    expect(calls.map(entry => entry.path)).toEqual(["/sandboxes/bx_23456789/commands"]);
+    expect(calls[0].body.command).toContain("base64 -w0");
+
+    for (const broken of [`dotbox-frame:${frame.length + 1}:${jpeg}`, `dotbox-frame:${frame.length - 10}:${jpeg.slice(0, -20)}`, "dotbox-frame:12:not base64!"]) {
+      calls.length = 0;
+      commandStdout = `captured\n${broken}\n`;
+      expect(await rpc({ method: "tools/call", params: { name: "screenshot", arguments: {} } }).done).toEqual({ content: [{ type: "image", mimeType: "image/jpeg", data: jpeg }] });
+      expect(calls.map(entry => entry.path.split("?")[0])).toEqual(["/sandboxes/bx_23456789/commands", "/sandboxes/bx_23456789/artifacts"]);
+    }
+  });
+
   it.each([
-    ["a shell fragment in a coordinate", "click", { x: "1; touch marker", y: 4 }],
+    ["browser_open", { url: "https://example.com/?q='x'" }, ["dotbox-browser about:blank", "agent-browser --cdp 9222 open 'https://example.com/?q='\\''x'\\'''", "snapshot -i -c"]],
+    ["browser_snapshot", {}, ["agent-browser --cdp 9222 snapshot -i -c"]],
+    ["browser_click", { ref: "e12" }, ["agent-browser --cdp 9222 click '@e12' && { agent-browser --cdp 9222 wait 300 >/dev/null; agent-browser --cdp 9222 wait --load domcontentloaded >/dev/null 2>&1; agent-browser --cdp 9222 snapshot -i -c; }"]],
+    ["browser_click", { ref: "@e3" }, ["click '@e3'"]],
+    ["browser_fill", { ref: "@e4", text: "it's $(rm -rf /)" }, ["fill '@e4' 'it'\\''s $(rm -rf /)'"]],
+    ["browser_press", { key: "Control+a" }, ["press 'Control+a' && {", "snapshot -i -c; }"]],
+    ["browser_scroll", { direction: "down" }, ["scroll down 600"]],
+    ["browser_read", {}, ["get text body"]],
+    ["browser_back", {}, ["agent-browser --cdp 9222 back && { agent-browser --cdp 9222 wait 300", "snapshot -i -c; }"]],
+  ] as const)("runs %s through agent-browser on the cloud computer's Chrome", async (name, args, expected) => {
+    commandStdout = "- link \"Learn more\" [ref=e1]\n";
+    const result = await rpc({ method: "tools/call", params: { name, arguments: args } }).done;
+    expect(result).toEqual({ isError: false, content: [{ type: "text", text: "- link \"Learn more\" [ref=e1]" }] });
+    expect(calls.map(entry => entry.path)).toEqual(["/sandboxes/bx_23456789/commands"]);
+    expect(calls[0].body.command).toContain("exec env -i");
+    const wrapped = String(calls[0].body.command);
+    const inner = wrapped.slice(wrapped.indexOf("/bin/bash -c '") + 14, -1).replaceAll("'\\''", "'");
+    for (const part of expected) expect(inner).toContain(part);
+  });
+
+  it.each([
+    ["a ref with shell syntax", "browser_click", { ref: "e1; reboot" }],
+    ["a ref that is not a page ref", "browser_fill", { ref: "@s8f3k2p9:e12", text: "x" }],
+    ["a key with shell syntax", "browser_press", { key: "Enter; reboot" }],
+    ["a file URL", "browser_open", { url: "file:///etc/passwd" }],
+    ["Reddit", "browser_open", { url: "https://www.reddit.com/" }],
+  ])("refuses %s in a browser tool before the gate or the Boat", async (_label, name, args) => {
+    const call = rpc({ method: "tools/call", params: { name, arguments: args } });
+    expect(await call.done).toMatchObject({ isError: true });
+    expect(call.gated()).toBe(0);
+    expect(calls).toHaveLength(0);
+  });
+
+  it.each([    ["a shell fragment in a coordinate", "click", { x: "1; touch marker", y: 4 }],
     ["a file URL", "open_url", { url: "file:///etc/passwd" }],
     ["an extra field", "move", { x: 1, y: 2, after: "rm -rf /" }],
     ["a key with shell syntax", "key_press", { key: "a; reboot" }],

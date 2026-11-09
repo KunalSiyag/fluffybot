@@ -1185,16 +1185,30 @@ export async function execOnBoat(cfg: AppConfig, botId: string, command: string)
   return { exitCode: out.exitCode, stdout: out.stdout.slice(-4000), stderr: out.stderr.slice(-2000) };
 }
 
-// Base64 over command stdout is not reliable for full-size frames (probed 2026-08-12: corrupted length), so frames come over HTTP.
+// Base64 over command stdout came back with a corrupted length on upstream Boat (probed 2026-08-12) and is capped at
+// 1 MiB on GMI, so an inline frame is used only when its length and JPEG markers check out; otherwise it comes over HTTP.
 // X11 captures leave the pointer out by default, hence scrot --pointer and ffmpeg -draw_mouse.
 const PANEL_PATH = "/tmp/ogb-panel.jpg";
 export const PANEL_FRAME_WIDTH = 1920;
 export const PANEL_FRAME_QUALITY = 85;
 // ffmpeg's -q:v runs 2 (best) to 31; 3 lands near JPEG quality 85.
 const PANEL_FRAME_FFMPEG_Q = 3;
+const INLINE_FRAME = "dotbox-frame:";
 
-export function panelShotCommand({ width = PANEL_FRAME_WIDTH, quality = PANEL_FRAME_QUALITY, framePath = PANEL_PATH, nativeSize = false } = {}): string {
+export interface PanelShot {
+  width?: number;
+  quality?: number;
+  framePath?: string;
+  nativeSize?: boolean;
+  /** Also print the frame as `dotbox-frame:<bytes>:<base64>`, so one command returns it. */
+  inline?: boolean;
+  /** Wait this long before capturing, so the screen shows the effect of an action just taken. */
+  settleMs?: number;
+}
+
+export function panelShotCommand({ width = PANEL_FRAME_WIDTH, quality = PANEL_FRAME_QUALITY, framePath = PANEL_PATH, nativeSize = false, inline = false, settleMs = 0 }: PanelShot = {}): string {
   return [
+    ...(settleMs > 0 ? [`sleep ${(settleMs / 1000).toFixed(2)}`] : []),
     "export DISPLAY=${DISPLAY:-:0}",
     `f=${shellQuote(framePath)}`,
     'rm -f "$f"',
@@ -1203,14 +1217,26 @@ export function panelShotCommand({ width = PANEL_FRAME_WIDTH, quality = PANEL_FR
     `scrot -o -p -q ${quality} "$f" 2>/dev/null || import -window root -quality ${quality} "$f" 2>/dev/null || ffmpeg -y -f x11grab -draw_mouse 1 -i "$DISPLAY" -frames:v 1 -q:v ${PANEL_FRAME_FFMPEG_Q} "$f" >/dev/null 2>&1`,
     ...(nativeSize ? [] : [`if [ "$w" -gt ${width} ] 2>/dev/null && command -v convert >/dev/null 2>&1; then convert "$f" -resize ${width}x -quality ${quality} "$f" 2>/dev/null || true; fi`]),
     'test -s "$f" && echo captured',
+    ...(inline ? [`if test -s "$f"; then printf '\\n${INLINE_FRAME}%s:' "$(stat -c %s "$f")"; base64 -w0 "$f"; echo; fi`] : []),
   ].join("; ");
 }
-const SHOT_CMD = panelShotCommand();
 
 // A compromised sandbox can answer with any size; cap what one frame may buffer.
 const MAX_FRAME_BYTES = 8 * 1024 * 1024;
 const FRAME_TOO_LARGE = "the cloud computer's frame exceeds the 8 MB limit";
 
+/** The inline frame in a capture's stdout, or null when it is missing, cut or not a whole JPEG. */
+export function inlineFrame(stdout: string): string | null {
+  const at = stdout.lastIndexOf(INLINE_FRAME);
+  if (at < 0) return null;
+  const match = /^(\d+):([A-Za-z0-9+/]+={0,2})\s*$/.exec(stdout.slice(at + INLINE_FRAME.length));
+  if (!match) return null;
+  const size = Number(match[1]);
+  if (size > MAX_FRAME_BYTES) throw new Error(FRAME_TOO_LARGE);
+  const bytes = Buffer.from(match[2], "base64");
+  const whole = bytes.length === size && size > 4 && bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[size - 2] === 0xff && bytes[size - 1] === 0xd9;
+  return whole ? match[2] : null;
+}
 export async function readFileBase64(cfg: AppConfig, boxId: string, path: string, signal?: AbortSignal): Promise<string | null> {
   let bytes: Buffer | null = null;
   let tooLarge = false;
@@ -1237,7 +1263,18 @@ export async function readFileBase64(cfg: AppConfig, boxId: string, path: string
   return null;
 }
 
-export async function screenshotBoat(cfg: AppConfig, botId: string, knownBoatId?: string, options?: { signal?: AbortSignal; nativeSize?: boolean }) {
+/** Captures with one command and reads the frame back from its stdout, or over HTTP when the inline copy is unusable. */
+export async function captureFrame(cfg: AppConfig, boxId: string, shot: PanelShot & { framePath: string }, { timeoutMs = 60_000, signal }: { timeoutMs?: number; signal?: AbortSignal } = {}): Promise<string> {
+  const out = await runCommand(cfg, boxId, panelShotCommand({ ...shot, inline: true }), { timeoutMs, signal });
+  if (!/captured/.test(out.stdout)) {
+    throw new Error(out.stderr.slice(0, 200) || "screen capture failed on the cloud computer");
+  }
+  const data = inlineFrame(out.stdout) ?? await readFileBase64(cfg, boxId, shot.framePath, signal);
+  if (!data) throw new Error("could not read the frame back from the cloud computer");
+  return data;
+}
+
+export async function screenshotBoat(cfg: AppConfig, botId: string, knownBoatId?: string, options?: { signal?: AbortSignal; nativeSize?: boolean; settleMs?: number }) {
   cfg = snapshotBoatConfig(cfg);
   let boxId = knownBoatId;
   if (!boxId) {
@@ -1246,13 +1283,7 @@ export async function screenshotBoat(cfg: AppConfig, botId: string, knownBoatId?
     if (!READY.has(boat.state)) throw new Error(`the cloud computer is ${boat.state}`);
     boxId = boat.id as string;
   }
-  const framePath = options?.nativeSize ? PANEL_PATH + ".model.jpg" : PANEL_PATH;
-  const out = await runCommand(cfg, boxId, options?.nativeSize ? panelShotCommand({ framePath, nativeSize: true }) : SHOT_CMD,
-    { timeoutMs: 60_000, signal: options?.signal });
-  if (!/captured/.test(out.stdout)) {
-    throw new Error(out.stderr.slice(0, 200) || "screen capture failed on the cloud computer");
-  }
-  const data = await readFileBase64(cfg, boxId, framePath, options?.signal);
-  if (!data) throw new Error("could not read the frame back from the cloud computer");
+  const shot = options?.nativeSize ? { framePath: PANEL_PATH + ".model.jpg", nativeSize: true } : { framePath: PANEL_PATH };
+  const data = await captureFrame(cfg, boxId, { ...shot, settleMs: options?.settleMs }, { signal: options?.signal });
   return { png: data, format: "jpeg" };
 }

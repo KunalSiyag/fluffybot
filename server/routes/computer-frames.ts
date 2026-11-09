@@ -71,11 +71,7 @@ export function frameForCaller(frame: NonNullable<ReturnType<ComputerFrames["fra
 }
 
 async function captureThumbnail(cfg: AppConfig, boxId: string, signal: AbortSignal): Promise<{ data: string; mime: string }> {
-  const command = boat.panelShotCommand({ width: MAP_FRAME_WIDTH, quality: MAP_FRAME_QUALITY, framePath: MAP_FRAME_PATH });
-  const out = await boat.runCommand(cfg, boxId, command, { timeoutMs: 20_000, signal });
-  if (!/captured/.test(out.stdout)) throw new Error("screen capture failed on the cloud computer");
-  const data = await boat.readFileBase64(cfg, boxId, MAP_FRAME_PATH, signal);
-  if (!data) throw new Error("could not read the frame back from the cloud computer");
+  const data = await boat.captureFrame(cfg, boxId, { width: MAP_FRAME_WIDTH, quality: MAP_FRAME_QUALITY, framePath: MAP_FRAME_PATH }, { timeoutMs: 20_000, signal });
   return { data, mime: "image/jpeg" };
 }
 

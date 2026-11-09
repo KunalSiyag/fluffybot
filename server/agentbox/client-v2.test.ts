@@ -38,6 +38,20 @@ describe("Agentbox v2 REST client", () => {
     await expect(client.getAgent("missing")).rejects.toMatchObject({ status: 404 });
   });
 
+  it("opens a shell session once GMI has created it, with the data-plane token, and closes it", async () => {
+    const { fake, client, slept } = setup();
+    const taskId = await launched(fake, client);
+    fake.shellCreatingPolls = 2;
+    const shell = await client.openShell(taskId);
+    const sandbox = fake.sandboxes.get(taskId)!;
+    expect(shell).toEqual({ url: `wss://${sandbox.sandbox_key}.${FAKE_V2_DOMAIN}/shell/connect`, token: sandbox.token });
+    expect(fake.callsTo("POST", /^\/shell$/)).toHaveLength(3);
+    expect(slept).toEqual([250, 250]);
+    await client.closeShell(taskId);
+    expect(fake.shellsClosed).toBe(1);
+    expect(fake.callsTo("POST", /^\/shell\/control$/)[0].body).toEqual({ action: "close" });
+  });
+
   it("launches with a lifetime, auto_pause and an Idempotency-Key derived from the Boat id", async () => {
     const { fake, client } = setup();
     const { taskId } = await client.launch(fake.templateName, {

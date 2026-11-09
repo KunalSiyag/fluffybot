@@ -135,6 +135,7 @@ function createFrameParser({ onMessage, onPing, onClose, onError }) {
 
 function connectVnc(onReady, onData, onEnd) {
   const vnc = net.connect(VNC_PORT, VNC_HOST);
+  vnc.setNoDelay(true);
   vnc.once("connect", () => onReady(vnc));
   vnc.once("error", onEnd);
   vnc.on("data", onData);

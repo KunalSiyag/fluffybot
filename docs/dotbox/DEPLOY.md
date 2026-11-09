@@ -168,6 +168,11 @@ In the bot's settings, set **Computer → Cloud** and the approval mode to **Ask
   (data center, defaults to the Template's), `DOTBOX_AGENTBOX_SECURE=true` (token-gated port URLs; breaks plain
   phone links — leave off).
 - **Size.** On v2, `DOTBOX_AGENTBOX_INSTANCE` is ignored: sizing is fixed by the Template's product.
+- **Speed.** On v2 the adapter keeps one persistent shell per running computer (`DOTBOX_AGENTBOX_SHELL_CHANNEL`,
+  default on) and runs the bot's commands and small file reads through a helper inside it, instead of one HTTPS
+  exec per action: about 0.4 s per click or screenshot instead of 0.9 s. Any shell failure falls back to the exec
+  API. When the shell opens, it runs `DOTBOX_AGENTBOX_WARM_CMD` (default: start Chrome if it is not running, since
+  a cold Chrome needs about 20 s on 2 vCPUs); set it empty to skip.
 - **Egress.** Sandboxes share a data-center egress IP, and some sites block cloud IPs.
 - **The desktop view is in-app and session-authed.** Opening a cloud computer in the app never leaves the Dotbox
   origin: the sandbox's `dotbox-vnc-relay` dials out to the server with a single-use token and the server splices

@@ -70,6 +70,11 @@ header, which a phone browser cannot add, so a link needs a proxy that adds it.
   output). `200` finished, `202` still running. Poll `GET /executions/{id}`, cancel `POST /executions/{id}/cancel`.
   At most 10 unfinished executions per sandbox (429 `Execution.ConcurrencyLimitExceeded`). stdout/stderr capped at
   1 MiB each. Cancel or timeout kills the command's process group; `setsid` children survive.
+- `POST /shell` `{}` opens the sandbox's single PTY session (`202` while it is being created, then
+  `connect_url`); attach a WebSocket to `connect_url` with the `x-access-token` header. Frames are binary PTY bytes
+  both ways, and the PTY echoes input until `stty -echo`. One attach at a time; the session outlives a disconnect
+  and ends only with `POST /shell/control` `{action:"close"}`. A round trip over it is about 50 ms against
+  about 400 ms for an exec, and reads through it run at about 1 MB/s.
 - `GET /files?path=` downloads (`Range` support varies by IDC), `POST /files?path=` multipart `file` uploads, no
   resumable upload, `507` when the disk is full.
 

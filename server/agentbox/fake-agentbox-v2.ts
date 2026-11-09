@@ -89,6 +89,7 @@ export function createFakeAgentboxV2(options: { apiKey?: string; template?: stri
   const executions = new Map<string, FakeV2Execution>();
   const files = new Map<string, Buffer>();
   const snapshots = new Map<string, FakeV2Snapshot>();
+  const shellPolls = new Map<string, number>();
   const calls: FakeV2Call[] = [];
   /** create Idempotency-Key → {body, id}; replay returns the first sandbox. */
   const launchKeys = new Map<string, { body: string; id: string }>();
@@ -112,6 +113,9 @@ export function createFakeAgentboxV2(options: { apiKey?: string; template?: stri
     launchSettleAfter: 0,
     pauseSettleAfter: 0,
     resumeSettleAfter: 0,
+    /** POST /shell answers 202 (still creating) this many times per session first. */
+    shellCreatingPolls: 1,
+    shellsClosed: 0,
     exec: (_command: string): FakeV2CommandOutcome => ({ exit_code: 0, stdout: "", stderr: "" }),
     failNext(key: string, ...statuses: number[]) {
       failures.set(key, [...(failures.get(key) ?? []), ...statuses]);
@@ -252,6 +256,20 @@ export function createFakeAgentboxV2(options: { apiKey?: string; template?: stri
         }
         return json(200, finished(execution, sandbox));
       }
+    }
+    if (method === "POST" && path === "/shell") {
+      const polls = shellPolls.get(sandbox.id) ?? state.shellCreatingPolls;
+      if (polls > 0) {
+        shellPolls.set(sandbox.id, polls - 1);
+        return json(202, { request_id: "req-fake", sandbox_key: sandbox.sandbox_key, status: "creating" });
+      }
+      return json(200, { request_id: "req-fake", sandbox_key: sandbox.sandbox_key, status: "ready", connect_url: "/shell/connect" });
+    }
+    if (method === "POST" && path === "/shell/control") {
+      if ((body as { action?: string })?.action !== "close") return error(400, "Shell.InvalidRequest", "unknown action");
+      shellPolls.delete(sandbox.id);
+      state.shellsClosed += 1;
+      return json(200, { request_id: "req-fake", status: "closed" });
     }
     if (path === "/files") {
       const filePath = url.searchParams.get("path") ?? "";

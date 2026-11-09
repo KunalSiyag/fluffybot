@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { configFromEnv } from "./main.ts";
+import { configFromEnv, DEFAULT_WARM_COMMAND } from "./main.ts";
 
 const base = {
   GMI_AGENTBOX_API_KEY: "key",
@@ -13,6 +13,15 @@ describe("Agentbox adapter env config", () => {
     expect(configFromEnv(base).adapter.snapshots).toBe(true);
     expect(configFromEnv({ ...base, GMI_AGENTBOX_API_VERSION: "v1" }).adapter.snapshots).toBe(false);
     expect(configFromEnv({ ...base, DOTBOX_AGENTBOX_SNAPSHOTS: "off" }).adapter.snapshots).toBe(false);
+  });
+
+  it("runs commands over the shell channel and warms Chrome by default on v2 only", () => {
+    expect(configFromEnv(base).adapter).toMatchObject({ shellChannel: true, warmCommand: DEFAULT_WARM_COMMAND });
+    expect(configFromEnv({ ...base, GMI_AGENTBOX_API_VERSION: "v1" }).adapter.shellChannel).toBe(false);
+    expect(configFromEnv({ ...base, DOTBOX_AGENTBOX_SHELL_CHANNEL: "off" }).adapter.shellChannel).toBe(false);
+    expect(() => configFromEnv({ ...base, GMI_AGENTBOX_API_VERSION: "v1", DOTBOX_AGENTBOX_SHELL_CHANNEL: "on" })).toThrow(/needs GMI_AGENTBOX_API_VERSION=v2/);
+    expect(configFromEnv({ ...base, DOTBOX_AGENTBOX_WARM_CMD: "" }).adapter.warmCommand).toBeUndefined();
+    expect(configFromEnv({ ...base, DOTBOX_AGENTBOX_WARM_CMD: " true " }).adapter.warmCommand).toBe("true");
   });
 
   it("refuses snapshots on v1 and a lead time out of range", () => {

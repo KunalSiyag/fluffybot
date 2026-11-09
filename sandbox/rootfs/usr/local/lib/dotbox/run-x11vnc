@@ -9,5 +9,8 @@ auth=(-nopw)
 [ -s /var/lib/dotbox/vncpasswd ] && auth=(-rfbauth /var/lib/dotbox/vncpasswd)
 view=()
 [ "${VNC_VIEW_ONLY:-0}" = 1 ] && view=(-viewonly)
+# XDAMAGE tells x11vnc which regions changed instead of it rescanning the screen;
+# -nonap stops it slowing its polling after a quiet minute, which made the first
+# update after a pause lag; -wait/-defer halve the default 20 ms poll and batch delays.
 exec x11vnc -display "$DISPLAY" -rfbport 5900 -localhost -noipv6 -forever -shared \
-  -noxdamage -nowf -quiet "${auth[@]}" "${view[@]}"
+  -xdamage -nonap -wait 10 -defer 10 -nowf -quiet "${auth[@]}" "${view[@]}"
