@@ -1,11 +1,16 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ActivityIndicator, StyleSheet, Text, View } from "react-native";
-import { WebView } from "react-native-webview";
+import WebViewImpl from "react-native-webview";
+import type { WebViewProps } from "react-native-webview";
 import type { WebViewErrorEvent, WebViewHttpErrorEvent } from "react-native-webview/lib/WebViewTypes";
 import { ApiError, createLiveViewCode } from "../api";
 import { Button } from "../components/Buttons";
 import { colors, styles } from "../theme";
 import type { Bot, Session } from "../types";
+
+// react-native-webview 14 types its default export as WebView<P = undefined>, which collapses its props to never.
+const WebView = WebViewImpl as unknown as React.ComponentType<WebViewProps & { ref?: React.Ref<WebViewHandle | null> }>;
+type WebViewHandle = { injectJavaScript(script: string): void };
 
 type Phase = "preparing" | "bootstrap" | "desktop";
 
@@ -15,7 +20,7 @@ export function ComputerScreen({ session, bot, onBack }: { session: Session; bot
   const [error, setError] = useState("");
   const [viewerReady, setViewerReady] = useState(false);
   const [attempt, setAttempt] = useState(0);
-  const webView = useRef<WebView>(null);
+  const webView = useRef<WebViewHandle>(null);
   const viewerUrl = `${session.origin}/desktop-viewer#target=cloud/${encodeURIComponent(bot.id)}&threadId=${encodeURIComponent(bot.threadId)}`;
 
   useEffect(() => {

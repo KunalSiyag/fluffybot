@@ -234,7 +234,7 @@ export default function App() {
 
   return (
     <SafeAreaView style={[appStyles.safeArea, Platform.OS === "android" && { paddingTop: StatusBar.currentHeight }]}>
-      <StatusBar barStyle="light-content" backgroundColor={colors.background} />
+      <StatusBar barStyle="light-content" />
       {content}
     </SafeAreaView>
   );

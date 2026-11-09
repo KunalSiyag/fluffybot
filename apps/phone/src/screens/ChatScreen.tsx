@@ -118,7 +118,7 @@ export function ChatScreen({
         ListHeaderComponent={
           hasMore ? (
             <Button label={loadingOlder ? "Loading…" : "Load older messages"} onPress={() => void loadOlder()} disabled={loadingOlder} />
-          ) : null
+          ) : undefined
         }
         ListEmptyComponent={
           <View style={styles.center}>

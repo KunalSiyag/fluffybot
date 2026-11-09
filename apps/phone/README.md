@@ -5,7 +5,7 @@ A dark, lightweight Expo app for chatting with Dotbox bots and opening their clo
 ## Prerequisites
 
 - Node.js and npm.
-- Expo Go using Expo SDK 54 on an iPhone or Android phone.
+- Expo Go using Expo SDK 58 on an iPhone or Android phone.
 - A reachable Dotbox server with an HTTPS address.
 - The phone and development machine on the same network while running the Expo development server.
 
