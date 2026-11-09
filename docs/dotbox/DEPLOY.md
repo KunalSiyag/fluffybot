@@ -144,6 +144,14 @@ node dist-server/openmausbot.js new-bot Dotbox --title "Your agent, with its own
 
 In the bot's settings, set **Computer → Cloud** and the approval mode to **Ask**. Then mention the bot on Discord.
 
+## Run it on each person's own key
+
+A container needs no keys of ours. Launch it with only the settings above that are not secrets (`OPENAI_COMPAT_URL`,
+`OPENAI_COMPAT_MODEL`, `GMI_AGENTBOX_API_VERSION`, `DOTBOX_AGENTBOX_AGENT`, `DOTBOX_AGENTBOX_RESUME_CMD`,
+`DOTBOX_BOT_TITLE`) and the data disk mounted at `/data`. The first GMI key someone signs in with (phone or desktop)
+is saved on that disk, readable by the server alone, and the container restarts once to run inference and the cloud
+computers on it; other engines use the person's own sign-ins (Settings → AI). One container serves one person.
+
 ## 5. The phone app, with no laptop
 
 The image carries the phone app (`apps/phone`) as Expo Go loads it: the build runs its Expo server once, offline, and

@@ -61,6 +61,28 @@ describe("launchPlan", () => {
     expect(launchPlan({ ...base, DOTBOX_EDGE_PORT: "9090" }, "/d", "s").edge.port).toBe("9090");
   });
 
+  it("runs inference and cloud computers on the GMI key saved at the first sign-in when the environment has none", () => {
+    const waiting = launchPlan({ DOTBOX_AGENTBOX_AGENT: "dotbox-desktop" }, "/data/dotbox", "s");
+    expect(waiting.adapter).toBeNull();
+    expect(waiting.needsGmiKey).toBe(true);
+    expect(waiting.serverEnv.DOTBOX_GMI_KEY_FILE).toBe("/data/dotbox/gmi-key");
+    expect(waiting.notes.join(" ")).toMatch(/waiting for a GMI key/);
+
+    const signedIn = launchPlan({ DOTBOX_AGENTBOX_AGENT: "dotbox-desktop" }, "/data/dotbox", "s", "saved-gmi-key");
+    expect(signedIn.needsGmiKey).toBe(false);
+    expect(signedIn.adapter?.env.GMI_AGENTBOX_API_KEY).toBe("saved-gmi-key");
+    expect(signedIn.serverEnv.OPENAI_COMPAT_API_KEY).toBe("saved-gmi-key");
+    expect(signedIn.serverEnv.OPENAI_COMPAT_URL).toBe("https://api.gmi-serving.com/v1");
+    expect(signedIn.serverEnv.GMI_AGENTBOX_API_KEY).toBeUndefined();
+  });
+
+  it("prefers keys the environment gives over the saved one", () => {
+    const plan = launchPlan({ ...base, GMI_AGENTBOX_API_KEY: "compute", DOTBOX_AGENTBOX_AGENT: "a" }, "/d", "s", "saved");
+    expect(plan.adapter?.env.GMI_AGENTBOX_API_KEY).toBe("compute");
+    expect(plan.serverEnv.OPENAI_COMPAT_API_KEY).toBe("gmi-inference");
+    expect(plan.needsGmiKey).toBe(false);
+  });
+
   it("gives the bridge the local server, a token file and a state file on the data volume", () => {
     const plan = launchPlan({ ...base, DISCORD_BOT_TOKEN: "discord", OMB_PORT: "9000" }, "/data/dotbox", "s");
     expect(plan.bridge?.env.OPENMAUSBOT_URL).toBe("http://127.0.0.1:9000");

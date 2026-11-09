@@ -608,7 +608,7 @@ import { createUndoRoutes } from "./routes/undo.ts";
 import { createDesktopViewer, desktopViewerUrl } from "./routes/desktop-viewer.ts";
 import { createUpgrades } from "./routes/upgrades.ts";
 import { cloudJoinUrl, createCloudDesktop, createCloudRelay } from "./cloud-relay.ts";
-import { createGmiAuth, gmiAuthConfigFromEnv } from "./gmi-auth.ts";
+import { createGmiAuth, gmiAuthConfigFromEnv, rememberGmiKey } from "./gmi-auth.ts";
 import { createBrowserViewerRoutes } from "./routes/browser-viewers.ts";
 import { localDesktopTarget, localVmViewerStatus } from "./desktop-viewer-targets.ts";
 import { viewerTargetId } from "../shared/desktop-viewer.ts";
@@ -12818,6 +12818,7 @@ const handleRequest = async (req: IncomingMessage, res: ServerResponse) => {
         return json(res, verdict.status, { error: verdict.error });
       }
       sessions.clearFailures(source);
+      rememberGmiKey(process.env.DOTBOX_GMI_KEY_FILE, key);
       const opened = sessions.openPairing({ label: "GMI key sign-in" });
       return json(res, 200, { code: formatPairingCode(opened.code) });
     }

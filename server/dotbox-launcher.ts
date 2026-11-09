@@ -17,7 +17,23 @@ export interface LaunchPlan {
   bridge: { env: NodeJS.ProcessEnv; tokenFile: string } | null;
   /** The Caddy edge: the only listener the network may reach (deploy/dotbox/Caddyfile). */
   edge: { port: string };
+  /** Inference or cloud computers still wait for the GMI key someone signs in with. */
+  needsGmiKey: boolean;
   notes: string[];
+}
+
+const GMI_INFERENCE_URL = "https://api.gmi-serving.com/v1";
+
+export function gmiKeyFile(stateDir: string): string {
+  return join(stateDir, "gmi-key");
+}
+
+export function readSavedGmiKey(path: string): string {
+  try {
+    return readFileSync(path, "utf8").trim();
+  } catch {
+    return "";
+  }
 }
 
 const ADAPTER_PORT = "8790";
@@ -33,20 +49,23 @@ export function only(env: NodeJS.ProcessEnv, keep: RegExp): NodeJS.ProcessEnv {
 const ADAPTER_ENV = /^(GMI_AGENTBOX_[A-Z_]+|DOTBOX_AGENTBOX_[A-Z_]+|DOTBOX_ADAPTER_[A-Z_]+)$/;
 const BRIDGE_ENV = /^(DISCORD_[A-Z_]+|DOTBOX_BOT_ID|DOTBOX_PUBLIC_BOT_ID|DOTBOX_PUBLIC_APP_URL|DOTBOX_DISCORD_[A-Z_]+)$/;
 
-/** What to run, from the environment alone; `adapterToken` is the saved (or new) adapter secret. */
-export function launchPlan(env: NodeJS.ProcessEnv, stateDir: string, adapterToken: string): LaunchPlan {
+/** What to run, from the environment and the GMI key saved at the first sign-in; `adapterToken` is the adapter secret. */
+export function launchPlan(env: NodeJS.ProcessEnv, stateDir: string, adapterToken: string, savedGmiKey = ""): LaunchPlan {
   const notes: string[] = [];
-  const serverEnv: NodeJS.ProcessEnv = { ...env };
+  const serverEnv: NodeJS.ProcessEnv = { ...env, DOTBOX_GMI_KEY_FILE: env.DOTBOX_GMI_KEY_FILE?.trim() || gmiKeyFile(stateDir) };
   let adapter: LaunchPlan["adapter"] = null;
-  const wantsAgentbox = Boolean(env.GMI_AGENTBOX_API_KEY?.trim());
+  const agentboxKey = env.GMI_AGENTBOX_API_KEY?.trim() || savedGmiKey;
+  const wantsAgentbox = Boolean(agentboxKey);
   if (wantsAgentbox && !env.DOTBOX_AGENTBOX_AGENT?.trim()) {
     notes.push("GMI_AGENTBOX_API_KEY is set but DOTBOX_AGENTBOX_AGENT is not: cloud computers stay off (see sandbox/README.md).");
   } else if (wantsAgentbox) {
     const port = env.DOTBOX_ADAPTER_PORT?.trim() || ADAPTER_PORT;
-    adapter = { env: { ...only(env, ADAPTER_ENV), DOTBOX_ADAPTER_HOST: "127.0.0.1", DOTBOX_ADAPTER_PORT: port, DOTBOX_ADAPTER_TOKEN: adapterToken } };
+    adapter = { env: { ...only(env, ADAPTER_ENV), GMI_AGENTBOX_API_KEY: agentboxKey, DOTBOX_ADAPTER_HOST: "127.0.0.1", DOTBOX_ADAPTER_PORT: port, DOTBOX_ADAPTER_TOKEN: adapterToken } };
     serverEnv.OMB_BOAT_API = `http://127.0.0.1:${port}`;
     serverEnv.BOX_TOKEN = adapterToken;
     notes.push("Cloud computers: GMI Agentbox through the local adapter.");
+  } else if (env.DOTBOX_AGENTBOX_AGENT?.trim()) {
+    notes.push("Cloud computers: waiting for a GMI key (sign in once with yours in the phone or desktop app).");
   } else {
     notes.push("Cloud computers: off (set GMI_AGENTBOX_API_KEY and DOTBOX_AGENTBOX_AGENT to turn them on).");
   }
@@ -58,6 +77,13 @@ export function launchPlan(env: NodeJS.ProcessEnv, stateDir: string, adapterToke
   if (!env.OPENAI_COMPAT_URL?.trim() && env.GMI_MAAS_BASE_URL?.trim()) {
     serverEnv.OPENAI_COMPAT_URL = env.GMI_MAAS_BASE_URL.trim();
   }
+  if (!serverEnv.OPENAI_COMPAT_API_KEY?.trim() && savedGmiKey) {
+    serverEnv.OPENAI_COMPAT_API_KEY = savedGmiKey;
+    serverEnv.OPENAI_COMPAT_URL ||= GMI_INFERENCE_URL;
+    notes.push("Inference: the GMI key saved at the first sign-in.");
+  }
+  const inferenceWaits = !serverEnv.OPENAI_COMPAT_API_KEY?.trim();
+  if (inferenceWaits) notes.push("Inference: waiting for a GMI key (sign in once with yours in the phone or desktop app).");
 
   // The server never needs the Agentbox key, the Discord token, or the injected key under its GMI name; keep each
   // secret in the one process that uses it.
@@ -78,7 +104,8 @@ export function launchPlan(env: NodeJS.ProcessEnv, stateDir: string, adapterToke
   } else {
     notes.push("Discord: off (set DISCORD_BOT_TOKEN, DISCORD_APP_ID and DISCORD_OWNER_IDS).");
   }
-  return { serverEnv, adapter, bridge, edge: { port: env.DOTBOX_EDGE_PORT?.trim() || "8080" }, notes };
+  const needsGmiKey = inferenceWaits || (!adapter && Boolean(env.DOTBOX_AGENTBOX_AGENT?.trim()) && !agentboxKey);
+  return { serverEnv, adapter, bridge, edge: { port: env.DOTBOX_EDGE_PORT?.trim() || "8080" }, needsGmiKey, notes };
 }
 
 export function readOrCreateSecret(path: string): string {
@@ -204,7 +231,8 @@ async function main() {
   const log = (line: string) => process.stderr.write(`[dotbox] ${line}\n`);
   const dataDir = env.OMB_DATA_DIR || join(homedir(), ".openmausbot");
   const stateDir = join(dataDir, "dotbox");
-  const plan = launchPlan(env, stateDir, readOrCreateSecret(join(stateDir, "adapter-token")));
+  const keyFile = gmiKeyFile(stateDir);
+  const plan = launchPlan(env, stateDir, readOrCreateSecret(join(stateDir, "adapter-token")), readSavedGmiKey(keyFile));
   for (const note of plan.notes) log(note);
 
   const node = (script: string, childEnv: NodeJS.ProcessEnv) => () =>
@@ -234,6 +262,17 @@ async function main() {
     for (const child of children) child.stop();
     setTimeout(() => process.exit(0), 5_000).unref();
   };
+  if (plan.needsGmiKey) {
+    // The platform restarts this container, which then starts inference and cloud computers with the saved key; the
+    // pause lets the sign-in that saved it finish redeeming its pairing code first.
+    const watch = setInterval(() => {
+      if (!readSavedGmiKey(keyFile)) return;
+      clearInterval(watch);
+      log("a GMI key was saved at sign-in; restarting in 20s to use it");
+      setTimeout(stop, 20_000);
+    }, 5_000);
+    watch.unref();
+  }
   process.once("SIGTERM", stop);
   process.once("SIGINT", stop);
 

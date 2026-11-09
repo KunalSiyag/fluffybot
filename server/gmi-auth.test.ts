@@ -1,5 +1,8 @@
 import { describe, expect, it, vi } from "vitest";
-import { createGmiAuth, gmiAuthConfigFromEnv } from "./gmi-auth.ts";
+import { mkdtempSync, readFileSync, statSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { createGmiAuth, gmiAuthConfigFromEnv, rememberGmiKey } from "./gmi-auth.ts";
 
 const KEY = "gmi_test_key_abcd1234";
 const config = { apiBase: "https://gmi.test/v1/agents", deployment: "dotbox" };
@@ -56,5 +59,22 @@ describe("GMI key sign-in", () => {
     expect(gmiAuthConfigFromEnv({ DOTBOX_GMI_AUTH_API: "http://127.0.0.1:9999/", DOTBOX_GMI_DEPLOYMENT: "other" }))
       .toEqual({ apiBase: "http://127.0.0.1:9999", deployment: "other" });
     expect(gmiAuthConfigFromEnv({ DOTBOX_GMI_AUTH: "0" })).toBeNull();
+  });
+});
+
+describe("rememberGmiKey", () => {
+  it("saves the first key privately and never replaces it", () => {
+    const file = join(mkdtempSync(join(tmpdir(), "gmi-key-")), "dotbox", "gmi-key");
+    expect(rememberGmiKey(file, "first-key-123")).toBe(true);
+    expect(rememberGmiKey(file, "second-key-456")).toBe(false);
+    expect(readFileSync(file, "utf8")).toBe("first-key-123\n");
+    if (process.platform !== "win32") expect(statSync(file).mode & 0o777).toBe(0o600);
+  });
+
+  it("does nothing off a Dotbox container or for a key that could never be one", () => {
+    const file = join(mkdtempSync(join(tmpdir(), "gmi-key-")), "gmi-key");
+    expect(rememberGmiKey(undefined, "first-key-123")).toBe(false);
+    expect(rememberGmiKey(file, "short")).toBe(false);
+    expect(rememberGmiKey(file, "has a space in it")).toBe(false);
   });
 });

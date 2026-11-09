@@ -1,4 +1,6 @@
 import { createHash } from "node:crypto";
+import { mkdirSync, writeFileSync } from "node:fs";
+import { dirname } from "node:path";
 
 export interface GmiAuthConfig {
   apiBase: string;
@@ -55,4 +57,20 @@ export function createGmiAuth({ config, fetcher = globalThis.fetch, timeoutMs = 
   };
 
   return { verify };
+}
+
+/**
+ * Security: the first GMI key that signs in to a Dotbox container becomes its GMI key (inference and cloud computers,
+ * read by server/dotbox-launcher.ts) only while none is saved; a saved key is never replaced, and the file is
+ * readable by this user alone.
+ */
+export function rememberGmiKey(path: string | undefined, key: string): boolean {
+  if (!path || !KEY_PATTERN.test(key)) return false;
+  try {
+    mkdirSync(dirname(path), { recursive: true, mode: 0o700 });
+    writeFileSync(path, `${key}\n`, { mode: 0o600, flag: "wx" });
+    return true;
+  } catch {
+    return false;
+  }
 }
