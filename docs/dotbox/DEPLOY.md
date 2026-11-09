@@ -144,6 +144,20 @@ node dist-server/openmausbot.js new-bot Dotbox --title "Your agent, with its own
 
 In the bot's settings, set **Computer → Cloud** and the approval mode to **Ask**. Then mention the bot on Discord.
 
+## 5. The phone app, with no laptop
+
+The image carries the phone app (`apps/phone`) as Expo Go loads it: the build runs its Expo server once, offline, and
+saves the manifests, the production bundles and every asset (`apps/phone/scripts/snapshot-expo-go.mts`). The edge
+serves those files for Expo Go's three requests; no dev server runs in the container and it costs no memory.
+
+1. Install **Expo Go** from the App Store or Play Store.
+2. In Expo Go, choose **Enter URL manually** and open `exps://<this deployment's address>`, the host of the
+   deployment's endpoint, for example `exps://ct-1234-web.caas-us1.gmicloud.ai`. The address changes on every
+   redeploy; Expo Go keeps the last one under **Recently opened**.
+3. Sign in once with your GMI key. The app finds the server again by itself after a redeploy.
+
+A new version of the app reaches phones with the next image: rebuild, push and redeploy, then reopen it in Expo Go.
+
 ## Hardening
 
 - **Loopback trust.** The server trusts loopback callers as the owner by default, and first boot depends on that: the

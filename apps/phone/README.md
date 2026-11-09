@@ -12,6 +12,8 @@ npx expo start
 
 Scan the QR code with the iPhone Camera app, or from Expo Go on Android. This folder is outside the root pnpm workspace and keeps its own `package-lock.json`.
 
+To use the app with no laptop running, open it from your Dotbox server instead: the Dotbox image serves it to Expo Go at `exps://<your deployment's address>` (docs/dotbox/DEPLOY.md, step 5).
+
 Checks:
 
 ```sh
@@ -28,11 +30,13 @@ Paste your GMI API key. The app asks GMI's agents API for the `dotbox` deploymen
 
 ## Screens
 
-- **Inbox:** the featured bot (the Chief, else your default bot), then every bot with its mascot, latest message, time, unread dot and working state; search and pull to refresh. **+** makes a bot (colour, body, name, or a preset); the apps button opens connected apps.
+- **Inbox:** your Chief of Staff on top when you have one, then every bot and group chat by latest activity, with mascots, previews, unread dots and working state; search and pull to refresh. **+** makes a bot (colour, body, name, or a preset) or a group chat; touch and hold a row to pin, hide or delete; the apps button opens connected apps.
+- **Group chats:** several bots in one conversation. Pick who answers (everyone, only @mentioned bots, Dotbox picks, or a lead bot), @mention bots to bring them in (a bot that mentions another hands over, one hop), turn on **Team goal** to let a lead bot assign turns until the goal is done, pause a bot, and edit members and shared instructions.
 - **Chat:** Markdown replies with copyable code, live typing as the bot writes, its thinking (collapsible "Thought for 6s"), tool steps grouped as "Worked for 12s · 4 steps" with spinners while they run, a working line with timer and current step, approval and question cards, Stop, and photo, camera and file attachments.
-- **Bot page:** edit name, title and description; Library; Computer with its live state; Routines; Permissions; Model; Add to Slack when the server offers it; the bot's chats and New chat; notifications; share a chat as Markdown; pin and delete.
+- **Bot page:** edit name, title and description; Library; Computer with its live state; Routines; Permissions; Model (any signed-in engine, with effort, for this chat or the bot); Chief of Staff; Add to Slack when the server offers it; the bot's chats and New chat; notifications; share a chat as Markdown; pin and delete (Dot, the built-in bot, can only be hidden).
 - **Computer:** the bot's cloud desktop in a bundled noVNC viewer whose socket is a native WebSocket carrying this phone's session, so no web page or second sign-in is involved. View-only by default; **Take control** pauses the bot until **Give back**. Wake, set up, snapshots and sleep.
 - **Library:** images and files from the conversation, with download and share, and recently changed paths.
+- **AI providers:** sign in to Claude, Codex, Kimi and other plans (device codes, Claude's paste-code, browser sign-ins), install engines on the server, and add, test or remove API keys (Anthropic, OpenAI, GMI, xAI, OpenRouter and more).
 - **Account:** usage this month (cost or tokens, plan windows when a Claude, Codex or Grok plan is signed in), vault logins, connected apps and plugins, time zone, bot computers, devices and pairing codes, sign out.
 
 Settings that the server keeps for admins show a note on a client-only sign-in instead of failing.
