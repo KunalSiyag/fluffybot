@@ -74,7 +74,7 @@ export function BotsScreen({
     const query = search.trim().toLocaleLowerCase();
     return bots
       .filter((bot) => !query || displayName(bot).toLocaleLowerCase().includes(query))
-      .toSorted((left, right) => messageTime(latestMessage(right)?.at) - messageTime(latestMessage(left)?.at));
+      .sort((left, right) => messageTime(latestMessage(right)?.at) - messageTime(latestMessage(left)?.at));
   }, [bots, search]);
 
   const create = async () => {
