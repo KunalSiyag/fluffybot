@@ -8762,6 +8762,8 @@ describe("harness HTTP API", () => {
   });
 
   it("signs in with a GMI key that can see the deployment, and refuses keys that cannot", async () => {
+    const environment = (await (await fetch(`${BASE}/.well-known/openmausbot/environment`)).json()) as { capabilities: Record<string, unknown> };
+    expect(environment.capabilities.gmiSignIn).toBe(true);
     const refused = await api("POST", "/api/auth/gmi", { key: "gmi-test-key-wrong" + "0".repeat(40) });
     expect(refused.status).toBe(401);
     expect(refused.body.error).not.toMatch(/wrong/);

@@ -25,16 +25,19 @@ export function pairsAutomatically(initialCode: string | null, desktop = typeof 
   return Boolean(initialCode) && desktop;
 }
 
-export function pairIntro({ mode, sent, email, cloudHome }: { mode: "email" | "code" | null; sent: boolean; email: string; cloudHome: boolean }): string {
+export function pairIntro({ mode, sent, email, cloudHome }: { mode: SignInMode | null; sent: boolean; email: string; cloudHome: boolean }): string {
   if (mode === "email") return sent ? `We emailed an 8-digit code to ${email}. It works once and expires in ten minutes.` : "Enter your email and we will send you a one-time code.";
+  if (mode === "gmi") return "Paste your GMI API key (console.gmicloud.com → API Keys). It signs this browser in by itself, no code to copy.";
   if (cloudHome) return `To open the Cloud, choose Open the Cloud in the ${productName()} app on your computer (Settings → Dotbox Cloud), or Use in your browser on your Plan page. Have a pairing code? Enter it below.`;
   return "Enter the pairing code shown on the server. Codes work once and expire after five minutes.";
 }
 
-export function pairTitle(environment: EnvironmentDescriptor | null, mode: "email" | "code" | null): string {
+type SignInMode = "email" | "code" | "gmi";
+
+export function pairTitle(environment: EnvironmentDescriptor | null, mode: SignInMode | null): string {
   if (environment?.capabilities.cloudTeam) return environment.label;
   if (environment?.capabilities.cloudHome) return "My Cloud";
-  return `${mode === "email" ? "Sign in to" : "Connect to"} ${environment?.label ?? `this ${productName()}`}`;
+  return `${mode && mode !== "code" ? "Sign in to" : "Connect to"} ${environment?.label ?? `this ${productName()}`}`;
 }
 
 export function PairPage({ initialCode, initialEmail = null, reason }: { initialCode: string | null; initialEmail?: string | null; reason?: string }) {
@@ -45,8 +48,9 @@ export function PairPage({ initialCode, initialEmail = null, reason }: { initial
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [attemptId, setAttemptId] = useState(() => newAttemptId());
-  const [mode, setMode] = useState<"email" | "code" | null>(initialCode ? "code" : null);
+  const [mode, setMode] = useState<SignInMode | null>(initialCode ? "code" : null);
   const [email, setEmail] = useState(initialEmail ?? "");
+  const [gmiKey, setGmiKey] = useState("");
   const [otp, setOtp] = useState("");
   const [sent, setSent] = useState(false);
   const [opening, setOpening] = useState(() => pairsAutomatically(initialCode));
@@ -69,7 +73,7 @@ export function PairPage({ initialCode, initialEmail = null, reason }: { initial
       .then((r) => (r.ok ? r.json() : null))
       .then((d: EnvironmentDescriptor | null) => {
         setEnvironment(d);
-        setMode((current) => current ?? (d?.capabilities.emailSignIn ? "email" : "code"));
+        setMode((current) => current ?? (d?.capabilities.gmiSignIn ? "gmi" : d?.capabilities.emailSignIn ? "email" : "code"));
       })
       .catch(() => {
         setEnvironment(null);
@@ -80,6 +84,7 @@ export function PairPage({ initialCode, initialEmail = null, reason }: { initial
 
   const connected = isConnected(session);
   const emailOffered = environment?.capabilities.emailSignIn === true;
+  const gmiOffered = environment?.capabilities.gmiSignIn === true;
   const cloudHome = environment?.capabilities.cloudHome === true;
 
   async function submitCode(e: React.FormEvent) {
@@ -112,7 +117,34 @@ export function PairPage({ initialCode, initialEmail = null, reason }: { initial
     setSent(true);
   }
 
-  function switchMode(next: "email" | "code") {
+  async function submitGmi(e: React.FormEvent) {
+    e.preventDefault();
+    setBusy(true);
+    setError(null);
+    const response = await fetch("/api/auth/gmi", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ key: gmiKey }),
+    }).catch(() => null);
+    const detail: unknown = response ? await response.json().catch(() => null) : null;
+    const issued = response?.ok && detail && typeof (detail as { code?: unknown }).code === "string" ? (detail as { code: string }).code : null;
+    if (!issued) {
+      setBusy(false);
+      if (!response) setError("Could not reach this server.");
+      else if (response.status === 404) setError("This server does not sign in with a GMI key.");
+      else setError(detail && typeof (detail as { error?: unknown }).error === "string" ? (detail as { error: string }).error : `GMI sign-in failed (${response.status}).`);
+      return;
+    }
+    const result = await pairWithCode({ code: issued, label, attemptId });
+    setBusy(false);
+    if (result.ok) {
+      location.replace(pairedDestination(location.search));
+      return;
+    }
+    setError(result.error);
+  }
+
+  function switchMode(next: SignInMode) {
     setMode(next);
     setError(null);
   }
@@ -188,6 +220,37 @@ export function PairPage({ initialCode, initialEmail = null, reason }: { initial
                 Send a new code
               </button>
             ) : null}
+            {gmiOffered ? (
+              <button type="button" onClick={() => switchMode("gmi")} className="mt-3 w-full text-[13px] text-ink-secondary underline">
+                Sign in with your GMI API key instead
+              </button>
+            ) : null}
+            <button type="button" onClick={() => switchMode("code")} className="mt-3 w-full text-[13px] text-ink-secondary underline">
+              Have a pairing code instead?
+            </button>
+          </form>
+        ) : mode === "gmi" ? (
+          <form onSubmit={submitGmi}>
+            <label className={fieldLabel} htmlFor="signin-gmi-key">
+              GMI API key
+            </label>
+            <input
+              id="signin-gmi-key"
+              type="password"
+              value={gmiKey}
+              onChange={(e) => setGmiKey(e.target.value)}
+              autoComplete="off"
+              spellCheck={false}
+              className={`${input} font-mono`}
+            />
+            <label className={fieldLabel} htmlFor="signin-gmi-label">
+              This device
+            </label>
+            <input id="signin-gmi-label" value={label} onChange={(e) => setLabel(e.target.value)} maxLength={80} className={input} />
+            {error ? <p className="mt-3 text-[13px] text-danger">{error}</p> : null}
+            <button type="submit" disabled={busy || gmiKey.trim().length < 8} className={button}>
+              {busy ? "Signing in…" : "Sign in with GMI"}
+            </button>
             <button type="button" onClick={() => switchMode("code")} className="mt-3 w-full text-[13px] text-ink-secondary underline">
               Have a pairing code instead?
             </button>
@@ -218,6 +281,11 @@ export function PairPage({ initialCode, initialEmail = null, reason }: { initial
             <button type="submit" disabled={busy || code.replace(/[^a-z0-9]/gi, "").length < 12} className={button}>
               {busy ? "Connecting…" : "Connect"}
             </button>
+            {gmiOffered ? (
+              <button type="button" onClick={() => switchMode("gmi")} className="mt-3 w-full text-[13px] text-ink-secondary underline">
+                Sign in with your GMI API key instead
+              </button>
+            ) : null}
             {emailOffered ? (
               <button type="button" onClick={() => switchMode("email")} className="mt-3 w-full text-[13px] text-ink-secondary underline">
                 Sign in with your email instead

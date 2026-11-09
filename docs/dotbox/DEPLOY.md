@@ -79,7 +79,9 @@ DOTBOX_BOT_TITLE=Dotbox            # optional; the first-boot bot's name
 key, finds the deployment's current endpoint through the GMI agents API (the endpoint rotates on every redeploy; the
 key does not), and trades the key for a standard pairing code at `POST /api/auth/gmi` — the server verifies the key
 by reading the deployment from GMI with it, so only someone whose key can see the deployment gets in. The app stores
-the key in the OS credential store and re-connects silently when a redeploy moves the endpoint.
+the key in the OS credential store and re-connects silently when a redeploy moves the endpoint. Opening the endpoint
+in a browser works the same way: the /pair page on a GMI-configured deployment (advertised as `gmiSignIn` in the
+environment descriptor) asks for the GMI API key instead of a pairing code.
 
 The inference key arrives as `GMI_MAAS_API_KEY` (and the endpoint as `GMI_MAAS_BASE_URL`), injected by GMI into every
 container task; the launcher maps them onto `OPENAI_COMPAT_API_KEY`/`OPENAI_COMPAT_URL`. Off GMI, set those two
