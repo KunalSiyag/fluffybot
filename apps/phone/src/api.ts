@@ -1,3 +1,4 @@
+import Constants from "expo-constants";
 import { FileSystemUploadType, uploadAsync } from "expo-file-system/legacy";
 import type { AuthFlow, Bot, Group, InstanceInfo, Message, PairResponse, Responder, Session } from "./types";
 
@@ -117,6 +118,27 @@ export async function discoverServer(key: string): Promise<string> {
   const running = (body?.items ?? []).find((task) => task.task_status === "running" && task.endpoint_url?.startsWith("https://"));
   if (!running?.endpoint_url) throw new Error("Your Dotbox server is not running right now. Try again in a minute.");
   return new URL(running.endpoint_url).origin;
+}
+
+/** When Expo Go loaded this app from a Dotbox server, that server is the one to sign in to. */
+export function servingOrigin(): string | null {
+  const host = Constants.expoConfig?.hostUri;
+  if (!host || host.includes(":")) return null;
+  return `https://${host}`;
+}
+
+export async function findServer(key: string, address?: string): Promise<string> {
+  if (address?.trim()) return normalizeServerInput(address).origin;
+  const served = servingOrigin();
+  if (served) {
+    try {
+      await fetchEnvironment(served);
+      return served;
+    } catch {
+      // the host that served the app is not a Dotbox server; ask GMI instead
+    }
+  }
+  return discoverServer(key);
 }
 
 export async function pairWithCode(origin: string, code: string): Promise<PairResponse> {

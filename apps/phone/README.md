@@ -26,7 +26,7 @@ node --experimental-strip-types scripts/gen-novnc.mts --check
 
 ## Sign in once
 
-Paste your GMI API key. The app asks GMI's agents API for the `dotbox` deployment's current endpoint, redeems the key there for a session, and keeps the session and key in the device keychain (`expo-secure-store`). When a redeploy moves the endpoint or the session is revoked, the app finds the server again and signs back in by itself. A pairing code or QR from the desktop app works too; that sign-in cannot recover by itself and may be client-only.
+Paste your GMI API key. When Expo Go loaded the app from your Dotbox server, the app signs in to that server; otherwise it asks GMI's agents API for the `dotbox` deployment's current endpoint, and if neither finds it, it asks for the address once. It redeems the key there for a session, and keeps the session and key in the device keychain (`expo-secure-store`). When a redeploy moves the endpoint or the session is revoked, the app finds the server again and signs back in by itself. A pairing code or QR from the desktop app works too; that sign-in cannot recover by itself and may be client-only.
 
 ## Screens
 

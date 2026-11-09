@@ -28,6 +28,7 @@ export function ConnectScreen(_props: ScreenProps<"Connect">) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [scanning, setScanning] = useState(false);
+  const [askAddress, setAskAddress] = useState(false);
   const [permission, requestPermission] = useCameraPermissions();
 
   const submit = async () => {
@@ -36,7 +37,7 @@ export function ConnectScreen(_props: ScreenProps<"Connect">) {
     setError("");
     try {
       if (mode === "key") {
-        await signInWithGmiKey(key);
+        await signInWithGmiKey(key, askAddress ? address : undefined);
       } else {
         const parsed = normalizeServerInput(address);
         const pairing = parsed.code ?? code.trim();
@@ -45,6 +46,7 @@ export function ConnectScreen(_props: ScreenProps<"Connect">) {
       }
     } catch (cause) {
       setError(errorText(cause));
+      if (mode === "key") setAskAddress(true);
     } finally {
       setBusy(false);
     }
@@ -106,6 +108,19 @@ export function ConnectScreen(_props: ScreenProps<"Connect">) {
                 returnKeyType="go"
                 onSubmitEditing={() => void submit()}
               />
+              {askAddress && (
+                <TextInput
+                  style={styles.input}
+                  value={address}
+                  onChangeText={(value) => { setAddress(value); setError(""); }}
+                  placeholder="Server address, if Dotbox can't find it"
+                  placeholderTextColor={colors.muted}
+                  autoCapitalize="none"
+                  autoCorrect={false}
+                  keyboardType="url"
+                  editable={!busy}
+                />
+              )}
               {!!error && <Text style={styles.error}>{error}</Text>}
               <Button label="Continue" primary loading={busy} disabled={!key.trim()} onPress={() => void submit()} />
               <Text style={connectStyles.help}>

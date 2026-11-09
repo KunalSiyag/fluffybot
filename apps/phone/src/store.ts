@@ -5,7 +5,7 @@ import { AppState as NativeAppState } from "react-native";
 import EventSource from "react-native-sse";
 import {
   ApiError,
-  discoverServer,
+  findServer,
   jsonInit,
   loadAuthSession,
   loadBots,
@@ -260,10 +260,10 @@ export async function restoreSession() {
   }
 }
 
-export async function signInWithGmiKey(key: string) {
+export async function signInWithGmiKey(key: string, address?: string) {
   const trimmed = key.trim();
   if (!trimmed) throw new Error("Paste your GMI API key.");
-  const origin = await discoverServer(trimmed);
+  const origin = await findServer(trimmed, address);
   const result = await pairWithGmiKey(origin, trimmed);
   await adopt(sessionFrom(origin, result), trimmed);
 }
@@ -287,7 +287,7 @@ export function recover(): Promise<void> {
         if (session) await forget("This phone was signed out. Sign in again to continue.");
         return;
       }
-      const origin = await discoverServer(key);
+      const origin = await findServer(key);
       if (session && origin !== session.origin) {
         const moved = { ...session, origin };
         try {
