@@ -155,8 +155,13 @@ In the bot's settings, set **Computer → Cloud** and the approval mode to **Ask
   approvals.
 - **The public bot gets no computer.** If you set `DOTBOX_PUBLIC_BOT_ID`, keep that bot's computer off.
 - **Billing.** Agentbox bills sandboxes while they run. The server puts idle computers to sleep (pause). A
-  paused sandbox keeps its disk until GMI's pause-retention window ends, then a bot gets a fresh one the next time
-  it needs a computer.
+  paused sandbox keeps its disk for GMI's pause-retention window (7 days). With snapshots on (the v2 default,
+  `DOTBOX_AGENTBOX_SNAPSHOTS`), the adapter snapshots each computer's disk as it goes to sleep and again
+  `DOTBOX_AGENTBOX_SNAPSHOT_LEAD_SECONDS` (default 1800) before its lifetime ends; once GMI reclaims the sandbox, the
+  computer reads as asleep and its next wake launches the newest snapshot under the same id, so a bot keeps its
+  files indefinitely. Each computer keeps one snapshot (two briefly, while it runs from the older one), and deleting
+  the computer deletes them. Snapshots are stored by GMI and may bill as storage. With snapshots off, a bot gets a
+  fresh computer after the retention window.
 - **Lifetime.** v2 sandboxes get a 24 h lifetime (`DOTBOX_AGENTBOX_TIMEOUT_SECONDS`, max 86400) with
   `auto_pause`, so an expiry pauses the computer instead of deleting it; waking it pins a fresh 24 h. Set
   `DOTBOX_AGENTBOX_AUTO_PAUSE=false` only if expiry should delete. Optional v2 knobs: `DOTBOX_AGENTBOX_IDC`

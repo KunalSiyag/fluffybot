@@ -19,6 +19,22 @@ export interface FakeV2Sandbox {
   secure: boolean;
   /** GETs left before a transitional state settles (provisioning→running, pausing→paused, resuming→running). */
   settleAfter: number;
+  /** The snapshot it was launched from; that snapshot cannot be deleted while this sandbox is active. */
+  snapshotId?: string;
+  endAt?: string;
+}
+
+export interface FakeV2Snapshot {
+  snapshot_id: string;
+  idc_name: string;
+  status: string;
+  source_sandbox_id: string;
+  metadata: Record<string, string>;
+  created_at: string;
+  /** Copy of the source sandbox's files at capture time. */
+  files: Map<string, Buffer>;
+  /** GETs left in `creating`. */
+  settleAfter: number;
 }
 
 export interface FakeV2CommandOutcome {
@@ -72,6 +88,7 @@ export function createFakeAgentboxV2(options: { apiKey?: string; template?: stri
   const sandboxes = new Map<string, FakeV2Sandbox>();
   const executions = new Map<string, FakeV2Execution>();
   const files = new Map<string, Buffer>();
+  const snapshots = new Map<string, FakeV2Snapshot>();
   const calls: FakeV2Call[] = [];
   /** create Idempotency-Key → {body, id}; replay returns the first sandbox. */
   const launchKeys = new Map<string, { body: string; id: string }>();
@@ -81,12 +98,16 @@ export function createFakeAgentboxV2(options: { apiKey?: string; template?: stri
   const failures = new Map<string, number[]>();
   let nextSandbox = 1;
   let nextExecution = 1;
+  let nextSnapshot = 1;
 
   const state = {
     template,
     sandboxes,
     files,
+    snapshots,
     calls,
+    /** GETs a new snapshot stays `creating`. */
+    snapshotSettleAfter: 0,
     /** GETs a new sandbox stays `provisioning`; 0 means it is `running` on the first read. */
     launchSettleAfter: 0,
     pauseSettleAfter: 0,
@@ -97,6 +118,11 @@ export function createFakeAgentboxV2(options: { apiKey?: string; template?: stri
     },
     callsTo(method: string, pattern: RegExp) {
       return calls.filter((call) => call.method === method && pattern.test(call.path));
+    },
+    /** GMI reclaiming a sandbox, as it does to a paused one after the retention window. */
+    reclaim(id: string) {
+      const sandbox = sandboxes.get(id);
+      if (sandbox) sandbox.state = "deleted";
     },
     /** Simulates connect re-signing the data-plane token, so the old one starts failing. */
     rotateToken(id: string) {
@@ -137,7 +163,7 @@ export function createFakeAgentboxV2(options: { apiKey?: string; template?: stri
     return {
       ...summary(sandbox),
       domain: sandbox.domain,
-      end_at: "2026-11-05T00:00:00Z",
+      end_at: sandbox.endAt ?? "2026-11-05T00:00:00Z",
       lifecycle: { auto_resume: false, on_timeout: sandbox.autoPause ? "pause" : "kill" },
     };
   }
@@ -308,6 +334,13 @@ export function createFakeAgentboxV2(options: { apiKey?: string; template?: stri
         }
       }
       if (!request.template_id && !request.snapshot_id) return error(400, "Parameter.Invalid", "template_id or snapshot_id is required");
+      let source: FakeV2Snapshot | undefined;
+      if (typeof request.snapshot_id === "string") {
+        source = snapshots.get(request.snapshot_id);
+        // The live organization has no default IDC, so a snapshot launch must name one.
+        if (!request.idc_name) return error(400, "Parameter.Invalid", "idc_name is required: no default IDC is configured for this organization");
+        if (!source || source.status !== "ready") return error(409, "Snapshot.NotReady", "the snapshot is not ready");
+      }
       if (typeof request.template_id === "string" && ![template.id, template.name].includes(request.template_id)) {
         return error(400, "Parameter.Invalid", "template not found");
       }
@@ -327,8 +360,10 @@ export function createFakeAgentboxV2(options: { apiKey?: string; template?: stri
         autoPause: request.auto_pause === true,
         secure: request.secure === true,
         settleAfter: state.launchSettleAfter,
+        ...(source ? { snapshotId: source.snapshot_id } : {}),
       };
       sandboxes.set(sandbox.id, sandbox);
+      for (const [path, content] of source?.files ?? []) files.set(`${sandbox.id}:${path}`, Buffer.from(content));
       if (key) launchKeys.set(key, { body: bodyText, id: sandbox.id });
       return json(201, envelope({
         id: sandbox.id, sandbox_key: sandbox.sandbox_key, template_id: sandbox.template_id,
@@ -348,6 +383,52 @@ export function createFakeAgentboxV2(options: { apiKey?: string; template?: stri
         (states ? states.includes(sandbox.state) : !["deleting", "deleted"].includes(sandbox.state))
         && filters.every(([key, value]) => sandbox.metadata[key] === value));
       return json(200, { request_id: "req-fake", items: all.slice((page - 1) * pageSize, page * pageSize).map(summary), total: all.length, page, page_size: pageSize });
+    }
+    const snapshotView = (snapshot: FakeV2Snapshot) => ({
+      snapshot_id: snapshot.snapshot_id, idc_name: snapshot.idc_name, name: "", status: snapshot.status,
+      source_sandbox_id: snapshot.source_sandbox_id, source_template_id: template.id, metadata: snapshot.metadata,
+      created_at: snapshot.created_at, updated_at: snapshot.created_at,
+    });
+    if (method === "POST" && path === "/snapshots") {
+      const request = body as { sandbox_id?: string; metadata?: Record<string, string> };
+      const sandbox = sandboxes.get(request?.sandbox_id ?? "");
+      if (!sandbox) return error(404, "Resource.NotFound", "sandbox not found");
+      if (sandbox.state !== "running") return error(409, "Snapshot.SourceNotRunning", "the source sandbox is not running");
+      const n = nextSnapshot++;
+      const snapshot: FakeV2Snapshot = {
+        snapshot_id: `5a000000-0000-4000-9000-${String(n).padStart(12, "0")}`,
+        idc_name: sandbox.idc_name,
+        status: "creating",
+        source_sandbox_id: sandbox.id,
+        metadata: request.metadata ?? {},
+        created_at: new Date(Date.UTC(2026, 10, 4, 0, 0, n)).toISOString(),
+        files: new Map([...files].filter(([key]) => key.startsWith(`${sandbox.id}:`)).map(([key, value]) => [key.slice(sandbox.id.length + 1), Buffer.from(value)])),
+        settleAfter: state.snapshotSettleAfter,
+      };
+      if (snapshot.settleAfter === 0) snapshot.status = "ready";
+      snapshots.set(snapshot.snapshot_id, snapshot);
+      return json(201, envelope(snapshotView(snapshot)));
+    }
+    if (method === "GET" && path === "/snapshots") {
+      const page = Number(url.searchParams.get("page") ?? 1);
+      const pageSize = Number(url.searchParams.get("page_size") ?? 20);
+      const all = [...snapshots.values()];
+      return json(200, { request_id: "req-fake", items: all.slice((page - 1) * pageSize, page * pageSize).map(snapshotView), total: all.length, page, page_size: pageSize });
+    }
+    const snapshotMatch = /^\/snapshots\/([^/]+)$/.exec(path);
+    if (snapshotMatch) {
+      const snapshot = snapshots.get(snapshotMatch[1]);
+      if (!snapshot) return error(404, "Resource.NotFound", "snapshot not found");
+      if (method === "GET") {
+        if (snapshot.status === "creating" && --snapshot.settleAfter <= 0) snapshot.status = "ready";
+        return json(200, envelope(snapshotView(snapshot)));
+      }
+      if (method === "DELETE") {
+        const active = [...sandboxes.values()].some((sandbox) => sandbox.snapshotId === snapshot.snapshot_id && !["deleting", "deleted"].includes(sandbox.state));
+        if (active) return error(409, "Resource.StateConflict", "a sandbox launched from this snapshot is still active");
+        snapshots.delete(snapshot.snapshot_id);
+        return json(202, envelope({ ...snapshotView(snapshot), status: "deleting" }));
+      }
     }
     const sandboxMatch = /^\/sandboxes\/([^/]+)(?:\/(connect|pause|resume|timeout))?$/.exec(path);
     if (sandboxMatch) {

@@ -98,3 +98,11 @@ header, which a phone browser cannot add, so a link needs a proxy that adds it.
 
 `POST /snapshots` (from a running sandbox; not from a paused one), poll to `ready`, launch with `snapshot_id`.
 `env_vars` are not kept in a snapshot.
+
+Seen live on `dotbox-desktop` (2026-11-08): `POST /snapshots` `{sandbox_id, name?, metadata}` (optional
+`Idempotency-Key`) answered `creating` and was `ready` in ~7 s; a launch from it was running in ~10 s with the files
+kept. A launch with `snapshot_id` needs `idc_name` when the organization has no default IDC (400 otherwise). The
+restored sandbox has not run the image's start command, so the desktop is down until `dotbox-desktop-start` runs.
+`GET /snapshots` pages with `page`/`page_size` (≤ 100) and filters by `source_sandbox_id` and `status` (`creating
+ready error deleting delete_failed`). `DELETE /snapshots/{id}` is `202`, or `409` while a sandbox launched from that
+snapshot is still active. Paused sandboxes are kept for 7 days (`paused_expire_at` on the detail), then reclaimed.

@@ -54,6 +54,8 @@ export function configFromEnv(env: NodeJS.ProcessEnv = process.env): AdapterEnvC
   let commandMaxSeconds: number | undefined;
   let autoPause: boolean | undefined;
   let secure: boolean | undefined;
+  let snapshots: boolean | undefined;
+  let snapshotLeadSeconds: number | undefined;
   try {
     port = optionalInt(env, "DOTBOX_ADAPTER_PORT", 1, 65_535) ?? 8790;
   } catch (error) {
@@ -74,6 +76,17 @@ export function configFromEnv(env: NodeJS.ProcessEnv = process.env): AdapterEnvC
   }
   try {
     secure = optionalBool(env, "DOTBOX_AGENTBOX_SECURE");
+  } catch (error) {
+    problems.push((error as Error).message);
+  }
+  try {
+    snapshots = optionalBool(env, "DOTBOX_AGENTBOX_SNAPSHOTS");
+    if (snapshots && version === "v1") problems.push("DOTBOX_AGENTBOX_SNAPSHOTS needs GMI_AGENTBOX_API_VERSION=v2");
+  } catch (error) {
+    problems.push((error as Error).message);
+  }
+  try {
+    snapshotLeadSeconds = optionalInt(env, "DOTBOX_AGENTBOX_SNAPSHOT_LEAD_SECONDS", 900, 12 * 3600);
   } catch (error) {
     problems.push((error as Error).message);
   }
@@ -107,6 +120,8 @@ export function configFromEnv(env: NodeJS.ProcessEnv = process.env): AdapterEnvC
       desktopUrlTemplate: env.DOTBOX_AGENTBOX_DESKTOP_URL?.trim() || undefined,
       desktopPort,
       resumeCommand: env.DOTBOX_AGENTBOX_RESUME_CMD?.trim() || undefined,
+      snapshots: snapshots ?? version === "v2",
+      snapshotLeadSeconds,
       commandMaxMs: commandMaxSeconds ? commandMaxSeconds * 1_000 : undefined,
     },
   };
@@ -133,7 +148,7 @@ async function main(): Promise<void> {
     port: config.port,
     log: (line) => console.log(`[agentbox-adapter] ${line}`),
   });
-  console.log(`[agentbox-adapter] cloud computer API on ${url} -> Agentbox ${config.version} ${client.baseUrl} (${config.version === "v2" ? "template" : "agent"} ${config.adapter.agent})`);
+  console.log(`[agentbox-adapter] cloud computer API on ${url} -> Agentbox ${config.version} ${client.baseUrl} (${config.version === "v2" ? "template" : "agent"} ${config.adapter.agent}, snapshots ${config.adapter.snapshots ? "on" : "off"})`);
   console.log(`[agentbox-adapter] run the server with OMB_BOAT_API=${url} and BOX_TOKEN set to DOTBOX_ADAPTER_TOKEN`);
   const stop = () => server.close(() => process.exit(0));
   process.once("SIGINT", stop);

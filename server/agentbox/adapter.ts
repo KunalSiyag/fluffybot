@@ -4,6 +4,10 @@
 // Identity lives in Agentbox itself: every sandbox is launched with metadata {dotbox:"1", boat_id, boat_name}, so a
 // restarted adapter rebuilds its map from a metadata-filtered list. Boat's create takes no name and the server names the
 // computer with a PATCH right after, so the Agentbox launch waits for that PATCH; until then the computer only exists here.
+//
+// With snapshots on, a computer's disk outlives GMI's pause retention: it is snapshotted before it sleeps and shortly
+// before its lifetime ends, and once GMI has reclaimed the sandbox the computer reads as asleep and wakes by launching
+// its newest snapshot under the same Boat id. Snapshots carry the same metadata, so this too survives a restart.
 import { createHash, randomBytes, randomInt, timingSafeEqual } from "node:crypto";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 
@@ -16,7 +20,9 @@ import {
   type AgentboxAgent,
   type AgentboxClient,
   type AgentboxExecution,
+  type AgentboxPage,
   type AgentboxSandbox,
+  type AgentboxSnapshot,
 } from "./client.ts";
 
 const BOAT_ID_ALPHABET = "23456789abcdefghjkmnpqrstuvwxyz";
@@ -28,6 +34,13 @@ const MAX_UPLOAD_JSON_BYTES = 96 * 1024 * 1024;
 const MAX_COMMAND_LENGTH = 64 * 1024;
 const MAX_REMEMBERED = 4_096;
 const SYNC_WAIT_SECONDS = 25;
+const SNAPSHOT_LIST_TTL_MS = 30_000;
+const SNAPSHOT_DELETE_RETRY_MS = 30_000;
+const SNAPSHOT_DELETE_ATTEMPTS = 10;
+
+type SnapshotCalls = Required<Pick<AdapterOptions["client"], "createSnapshot" | "getSnapshot" | "listSnapshots" | "deleteSnapshot">>;
+
+const message = (error: unknown) => (error instanceof Error ? error.message : String(error));
 
 export interface AdapterOptions {
   client: Pick<AgentboxClient,
@@ -35,6 +48,10 @@ export interface AdapterOptions {
     | "execute" | "getExecution" | "cancelExecution" | "uploadFile" | "downloadFile"> & {
     /** Sandbox v2 clients implement this (metadata PATCH), which makes renames after launch work. */
     updateMetadata?(id: string, metadata: Record<string, string>): Promise<unknown>;
+    createSnapshot?(sandboxId: string, metadata: Record<string, string>, idempotencyKey: string): Promise<AgentboxSnapshot>;
+    getSnapshot?(id: string): Promise<AgentboxSnapshot>;
+    listSnapshots?(options: { page?: number; pageSize?: number }): Promise<AgentboxPage<AgentboxSnapshot>>;
+    deleteSnapshot?(id: string): Promise<void>;
   };
   /** Shared secret the server sends as its Boat token. */
   token: string;
@@ -55,8 +72,17 @@ export interface AdapterOptions {
   /** `{endpoint}`, `{host}`, `{port}`, `{id}`; default `{endpoint}/vnc.html?autoconnect=1&resize=scale`. */
   desktopUrlTemplate?: string;
   desktopPort?: number;
-  /** Run after a resume, before the computer reports ready (a resume is a cold start that skips the start command). */
+  /** Run after a resume or a launch from a snapshot, before the computer reports ready (both are cold starts that skip
+   * the image's start command). */
   resumeCommand?: string;
+  /** Sandbox v2: keep each computer's disk with snapshots (see the header). Needs a client with the snapshot calls. */
+  snapshots?: boolean;
+  /** How long before a running computer's lifetime ends it is snapshotted. Default 30 minutes. */
+  snapshotLeadSeconds?: number;
+  /** How long a snapshot may stay `creating` before the computer sleeps without it. Default 10 minutes. */
+  snapshotWaitMs?: number;
+  /** How often running computers are checked against snapshotLeadSeconds. Default 10 minutes. */
+  sweepIntervalMs?: number;
   /** Upper bound for one command when the caller never hangs up. */
   commandMaxMs?: number;
   pollIntervalMs?: number;
@@ -211,6 +237,12 @@ export function createAdapter(options: AdapterOptions) {
   const desktopPort = options.desktopPort ?? 6080;
   const desktopTemplate = options.desktopUrlTemplate ?? "{endpoint}/vnc.html?autoconnect=1&resize=scale";
   const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+  const snapshotWaitMs = options.snapshotWaitMs ?? 10 * 60_000;
+  const snapshotLeadMs = (options.snapshotLeadSeconds ?? 30 * 60) * 1_000;
+  const snapshotCalls: SnapshotCalls | null = options.snapshots
+    && client.createSnapshot && client.getSnapshot && client.listSnapshots && client.deleteSnapshot
+    ? client as SnapshotCalls
+    : null;
 
   const pending = new Map<string, Pending>();
   const known = new Map<string, Known>();
@@ -220,6 +252,13 @@ export function createAdapter(options: AdapterOptions) {
   const launching = new Map<string, Promise<Known>>();
   const needsBoot = new Map<string, true>();
   const booting = new Map<string, Promise<void>>();
+  /** Computers being snapshotted, then paused, after a stop: they read as archiving meanwhile. */
+  const sleepJobs = new Map<string, Promise<void>>();
+  /** Sandbox id → the end_at it was last snapshotted ahead of. */
+  const leadSnapshots = new Map<string, string>();
+  const chores = new Set<Promise<unknown>>();
+  const retryTimers = new Set<ReturnType<typeof setTimeout>>();
+  let snapshotList: { at: number; items: AgentboxSnapshot[] } | null = null;
   let agentInfo: Promise<AgentboxAgent> | null = null;
 
   const agent = () => {
@@ -301,6 +340,7 @@ export function createAdapter(options: AdapterOptions) {
   /** Boat's view of one sandbox; a resumed computer stays "provisioning" until its resume command has run. */
   function boatSandbox(boxId: string, name: string, sandbox: AgentboxSandbox) {
     let state = boatStateFor(sandboxStatus(sandbox)) ?? "error";
+    if (sleepJobs.has(boxId) && state !== "error") state = "archiving";
     if (state === "ready" && needsBoot.has(boxId)) {
       runBoot(boxId, sandbox.id);
       state = "provisioning";
@@ -350,7 +390,7 @@ export function createAdapter(options: AdapterOptions) {
   }
 
   async function launch(boxId: string, name: string): Promise<Known> {
-    const info = options.snapshotId && !options.idc ? null : await agent();
+    const info = options.snapshotId && options.idc ? null : await agent();
     const idcName = options.idc ?? (typeof info?.idc === "string" ? info.idc : undefined);
     if (!options.snapshotId && !idcName) throw new HttpError(502, "agentbox_config", "the Agentbox agent has no data center; set DOTBOX_AGENTBOX_IDC");
     const { taskId } = await client.launch(options.agent, {
@@ -371,6 +411,164 @@ export function createAdapter(options: AdapterOptions) {
   }
 
   type CommandResult = AgentboxExecution & { timedOut?: boolean };
+
+  function chore(job: Promise<unknown>): void {
+    const tracked = job.catch((error) => log(message(error))).finally(() => chores.delete(tracked));
+    chores.add(tracked);
+  }
+
+  /** This deployment's snapshots, newest first. Cached briefly: Boat lists computers often. */
+  async function allSnapshots(): Promise<AgentboxSnapshot[]> {
+    if (!snapshotCalls) return [];
+    if (snapshotList && now() - snapshotList.at < SNAPSHOT_LIST_TTL_MS) return snapshotList.items;
+    const items: AgentboxSnapshot[] = [];
+    for (let page = 1; page <= 100; page += 1) {
+      const listed = await snapshotCalls.listSnapshots({ page, pageSize: 100 });
+      items.push(...listed.items.filter((snapshot) => snapshot.metadata.dotbox === "1" && BOAT_ID.test(snapshot.metadata.boat_id ?? "")));
+      if (!listed.items.length || page * listed.page_size >= listed.total) break;
+    }
+    items.sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+    snapshotList = { at: now(), items };
+    return items;
+  }
+
+  /** What a computer GMI has reclaimed wakes from: its newest ready snapshot, unless the computer was deleted. */
+  async function restorable(boxId: string): Promise<AgentboxSnapshot | null> {
+    if (!snapshotCalls || deleted.has(boxId)) return null;
+    return (await allSnapshots()).find((snapshot) => snapshot.metadata.boat_id === boxId && snapshot.status === "ready") ?? null;
+  }
+
+  function sleepingFromSnapshot(boxId: string, snapshot: AgentboxSnapshot) {
+    return { id: boxId, name: snapshot.metadata.boat_name ?? "", state: "archived", desktopAvailable: false };
+  }
+
+  /** A 409 means a sandbox launched from the snapshot is still active; with retry it is tried again later. */
+  async function removeSnapshot(id: string, retry: boolean, attempt = 1): Promise<void> {
+    try {
+      await snapshotCalls?.deleteSnapshot(id);
+    } catch (error) {
+      if (error instanceof AgentboxError && (error.status === 404 || error.status === 410)) return;
+      if (retry && error instanceof AgentboxError && error.status === 409 && attempt < SNAPSHOT_DELETE_ATTEMPTS) {
+        const timer = setTimeout(() => {
+          retryTimers.delete(timer);
+          chore(removeSnapshot(id, true, attempt + 1));
+        }, SNAPSHOT_DELETE_RETRY_MS);
+        timer.unref?.();
+        retryTimers.add(timer);
+        return;
+      }
+      if (!(error instanceof AgentboxError && error.status === 409)) log(`deleting snapshot ${id} failed: ${message(error)}`);
+    } finally {
+      snapshotList = null;
+    }
+  }
+
+  /** Snapshots a running computer and drops its older snapshots; the newest ready one is all a restore needs. */
+  async function saveSnapshot(boxId: string, entry: Known): Promise<AgentboxSnapshot> {
+    const calls = snapshotCalls;
+    if (!calls) throw new Error("snapshots are off");
+    let snapshot = await calls.createSnapshot(
+      entry.taskId,
+      { dotbox: "1", boat_id: boxId, boat_name: entry.name },
+      `dotbox-snapshot-${randomBytes(12).toString("hex")}`,
+    );
+    snapshotList = null;
+    const deadline = now() + snapshotWaitMs;
+    while (snapshot.status === "creating") {
+      if (now() >= deadline) throw new Error(`snapshot ${snapshot.id} was still being created after ${Math.round(snapshotWaitMs / 1000)}s`);
+      await sleep(pollIntervalMs);
+      snapshot = await calls.getSnapshot(snapshot.id);
+    }
+    if (snapshot.status !== "ready") throw new Error(`snapshot ${snapshot.id} ended ${snapshot.status || "without a status"}`);
+    log(`saved ${boxId} as snapshot ${snapshot.id}`);
+    const older = (await allSnapshots()).filter((candidate) =>
+      candidate.metadata.boat_id === boxId && candidate.id !== snapshot.id && candidate.status !== "deleting");
+    for (const stale of older) await removeSnapshot(stale.id, false);
+    return snapshot;
+  }
+
+  function forgetSnapshots(boxId: string): void {
+    if (!snapshotCalls) return;
+    chore((async () => {
+      const owned = (await allSnapshots()).filter((snapshot) => snapshot.metadata.boat_id === boxId && snapshot.status !== "deleting");
+      for (const snapshot of owned) await removeSnapshot(snapshot.id, true);
+    })());
+  }
+
+  async function pauseComputer(boxId: string, entry: Known): Promise<void> {
+    try {
+      await client.pause(entry.taskId);
+    } catch (error) {
+      if (!(error instanceof AgentboxError) || error.status !== 409) throw error;
+      // Already pausing or paused counts as stopped, as Boat's stop of an archived sandbox does.
+      const sandbox = await fetchTask(boxId, entry);
+      const state = sandbox ? boatStateFor(sandboxStatus(sandbox)) : null;
+      if (state !== "archived" && state !== "archiving") throw error;
+    }
+  }
+
+  /** Relaunches a reclaimed computer from its snapshot under the same Boat id. */
+  async function restore(boxId: string, snapshot: AgentboxSnapshot): Promise<Known> {
+    const inFlight = launching.get(boxId);
+    if (inFlight) return inFlight;
+    const name = snapshot.metadata.boat_name ?? known.get(boxId)?.name ?? "";
+    const job = (async () => {
+      const idcName = snapshot.idc ?? options.idc ?? (await agent()).idc ?? undefined;
+      const { taskId } = await client.launch(options.agent, {
+        idcName,
+        snapshotId: snapshot.id,
+        timeoutSeconds: options.timeoutSeconds,
+        autoPause: options.autoPause,
+        secure: options.secure,
+        displayName: name,
+        metadata: { dotbox: "1", boat_id: boxId, boat_name: name },
+        idempotencyKey: `dotbox-restore-${boxId}-${randomBytes(6).toString("hex")}`,
+      });
+      const entry = { taskId, name };
+      remember(known, boxId, entry);
+      if (options.resumeCommand) remember(needsBoot, boxId, true);
+      log(`restored ${boxId} from snapshot ${snapshot.id} as Agentbox task ${taskId}`);
+      return entry;
+    })().finally(() => launching.delete(boxId));
+    launching.set(boxId, job);
+    return job;
+  }
+
+  /** Snapshots running computers whose lifetime ends within snapshotLeadSeconds, since GMI's own pause at the end of
+   * a lifetime takes none. */
+  async function sweep(): Promise<void> {
+    if (!snapshotCalls) return;
+    for (let page = 1; page <= 100; page += 1) {
+      const listed = await client.listSandboxes({ metadata: { dotbox: "1" }, status: ["running"], page, pageSize: 100 });
+      for (const item of listed.items) {
+        const identity = adopt(item);
+        if (!identity || sleepJobs.has(identity.boxId) || sandboxStatus(item) !== "running") continue;
+        const detail = await client.getSandbox(item.id);
+        const endAt = typeof detail.end_at === "string" ? detail.end_at : "";
+        const endsAt = Date.parse(endAt);
+        if (!Number.isFinite(endsAt) || endsAt - now() > snapshotLeadMs || leadSnapshots.get(item.id) === endAt) continue;
+        try {
+          await saveSnapshot(identity.boxId, { taskId: item.id, name: identity.name });
+          remember(leadSnapshots, item.id, endAt);
+        } catch (error) {
+          log(`snapshot of ${identity.boxId} before its lifetime ends failed: ${message(error)}`);
+        }
+      }
+      if (!listed.items.length || page * listed.page_size >= listed.total) break;
+    }
+  }
+
+  async function liveBoatIds(): Promise<Set<string>> {
+    const live = new Set<string>();
+    for (let page = 1; page <= 100; page += 1) {
+      const listed = await client.listSandboxes({ metadata: { dotbox: "1" }, page, pageSize: 100 });
+      for (const item of listed.items) {
+        if (boatStateFor(sandboxStatus(item)) !== null) live.add(metadataOf(item).boat_id ?? "");
+      }
+      if (!listed.items.length || page * listed.page_size >= listed.total) break;
+    }
+    return live;
+  }
 
   async function runToCompletion(
     taskId: string,
@@ -453,6 +651,18 @@ export function createAdapter(options: AdapterOptions) {
       sandboxes.push(boatSandbox(identity.boxId, identity.name, sandbox));
     }
     const more = listed.items.length > 0 && page * listed.page_size < listed.total;
+    if (!more && snapshotCalls) {
+      const live = page === 1
+        ? new Set(listed.items.filter((item) => boatStateFor(sandboxStatus(item)) !== null).map((item) => metadataOf(item).boat_id ?? ""))
+        : await liveBoatIds();
+      const listedIds = new Set<string>();
+      for (const snapshot of await allSnapshots()) {
+        const boxId = snapshot.metadata.boat_id;
+        if (snapshot.status !== "ready" || live.has(boxId) || listedIds.has(boxId) || deleted.has(boxId)) continue;
+        listedIds.add(boxId);
+        sandboxes.push(sleepingFromSnapshot(boxId, snapshot));
+      }
+    }
     send(res, 200, { ok: true, type: "sandbox.list", sandboxes, pageInfo: { nextCursor: more ? String(page + 1) : null } });
   }
 
@@ -482,7 +692,11 @@ export function createAdapter(options: AdapterOptions) {
     if (livePending(boxId)) return send(res, 200, { ok: true, sandbox: { id: boxId, state: "provisioning" } });
     const entry = await resolve(boxId);
     const sandbox = entry ? await fetchTask(boxId, entry) : null;
-    if (!entry || !sandbox) return sendError(res, 404, "not_found", "sandbox not found");
+    if (!entry || !sandbox) {
+      const snapshot = await restorable(boxId);
+      if (snapshot) return send(res, 200, { ok: true, sandbox: sleepingFromSnapshot(boxId, snapshot) });
+      return sendError(res, 404, "not_found", "sandbox not found");
+    }
     send(res, 200, { ok: true, sandbox: boatSandbox(boxId, entry.name, sandbox) });
   }
 
@@ -518,21 +732,57 @@ export function createAdapter(options: AdapterOptions) {
   }
 
   async function stopRoute(boxId: string, res: ServerResponse) {
+    if (snapshotCalls && !livePending(boxId)) return stopWithSnapshot(boxId, res);
     const entry = await launchedOr404(boxId);
     needsBoot.delete(boxId);
-    try {
-      await client.pause(entry.taskId);
-    } catch (error) {
-      if (!(error instanceof AgentboxError) || error.status !== 409) throw error;
-      // Already pausing or paused counts as stopped, as Boat's stop of an archived sandbox does.
-      const sandbox = await fetchTask(boxId, entry);
-      const state = sandbox ? boatStateFor(sandboxStatus(sandbox)) : null;
-      if (state !== "archived" && state !== "archiving") throw error;
+    await pauseComputer(boxId, entry);
+    send(res, 200, { ok: true, sandbox: { id: boxId, name: entry.name, state: "archiving" } });
+  }
+
+  /** Answers at once; the snapshot and the pause after it run in the background while the computer reads archiving. */
+  async function stopWithSnapshot(boxId: string, res: ServerResponse) {
+    const entry = await resolve(boxId);
+    const sandbox = entry ? await fetchTask(boxId, entry) : null;
+    if (!entry || !sandbox) {
+      const snapshot = await restorable(boxId);
+      if (!snapshot) throw new HttpError(404, "not_found", "sandbox not found");
+      return send(res, 200, { ok: true, sandbox: sleepingFromSnapshot(boxId, snapshot) });
+    }
+    needsBoot.delete(boxId);
+    if (!sleepJobs.has(boxId)) {
+      if (sandboxStatus(sandbox) === "running") {
+        const job = (async () => {
+          try {
+            await saveSnapshot(boxId, entry);
+          } catch (error) {
+            log(`snapshot of ${boxId} failed, sleeping without one: ${message(error)}`);
+          }
+          await pauseComputer(boxId, entry);
+        })()
+          .catch((error) => log(`sleeping ${boxId} failed: ${message(error)}`))
+          .finally(() => sleepJobs.delete(boxId));
+        sleepJobs.set(boxId, job);
+      } else {
+        await pauseComputer(boxId, entry);
+      }
     }
     send(res, 200, { ok: true, sandbox: { id: boxId, name: entry.name, state: "archiving" } });
   }
 
   async function resumeRoute(boxId: string, res: ServerResponse) {
+    if (snapshotCalls) {
+      if (sleepJobs.has(boxId)) throw new HttpError(409, "sandbox_sleeping", "the cloud computer is still going to sleep");
+      if (!livePending(boxId)) {
+        const current = await resolve(boxId);
+        const sandbox = current ? await fetchTask(boxId, current) : null;
+        if (!sandbox) {
+          const snapshot = await restorable(boxId);
+          if (!snapshot) throw new HttpError(404, "not_found", "sandbox not found");
+          const restored = await restore(boxId, snapshot);
+          return send(res, 200, { ok: true, sandbox: { id: boxId, name: restored.name, state: "provisioning" } });
+        }
+      }
+    }
     const entry = await launchedOr404(boxId);
     await client.resume(entry.taskId, options.timeoutSeconds);
     if (options.resumeCommand) remember(needsBoot, boxId, true);
@@ -557,15 +807,18 @@ export function createAdapter(options: AdapterOptions) {
       known.delete(boxId);
       pending.delete(boxId);
       needsBoot.delete(boxId);
+      forgetSnapshots(boxId);
       send(res, 202, { ok: true, type: "sandbox.deleting", operation });
     };
+    const onlySnapshots = async () => Boolean(snapshotCalls && (await allSnapshots()).some((snapshot) => snapshot.metadata.boat_id === boxId));
     if (livePending(boxId) && !launching.has(boxId)) return finish();
     const entry = await resolve(boxId);
-    if (!entry) return sendError(res, 404, "not_found", "sandbox not found");
+    if (!entry) return (await onlySnapshots()) ? finish() : sendError(res, 404, "not_found", "sandbox not found");
     try {
       await client.deleteSandbox(entry.taskId);
     } catch (error) {
       if (error instanceof AgentboxError && (error.status === 404 || error.status === 410)) {
+        if (await onlySnapshots()) return finish();
         remember(deleted, boxId, true);
         known.delete(boxId);
         return sendError(res, 404, "not_found", "sandbox not found");
@@ -732,10 +985,19 @@ export function createAdapter(options: AdapterOptions) {
   return {
     handle,
     /** For tests and diagnostics; never includes secrets. */
-    snapshot: () => ({ pending: [...pending.keys()], known: Object.fromEntries(known), deleted: [...deleted.keys()], booting: [...booting.keys()] }),
-    /** Resolves when every resume command started so far has finished. */
+    snapshot: () => ({
+      pending: [...pending.keys()], known: Object.fromEntries(known), deleted: [...deleted.keys()], booting: [...booting.keys()],
+      sleeping: [...sleepJobs.keys()],
+    }),
+    /** Resolves when every resume command, sleep and snapshot cleanup started so far has finished. */
     settle: async () => {
-      await Promise.all(booting.values());
+      await Promise.all([...booting.values(), ...sleepJobs.values(), ...chores]);
+    },
+    sweep,
+    snapshotsOn: snapshotCalls !== null,
+    close: () => {
+      for (const timer of retryTimers) clearTimeout(timer);
+      retryTimers.clear();
     },
   };
 }
@@ -744,6 +1006,16 @@ export async function startAdapter(options: AdapterOptions & { host?: string; po
   const adapter = createAdapter(options);
   const server = createServer((req, res) => {
     void adapter.handle(req, res);
+  });
+  const sweeper = adapter.snapshotsOn
+    ? setInterval(() => {
+      adapter.sweep().catch((error) => options.log?.(`snapshot sweep failed: ${message(error)}`));
+    }, options.sweepIntervalMs ?? 10 * 60_000)
+    : null;
+  sweeper?.unref();
+  server.once("close", () => {
+    if (sweeper) clearInterval(sweeper);
+    adapter.close();
   });
   // Commands can outlive Node's default request timeout. Idle keep-alive sockets stay open longer than a client keeps
   // them, so the client always closes first and never writes to a socket the adapter is closing (ECONNRESET).

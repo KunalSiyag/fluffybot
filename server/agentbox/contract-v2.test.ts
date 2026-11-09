@@ -111,3 +111,56 @@ describe("server/boat.ts against the Agentbox adapter on Sandbox v2", () => {
     expect((await boat.listManagedBoats(cfg, owners)).instances).toEqual([]);
   });
 });
+
+describe("server/boat.ts keeping a v2 computer's disk in a snapshot", () => {
+  const fake = createFakeAgentboxV2();
+  let server: Server;
+  let adapter: Awaited<ReturnType<typeof startAdapter>>["adapter"];
+  let boat: typeof import("../boat.ts");
+  const cfg = { box: { token: TOKEN } };
+  const botId = "contract-bot-snap";
+
+  beforeAll(async () => {
+    fake.exec = (command) => (command.includes("cat /root/kept") ? { exit_code: 0, stdout: "kept\n" } : { exit_code: 0 });
+    const client = new AgentboxV2Client({ apiKey: fake.apiKey, baseUrl: FAKE_V2_BASE, fetch: fake.fetch, sleep: async () => {} });
+    const started = await startAdapter({
+      client, token: TOKEN, agent: fake.templateName, port: 0, pollIntervalMs: 5,
+      snapshots: true, resumeCommand: "/usr/local/bin/dotbox-desktop-start",
+    });
+    server = started.server;
+    adapter = started.adapter;
+    vi.stubEnv("OMB_BOAT_API", `${started.url}/api/v1`);
+    vi.stubEnv("OMB_CLOUD_BOAT_TOKEN", undefined);
+    vi.stubEnv("OMB_CLOUD_BOAT_URL", undefined);
+    vi.resetModules();
+    boat = await import("../boat.ts");
+  });
+
+  afterAll(async () => {
+    vi.unstubAllEnvs();
+    server.closeAllConnections();
+    await new Promise<void>((resolve) => server.close(() => resolve()));
+  });
+
+  it("wakes a computer GMI reclaimed from its snapshot under the same box id", async () => {
+    const { boxId } = await boat.provisionBoat(cfg, botId, "Snapshot Bot");
+    await expect(boat.sleepBoat(cfg, botId)).resolves.toEqual({ ok: true });
+    await adapter.settle();
+    expect(fake.snapshots.size).toBe(1);
+    fake.reclaim("sb-1");
+
+    await expect(boat.findBoat(cfg, botId)).resolves.toMatchObject({ id: boxId, state: "archived" });
+    await expect(boat.boatStatus(cfg, botId)).resolves.toMatchObject({ box: { boxId, state: "archived" } });
+    const ready = await boat.readyBoat(cfg, botId, 15_000);
+    expect(ready).toMatchObject({ id: boxId, state: "ready" });
+    expect(fake.callsTo("POST", /^\/sandboxes$/).at(-1)?.body).toMatchObject({ snapshot_id: [...fake.snapshots.keys()][0] });
+    expect(fake.sandboxes.get("sb-2")?.state).toBe("running");
+
+    const owners = [{ botId, name: "Snapshot Bot", inUse: false }];
+    const name = (await boat.listManagedBoats(cfg, owners)).instances[0].name;
+    await expect(boat.deleteManagedBoat(cfg, owners, boxId, name)).resolves.toEqual({ ok: true });
+    await adapter.settle();
+    expect(fake.snapshots.size).toBe(0);
+    await expect(boat.findBoat(cfg, botId)).resolves.toBeNull();
+  }, 30_000);
+});

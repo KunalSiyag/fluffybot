@@ -18,6 +18,7 @@ import {
   type AgentboxExecution,
   type AgentboxPage,
   type AgentboxSandbox,
+  type AgentboxSnapshot,
   type LaunchParams,
 } from "./client.ts";
 
@@ -62,6 +63,17 @@ interface RequestSpec {
 }
 
 const str = (value: unknown): string => (typeof value === "string" ? value : "");
+
+function snapshotFrom(data: Record<string, unknown>): AgentboxSnapshot {
+  const raw = data.metadata && typeof data.metadata === "object" && !Array.isArray(data.metadata) ? data.metadata : {};
+  return {
+    id: str(data.snapshot_id),
+    status: str(data.status),
+    idc: str(data.idc_name) || null,
+    metadata: Object.fromEntries(Object.entries(raw).filter((entry): entry is [string, string] => typeof entry[1] === "string")),
+    createdAt: str(data.created_at),
+  };
+}
 
 function errorFrom(status: number, payload: unknown): AgentboxError {
   if (payload && typeof payload === "object" && !Array.isArray(payload)) {
@@ -289,9 +301,9 @@ export class AgentboxV2Client {
     body.secure = params.secure ?? false;
     if (params.metadata && Object.keys(params.metadata).length) body.metadata = params.metadata;
     const boatId = params.metadata?.boat_id;
-    const idempotencyKey = boatId && /^[\x21-\x7e]{1,40}$/.test(boatId)
+    const idempotencyKey = params.idempotencyKey ?? (boatId && /^[\x21-\x7e]{1,40}$/.test(boatId)
       ? `dotbox-launch-${boatId}`
-      : `dotbox-launch-${randomBytes(12).toString("hex")}`;
+      : `dotbox-launch-${randomBytes(12).toString("hex")}`);
     const { data } = await this.#control({
       method: "POST",
       path: "/sandboxes",
@@ -360,6 +372,46 @@ export class AgentboxV2Client {
   /** Metadata replaces as a whole, so the caller passes the full map. */
   async updateMetadata(id: string, metadata: Record<string, string>): Promise<void> {
     await this.#control({ method: "PATCH", path: `/sandboxes/${encodeURIComponent(id)}`, json: { metadata }, idempotent: true });
+  }
+
+  /** Captures a running sandbox's disk; poll getSnapshot until it leaves `creating`. */
+  async createSnapshot(sandboxId: string, metadata: Record<string, string>, idempotencyKey: string): Promise<AgentboxSnapshot> {
+    const { data } = await this.#control({
+      method: "POST",
+      path: "/snapshots",
+      json: { sandbox_id: sandboxId, metadata },
+      headers: { "idempotency-key": idempotencyKey },
+      idempotent: true,
+    });
+    const snapshot = snapshotFrom(data);
+    if (!snapshot.id) throw new AgentboxError(502, "Agentbox snapshot create returned no snapshot id", "invalid_response");
+    return snapshot;
+  }
+
+  async getSnapshot(id: string): Promise<AgentboxSnapshot> {
+    const { data } = await this.#control({ method: "GET", path: `/snapshots/${encodeURIComponent(id)}`, idempotent: true });
+    return { ...snapshotFrom(data), id: str(data.snapshot_id) || id };
+  }
+
+  async listSnapshots(options: { page?: number; pageSize?: number } = {}): Promise<AgentboxPage<AgentboxSnapshot>> {
+    const { data } = await this.#json({
+      method: "GET",
+      path: "/snapshots",
+      query: { page: options.page ?? 1, page_size: options.pageSize ?? 100 },
+      idempotent: true,
+    });
+    const items = (Array.isArray(data.items) ? data.items : []) as Record<string, unknown>[];
+    return {
+      items: items.map(snapshotFrom),
+      total: typeof data.total === "number" ? data.total : 0,
+      page: typeof data.page === "number" ? data.page : (options.page ?? 1),
+      page_size: typeof data.page_size === "number" ? data.page_size : (options.pageSize ?? 100),
+    };
+  }
+
+  /** Deletion completes asynchronously; 409 while a sandbox launched from the snapshot is still active. */
+  async deleteSnapshot(id: string): Promise<void> {
+    await this.#json({ method: "DELETE", path: `/snapshots/${encodeURIComponent(id)}`, idempotent: true });
   }
 
   /** `accepted` (HTTP 202) means the command is still running: poll getExecution. */

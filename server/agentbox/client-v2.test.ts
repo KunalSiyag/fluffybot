@@ -184,4 +184,34 @@ describe("Agentbox v2 REST client", () => {
     expect(error).toMatchObject({ status: 0, code: "transport" });
     expect(String(error.message)).not.toContain("secret-key-value");
   });
+
+  it("creates, reads, lists and deletes snapshots", async () => {
+    const { fake, client } = setup();
+    const taskId = await launched(fake, client);
+    fake.snapshotSettleAfter = 1;
+    const created = await client.createSnapshot(taskId, { dotbox: "1", boat_id: "bx_23456789" }, "dotbox-snapshot-k1");
+    expect(created).toMatchObject({ status: "creating", idc: "us-central-iowa16", metadata: { dotbox: "1", boat_id: "bx_23456789" } });
+    const [post] = fake.callsTo("POST", /^\/snapshots$/);
+    expect(post.body).toEqual({ sandbox_id: taskId, metadata: { dotbox: "1", boat_id: "bx_23456789" } });
+    expect(post.idempotencyKey).toBe("dotbox-snapshot-k1");
+    expect((await client.getSnapshot(created.id)).status).toBe("ready");
+    const listed = await client.listSnapshots({ page: 1, pageSize: 50 });
+    expect(listed).toMatchObject({ total: 1, page: 1, page_size: 50 });
+    expect(listed.items[0]).toMatchObject({ id: created.id, status: "ready", createdAt: expect.stringMatching(/^2026-/) });
+    expect(fake.callsTo("GET", /^\/snapshots$/)[0].query).toMatchObject({ page: "1", page_size: "50" });
+    await client.deleteSnapshot(created.id);
+    expect(fake.snapshots.size).toBe(0);
+    await expect(client.getSnapshot(created.id)).rejects.toMatchObject({ status: 404 });
+  });
+
+  it("launches from a snapshot with a caller's idempotency key", async () => {
+    const { fake, client } = setup();
+    const source = await launched(fake, client);
+    const snapshot = await client.createSnapshot(source, {}, "k");
+    await client.launch(fake.templateName, { snapshotId: snapshot.id, idcName: "us-central-iowa16", idempotencyKey: "dotbox-restore-x", metadata: { dotbox: "1", boat_id: "bx_23456789" } });
+    const restore = fake.callsTo("POST", /^\/sandboxes$/).at(-1)!;
+    expect(restore.body).toMatchObject({ snapshot_id: snapshot.id, idc_name: "us-central-iowa16" });
+    expect(restore.idempotencyKey).toBe("dotbox-restore-x");
+    await expect(client.deleteSnapshot(snapshot.id)).rejects.toMatchObject({ status: 409 });
+  });
 });

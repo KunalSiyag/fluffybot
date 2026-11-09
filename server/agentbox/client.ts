@@ -55,6 +55,16 @@ export interface AgentboxSandbox {
   [key: string]: unknown;
 }
 
+/** A Sandbox v2 durable snapshot: a sandbox's disk, launchable as a new sandbox once `ready`. */
+export interface AgentboxSnapshot {
+  id: string;
+  /** creating, ready, error, deleting or delete_failed. */
+  status: string;
+  idc: string | null;
+  metadata: Record<string, string>;
+  createdAt: string;
+}
+
 export interface AgentboxPage<T> {
   items: T[];
   total: number;
@@ -86,6 +96,8 @@ export interface LaunchParams {
   autoPause?: boolean;
   /** Sandbox v2 only: require a traffic token on port URLs (breaks plain browser links). */
   secure?: boolean;
+  /** Sandbox v2 only: replaces the key derived from the Boat id, for a second launch under the same id. */
+  idempotencyKey?: string;
 }
 
 export const sandboxStatus = (sandbox: AgentboxSandbox): string =>

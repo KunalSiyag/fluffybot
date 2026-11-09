@@ -169,4 +169,167 @@ describe("Agentbox adapter over the Sandbox v2 API", () => {
     expect((await call("GET", `/sandboxes/${id}`)).status).toBe(404);
     expect((await call("GET", "/sandboxes")).body.sandboxes).toEqual([]);
   });
+
+  describe("with snapshots", () => {
+    const startWithSnapshots = (overrides: Partial<AdapterOptions> = {}) =>
+      start({ snapshots: true, resumeCommand: "/usr/local/bin/dotbox-desktop-start", ...overrides });
+
+    async function writeFile(id: string, path: string, content: string) {
+      const res = await call("PUT", `/sandboxes/${id}/files?path=${encodeURIComponent(path)}`, { body: { content } });
+      expect(res.status).toBe(200);
+    }
+
+    async function sleepAndReclaim(id: string) {
+      expect((await call("POST", `/sandboxes/${id}/stop`)).status).toBe(200);
+      await adapter.settle();
+      const [sandboxId] = [...fake.sandboxes.values()].filter((s) => s.metadata.boat_id === id && s.state !== "deleted").map((s) => s.id);
+      fake.reclaim(sandboxId);
+    }
+
+    it("snapshots a running computer before pausing it, and reads archiving meanwhile", async () => {
+      fake.snapshotSettleAfter = 2;
+      await startWithSnapshots();
+      const id = await createNamed();
+      const stopped = await call("POST", `/sandboxes/${id}/stop`);
+      expect(stopped.body.sandbox).toMatchObject({ id, state: "archiving" });
+      expect((await call("GET", `/sandboxes/${id}`)).body.sandbox.state).toBe("archiving");
+      expect((await call("POST", `/sandboxes/${id}/resume`)).status).toBe(409);
+      await adapter.settle();
+      const [create] = fake.callsTo("POST", /^\/snapshots$/);
+      expect(create.body).toEqual({ sandbox_id: "sb-1", metadata: { dotbox: "1", boat_id: id, boat_name: "ogb-0123456789ab-bot-abcdef" } });
+      expect(create.idempotencyKey).toMatch(/^dotbox-snapshot-[0-9a-f]{24}$/);
+      const snapshotAt = fake.calls.indexOf(create);
+      const pauseAt = fake.calls.indexOf(fake.callsTo("POST", /^\/sandboxes\/sb-1\/pause$/)[0]);
+      expect(pauseAt).toBeGreaterThan(snapshotAt);
+      expect([...fake.snapshots.values()].map((s) => s.status)).toEqual(["ready"]);
+      expect((await call("GET", `/sandboxes/${id}`)).body.sandbox.state).toBe("archived");
+    });
+
+    it("still pauses when the snapshot fails", async () => {
+      await startWithSnapshots();
+      const id = await createNamed();
+      fake.failNext("POST /snapshots", 400);
+      expect((await call("POST", `/sandboxes/${id}/stop`)).status).toBe(200);
+      await adapter.settle();
+      expect(fake.snapshots.size).toBe(0);
+      expect(fake.sandboxes.get("sb-1")?.state).toMatch(/^paus/);
+    });
+
+    it("wakes a reclaimed computer from its snapshot with its files, under the same id", async () => {
+      const commands: string[] = [];
+      fake.exec = (command) => {
+        commands.push(command);
+        return { exit_code: 0 };
+      };
+      await startWithSnapshots();
+      const id = await createNamed();
+      await writeFile(id, "/root/notes.txt", "remember me");
+      await sleepAndReclaim(id);
+
+      // A restarted adapter knows the computer only from its snapshot.
+      server.closeAllConnections();
+      await new Promise<void>((resolve) => server.close(() => resolve()));
+      await startWithSnapshots();
+      expect((await call("GET", `/sandboxes/${id}`)).body.sandbox).toEqual({ id, name: "ogb-0123456789ab-bot-abcdef", state: "archived", desktopAvailable: false });
+      expect((await call("GET", "/sandboxes")).body.sandboxes).toEqual([{ id, name: "ogb-0123456789ab-bot-abcdef", state: "archived", desktopAvailable: false }]);
+      expect((await call("POST", `/sandboxes/${id}/stop`)).body.sandbox.state).toBe("archived");
+
+      const woke = await call("POST", `/sandboxes/${id}/resume`);
+      expect(woke.body.sandbox).toMatchObject({ id, state: "provisioning" });
+      const restore = fake.callsTo("POST", /^\/sandboxes$/).at(-1)!;
+      const [snapshotId] = fake.snapshots.keys();
+      expect(restore.body).toMatchObject({ snapshot_id: snapshotId, idc_name: "us-central-iowa16", metadata: { dotbox: "1", boat_id: id } });
+      expect(restore.body).not.toHaveProperty("template_id");
+      expect(restore.idempotencyKey).toMatch(new RegExp(`^dotbox-restore-${id}-[0-9a-f]{12}$`));
+
+      expect((await call("GET", `/sandboxes/${id}`)).body.sandbox.state).toBe("provisioning");
+      await adapter.settle();
+      expect(commands).toContain("/usr/local/bin/dotbox-desktop-start");
+      expect((await call("GET", `/sandboxes/${id}`)).body.sandbox).toMatchObject({ id, state: "ready", desktopAvailable: true });
+      const file = await call("GET", `/sandboxes/${id}/files?path=${encodeURIComponent("/root/notes.txt")}`);
+      expect(file.body.content).toBe("remember me");
+      expect((await call("GET", "/sandboxes")).body.sandboxes).toHaveLength(1);
+    });
+
+    it("wakes from the same snapshot twice when no newer one was taken", async () => {
+      await startWithSnapshots();
+      const id = await createNamed();
+      await sleepAndReclaim(id);
+      expect((await call("POST", `/sandboxes/${id}/resume`)).status).toBe(200);
+      await call("GET", `/sandboxes/${id}`);
+      await adapter.settle();
+      fake.reclaim("sb-2");
+      expect((await call("POST", `/sandboxes/${id}/resume`)).status).toBe(200);
+      expect(fake.sandboxes.get("sb-3")?.metadata.boat_id).toBe(id);
+    });
+
+    it("keeps only the newest snapshot once the one a computer woke from is free", async () => {
+      await startWithSnapshots();
+      const id = await createNamed();
+      await sleepAndReclaim(id);
+      const [first] = fake.snapshots.keys();
+      await call("POST", `/sandboxes/${id}/resume`);
+      await call("GET", `/sandboxes/${id}`);
+      await adapter.settle();
+      await sleepAndReclaim(id);
+      // The first snapshot was busy (sb-2 came from it) when the second was taken.
+      expect(fake.snapshots.size).toBe(2);
+      await call("POST", `/sandboxes/${id}/resume`);
+      await call("GET", `/sandboxes/${id}`);
+      await adapter.settle();
+      await sleepAndReclaim(id);
+      const left = [...fake.snapshots.values()];
+      expect(left.map((s) => s.source_sandbox_id)).toEqual(["sb-2", "sb-3"]);
+      expect(fake.snapshots.has(first)).toBe(false);
+    });
+
+    it("deletes a computer's snapshots with it, including one that only exists as a snapshot", async () => {
+      await startWithSnapshots();
+      const live = await createNamed("live-one");
+      await call("POST", `/sandboxes/${live}/stop`);
+      await adapter.settle();
+      const gone = await createNamed("reclaimed-one");
+      await sleepAndReclaim(gone);
+      expect(fake.snapshots.size).toBe(2);
+
+      expect((await call("DELETE", `/sandboxes/${live}`, { headers: { "x-ascii-confirm-delete": live } })).status).toBe(202);
+      expect((await call("DELETE", `/sandboxes/${gone}`, { headers: { "x-ascii-confirm-delete": gone } })).status).toBe(202);
+      await adapter.settle();
+      expect(fake.snapshots.size).toBe(0);
+      expect((await call("GET", `/sandboxes/${gone}`)).status).toBe(404);
+      expect((await call("GET", "/sandboxes")).body.sandboxes).toEqual([]);
+      expect((await call("DELETE", `/sandboxes/${gone}`, { headers: { "x-ascii-confirm-delete": gone } })).status).toBe(404);
+    });
+
+    it("snapshots a running computer shortly before its lifetime ends, once per lifetime", async () => {
+      await startWithSnapshots({ snapshotLeadSeconds: 1800 });
+      const id = await createNamed();
+      const sandbox = fake.sandboxes.get("sb-1")!;
+      sandbox.endAt = new Date(Date.now() + 3 * 3600_000).toISOString();
+      await adapter.sweep();
+      expect(fake.snapshots.size).toBe(0);
+      sandbox.endAt = new Date(Date.now() + 10 * 60_000).toISOString();
+      await adapter.sweep();
+      await adapter.sweep();
+      expect(fake.snapshots.size).toBe(1);
+      expect([...fake.snapshots.values()][0].metadata).toEqual({ dotbox: "1", boat_id: id, boat_name: "ogb-0123456789ab-bot-abcdef" });
+      expect(sandbox.state).toBe("running");
+      sandbox.endAt = new Date(Date.now() + 20 * 60_000).toISOString();
+      await adapter.sweep();
+      expect(fake.snapshots.size).toBe(1);
+      expect(fake.callsTo("POST", /^\/snapshots$/)).toHaveLength(2);
+    });
+
+    it("leaves stop and resume alone when snapshots are off", async () => {
+      await start({ snapshots: false });
+      const id = await createNamed();
+      await call("POST", `/sandboxes/${id}/stop`);
+      await adapter.settle();
+      fake.reclaim("sb-1");
+      expect(fake.callsTo("POST", /^\/snapshots$/)).toHaveLength(0);
+      expect(fake.callsTo("GET", /^\/snapshots$/)).toHaveLength(0);
+      expect((await call("GET", `/sandboxes/${id}`)).status).toBe(404);
+      expect(adapter.snapshotsOn).toBe(false);
+    });
+  });
 });
