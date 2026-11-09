@@ -84,6 +84,33 @@ export async function loadBots(session: Session): Promise<Bot[]> {
   return result.bots;
 }
 
+export async function createBot(session: Session, name: string): Promise<Bot> {
+  const result = await request<{ bot: Bot }>(
+    `${session.origin}/api/bots`,
+    jsonInit(session.token, "POST", { name }),
+  );
+  return result.bot;
+}
+
+export async function renameBot(session: Session, botId: string, name: string): Promise<Bot> {
+  const result = await request<{ bot: Bot }>(
+    `${session.origin}/api/bots/${encodeURIComponent(botId)}`,
+    jsonInit(session.token, "PATCH", { name }),
+  );
+  return result.bot;
+}
+
+export type PlanUsage = {
+  providers: Array<{
+    ok: boolean;
+    weekly: { available: boolean; usedPercent: number | null };
+  }>;
+};
+
+export async function loadPlanUsage(session: Session): Promise<PlanUsage> {
+  return request(`${session.origin}/api/plan-usage`, jsonInit(session.token));
+}
+
 export async function openThread(session: Session, botId: string, threadId: string): Promise<Message[]> {
   const result = await request<{ bot: Bot }>(
     `${session.origin}/api/bots/${encodeURIComponent(botId)}/tasks/${encodeURIComponent(threadId)}?messages=50`,

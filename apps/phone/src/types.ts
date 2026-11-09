@@ -12,6 +12,7 @@ export interface Bot {
   threadId: string;
   name: string;
   title: string;
+  color?: string;
   avatarUrl: string | null;
   unread: boolean;
   busy?: boolean;

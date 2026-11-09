@@ -124,7 +124,7 @@ export function FilesScreen({ session, bot, messages, hasMore, onBack, onOlder }
   return (
     <View style={styles.screen}>
       <View style={styles.header}>
-        <Button label="‹" accessibilityLabel="Back to bots" onPress={onBack} style={fileStyles.back} />
+        <Button label="‹" accessibilityLabel="Back to bot details" onPress={onBack} style={fileStyles.back} />
         <View style={styles.headerText}>
           <Text style={styles.title}>Files</Text>
           <Text style={styles.subtitle} numberOfLines={1}>{bot.name}</Text>

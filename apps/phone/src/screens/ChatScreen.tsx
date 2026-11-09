@@ -4,6 +4,7 @@ import {
   FlatList,
   KeyboardAvoidingView,
   Platform,
+  Pressable,
   StyleSheet,
   Text,
   TextInput,
@@ -11,7 +12,9 @@ import {
 } from "react-native";
 import { loadInstances, loadOlderMessages, randomId, sendMessage } from "../api";
 import { ApprovalCard } from "../components/ApprovalCard";
+import { Avatar } from "../components/Avatar";
 import { Button } from "../components/Buttons";
+import { Icon } from "../components/Icon";
 import { EngineSignInCard } from "../components/EngineSignInCard";
 import { MessageText } from "../components/MessageText";
 import { colors, styles } from "../theme";
@@ -25,7 +28,7 @@ interface ChatScreenProps {
   loading: boolean;
   error: string;
   onBack: () => void;
-  onOpenComputer: () => void;
+  onOpenDetails: () => void;
   onMessage: (message: Message) => void;
   onOlder: (messages: Message[], hasMore: boolean) => void;
   onSignedIn: () => void;
@@ -43,7 +46,7 @@ export function ChatScreen({
   loading,
   error,
   onBack,
-  onOpenComputer,
+  onOpenDetails,
   onMessage,
   onOlder,
   onSignedIn,
@@ -126,13 +129,17 @@ export function ChatScreen({
       behavior={Platform.OS === "ios" ? "padding" : undefined}
       keyboardVerticalOffset={Platform.OS === "ios" ? 46 : 0}
     >
-      <View style={styles.header}>
-        <Button label="‹" accessibilityLabel="Back to bots" onPress={onBack} style={chatStyles.back} />
-        <View style={styles.headerText}>
-          <Text style={styles.title} numberOfLines={1}>{bot.name}</Text>
-          <Text style={styles.subtitle} numberOfLines={1}>{bot.busy ? "Working…" : bot.title}</Text>
-        </View>
-        <Button label="Computer" onPress={onOpenComputer} style={chatStyles.computerButton} />
+      <View style={chatStyles.header}>
+        <Pressable accessibilityRole="button" accessibilityLabel="Back to bots" onPress={onBack} style={chatStyles.circle}>
+          <Icon name="back" size={26} />
+        </Pressable>
+        <Pressable accessibilityRole="button" onPress={onOpenDetails} style={chatStyles.botPill}>
+          <Avatar name={bot.name} url={bot.avatarUrl} color={bot.color} size={30} circular />
+          <Text style={chatStyles.headerName} numberOfLines={1}>{bot.name}{bot.title ? ` · ${bot.title}` : ""}</Text>
+        </Pressable>
+        <Pressable accessibilityRole="button" accessibilityLabel="Bot details" onPress={onOpenDetails} style={chatStyles.circle}>
+          <Icon name="more" size={26} />
+        </Pressable>
       </View>
       {(!!error || !!composerError) && <Text style={[styles.error, chatStyles.error]}>{composerError || error}</Text>}
       <FlatList
@@ -178,7 +185,7 @@ export function ChatScreen({
           style={[styles.input, chatStyles.input]}
           value={draft}
           onChangeText={setDraft}
-          placeholder={`Message ${bot.name}…`}
+          placeholder={`Ask ${bot.name} …`}
           placeholderTextColor={colors.muted}
           multiline
           maxLength={100_000}
@@ -199,8 +206,10 @@ export function ChatScreen({
 }
 
 const chatStyles = StyleSheet.create({
-  back: { width: 42, height: 42, padding: 0 },
-  computerButton: { paddingHorizontal: 12, paddingVertical: 10 },
+  header: { minHeight: 82, paddingHorizontal: 18, paddingVertical: 10, flexDirection: "row", alignItems: "center", gap: 12 },
+  circle: { width: 50, height: 50, borderRadius: 25, padding: 0, backgroundColor: colors.raised, alignItems: "center", justifyContent: "center" },
+  botPill: { flex: 1, minWidth: 0, flexDirection: "row", alignItems: "center", gap: 10, backgroundColor: colors.raised, borderRadius: 28, paddingVertical: 7, paddingHorizontal: 10 },
+  headerName: { flex: 1, minWidth: 0, color: colors.text, fontSize: 16, fontWeight: "600" },
   error: { paddingHorizontal: 16, paddingVertical: 10, backgroundColor: "#29191d" },
   messages: { flexGrow: 1, paddingHorizontal: 12, paddingVertical: 16, gap: 10 },
   messageRow: { flexDirection: "row", justifyContent: "flex-start" },
@@ -214,10 +223,8 @@ const chatStyles = StyleSheet.create({
     alignItems: "flex-end",
     gap: 9,
     padding: 12,
-    borderTopWidth: 1,
-    borderTopColor: colors.border,
     backgroundColor: colors.background,
   },
-  input: { flex: 1, maxHeight: 140, paddingTop: 12 },
-  send: { width: 48, height: 48, padding: 0 },
+  input: { flex: 1, maxHeight: 140, minHeight: 52, paddingTop: 13, borderWidth: 0, borderRadius: 26, backgroundColor: colors.raised },
+  send: { width: 50, height: 50, padding: 0, borderRadius: 25, borderWidth: 0 },
 });

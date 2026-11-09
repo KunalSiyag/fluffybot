@@ -73,7 +73,7 @@ export function ComputerScreen({ session, bot, onBack }: { session: Session; bot
           <Text style={styles.title}>{bot.name}’s computer</Text>
           <Text style={styles.subtitle}>Live cloud desktop</Text>
         </View>
-        <Button label="Back to chat" onPress={onBack} style={computerStyles.back} />
+        <Button label="Back" accessibilityLabel="Back to bot details" onPress={onBack} style={computerStyles.back} />
       </View>
       <View style={computerStyles.viewer}>
         {phase !== "preparing" && (

@@ -10,6 +10,7 @@ import {
   View,
 } from "react-native";
 import { loadBots, openThread } from "./src/api";
+import { BotDetailScreen } from "./src/screens/BotDetailScreen";
 import { BotsScreen } from "./src/screens/BotsScreen";
 import { ChatScreen } from "./src/screens/ChatScreen";
 import { ComputerScreen } from "./src/screens/ComputerScreen";
@@ -19,7 +20,7 @@ import { colors, styles } from "./src/theme";
 import { SESSION_STORAGE_KEY, type Bot, type Message, type RealtimeFrame, type Session } from "./src/types";
 import { useRealtime } from "./src/useRealtime";
 
-type Screen = "connect" | "bots" | "chat" | "computer" | "files";
+type Screen = "connect" | "bots" | "chat" | "detail" | "computer" | "files";
 interface Selection { botId: string; threadId: string }
 
 function upsertMessage(messages: Message[], incoming: Message): Message[] {
@@ -102,7 +103,8 @@ export default function App() {
         const index = current.findIndex((bot) => bot.id === frame.bot.id);
         if (index < 0) return [...current, frame.bot];
         const next = [...current];
-        next[index] = { ...next[index], ...frame.bot };
+        const previous = next[index]!;
+        next[index] = { ...previous, ...frame.bot, messages: frame.bot.messages ?? previous.messages };
         return next;
       });
       return;
@@ -121,14 +123,15 @@ export default function App() {
     const open = selectionRef.current;
     if (open?.threadId === frame.threadId) {
       setMessages((current) => upsertMessage(current, frame.message));
-      setBots((current) => current.map((bot) => bot.id === open.botId ? { ...bot, unread: false } : bot));
-    } else if (frame.kind === "message") {
-      setBots((current) => current.map((bot) =>
-        bot.threadId === frame.threadId || bot.tasks?.some((task) => task.threadId === frame.threadId)
-          ? { ...bot, unread: true }
-          : bot,
-      ));
     }
+    setBots((current) => current.map((bot) => {
+      if (bot.threadId !== frame.threadId && !bot.tasks?.some((task) => task.threadId === frame.threadId)) return bot;
+      return {
+        ...bot,
+        messages: upsertMessage(bot.messages ?? [], frame.message),
+        unread: open?.botId === bot.id ? false : frame.kind === "message" ? true : bot.unread,
+      };
+    }));
   }, []);
 
   const connected = useRealtime(session && screen !== "connect" ? session : null, receiveFrame, () => void refreshBots());
@@ -189,6 +192,14 @@ export default function App() {
     setScreen("files");
   };
 
+  const addOlderMessages = (older: Message[], more: boolean) => {
+    setMessages((current) => {
+      const existing = new Set(current.map((message) => message.id));
+      return [...older.filter((message) => !existing.has(message.id)), ...current];
+    });
+    setHasMore(more);
+  };
+
   const selectedBot = selection ? bots.find((bot) => bot.id === selection.botId) : undefined;
   const currentBot = selectedBot
     ? { ...selectedBot, threadId: selection?.threadId ?? selectedBot.threadId }
@@ -205,7 +216,7 @@ export default function App() {
   } else if (!session || screen === "connect") {
     content = <ConnectScreen onConnect={connect} />;
   } else if (screen === "computer" && currentBot) {
-    content = <ComputerScreen session={session} bot={currentBot} onBack={() => setScreen("chat")} />;
+    content = <ComputerScreen session={session} bot={currentBot} onBack={() => setScreen("detail")} />;
   } else if (screen === "files" && currentBot) {
     content = (
       <FilesScreen
@@ -213,14 +224,19 @@ export default function App() {
         bot={currentBot}
         messages={messages}
         hasMore={hasMore}
-        onBack={() => { openSequence.current += 1; setSelection(null); setScreen("bots"); setError(""); }}
-        onOlder={(older, more) => {
-          setMessages((current) => {
-            const existing = new Set(current.map((message) => message.id));
-            return [...older.filter((message) => !existing.has(message.id)), ...current];
-          });
-          setHasMore(more);
-        }}
+        onBack={() => { setScreen("detail"); setError(""); }}
+        onOlder={addOlderMessages}
+      />
+    );
+  } else if (screen === "detail" && currentBot) {
+    content = (
+      <BotDetailScreen
+        session={session}
+        bot={currentBot}
+        onBack={() => setScreen("chat")}
+        onFiles={() => openFiles(currentBot)}
+        onComputer={() => setScreen("computer")}
+        onRenamed={(updated) => setBots((current) => current.map((bot) => bot.id === updated.id ? { ...bot, ...updated } : bot))}
       />
     );
   } else if (screen === "chat" && currentBot) {
@@ -233,16 +249,15 @@ export default function App() {
         loading={loadingMessages}
         error={error}
         onBack={() => { openSequence.current += 1; setSelection(null); setScreen("bots"); setError(""); }}
-        onOpenComputer={() => setScreen("computer")}
-        onMessage={(message) => setMessages((current) => upsertMessage(current, message))}
-        onSignedIn={() => void refreshBots()}
-        onOlder={(older, more) => {
-          setMessages((current) => {
-            const existing = new Set(current.map((message) => message.id));
-            return [...older.filter((message) => !existing.has(message.id)), ...current];
-          });
-          setHasMore(more);
+        onOpenDetails={() => setScreen("detail")}
+        onMessage={(message) => {
+          setMessages((current) => upsertMessage(current, message));
+          setBots((current) => current.map((bot) => bot.id === currentBot.id
+            ? { ...bot, messages: upsertMessage(bot.messages ?? [], message), unread: false }
+            : bot));
         }}
+        onSignedIn={() => void refreshBots()}
+        onOlder={addOlderMessages}
       />
     );
   } else {
@@ -255,7 +270,10 @@ export default function App() {
         error={error}
         onRefresh={() => void refreshBots()}
         onSelect={(bot) => void selectBot(bot)}
-        onFiles={openFiles}
+        onCreated={(bot) => {
+          setBots((current) => [...current.filter((item) => item.id !== bot.id), bot]);
+          void selectBot(bot);
+        }}
         onSignOut={() => void signOut()}
       />
     );
