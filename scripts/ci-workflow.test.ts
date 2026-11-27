@@ -89,8 +89,8 @@ describe("CI concurrency", () => {
     const run = (workflow.jobs.vitest.steps as { name?: string; run?: string; env?: Record<string, string> }[])
       .find((step) => step.name === "Run tests")!;
     expect(run.run).toContain("pnpm exec vitest run ${{ matrix.files }} --shard=${{ matrix.shard }}/${{ matrix.shards }} ");
-    expect(run.env?.OMB_VITEST_E2E).toBe("${{ matrix.e2e }}");
-    expect(run.env?.OMB_VITEST_SUBSET).toBe("${{ matrix.files }}");
+    expect(run.env?.FLUFFYBOT_VITEST_E2E).toBe("${{ matrix.e2e }}");
+    expect(run.env?.FLUFFYBOT_VITEST_SUBSET).toBe("${{ matrix.files }}");
     const { include } = vitestMatrix(["macos-latest", "ubuntu-latest", "windows-latest"]);
     for (const os of ["macos-latest", "ubuntu-latest", "windows-latest"]) {
       const shards = include.filter((entry) => entry.os === os);
@@ -133,39 +133,26 @@ describe("CI concurrency", () => {
     expect(delegated).not.toContain("/tasks/${peerThread.threadId}`");
   });
 
-  it("makes a release wait for its commit's CI gate before any draft", () => {
-    const release = parse(readFileSync(new URL("../.github/workflows/release.yml", import.meta.url), "utf8"));
-    expect(release.jobs.assemble.needs).toContain("ci");
-    expect(release.jobs.ci.needs).toBe("prepare");
-    expect(release.jobs.ci.permissions).toEqual({ actions: "write", contents: "write" });
-    const wait = release.jobs.ci.steps.find((step: { run?: string }) => step.run === "node scripts/release-ci.mjs");
-    expect(wait.if).toBe("${{ !inputs.ship_without_ci }}");
-    expect(wait.env).toMatchObject({ SHA: "${{ needs.prepare.outputs.sha }}", VERSION: "${{ needs.prepare.outputs.version }}" });
-    // The script reads ci.yml's gate by its job name.
+  it("names its gate job as scripts/release-ci.mjs reads it", () => {
     expect(readFileSync(new URL("./release-ci.mjs", import.meta.url), "utf8")).toContain(`job.name === "${workflow.jobs.gate.name}"`);
-    // The release lane is a branch, so its runs get their own concurrency group.
+  });
+
+  it("can be started by hand, as the version-bump workflow starts it", () => {
+    const bump = parse(readFileSync(new URL("../.github/workflows/prepare-release.yml", import.meta.url), "utf8"));
+    const commands = bump.jobs.prepare.steps.map((step: { run?: string }) => step.run);
+    expect(commands).toContain('gh workflow run ci.yml --ref "release/v$VERSION"');
     expect(workflow.on).toHaveProperty("workflow_dispatch");
   });
 
-  it("checks out every module the release gate imports", () => {
-    const release = parse(readFileSync(new URL("../.github/workflows/release.yml", import.meta.url), "utf8"));
-    const checkout = release.jobs.ci.steps.find((step: { uses?: string }) => step.uses?.startsWith("actions/checkout@"));
-    const sparse = (checkout.with["sparse-checkout"] as string).split("\n").map((line) => line.trim()).filter(Boolean);
-    const imports = [...readFileSync(new URL("./release-ci.mjs", import.meta.url), "utf8").matchAll(/^import .* from "\.\/([^"]+)";$/gm)]
-      .map((match) => `scripts/${match[1]}`);
-    expect(imports).toContain("scripts/ci-scope.mjs");
-    expect(sparse.sort()).toEqual(["scripts/release-ci.mjs", ...imports].sort());
-  });
-
-  it("builds the Windows Defender check's installer exactly as the release's Windows job does", () => {
-    const release = parse(readFileSync(new URL("../.github/workflows/release.yml", import.meta.url), "utf8"));
+  it("builds the Windows Defender check's installer exactly as the Windows packaging workflow does", () => {
+    const packaging = parse(readFileSync(new URL("../.github/workflows/package-win.yml", import.meta.url), "utf8"));
     const check = parse(readFileSync(new URL("../.github/workflows/windows-defender-check.yml", import.meta.url), "utf8"));
     type Step = { uses?: string; with?: unknown; run?: string; shell?: string };
     const toolchainToInstaller = (steps: Step[]) => steps.slice(1, steps.findIndex((step) => step.run === "pnpm package:win") + 1)
       .map(({ uses, with: inputs, run, shell }) => ({ uses, with: inputs, run, shell }));
     expect(toolchainToInstaller(check.jobs.check.steps).at(-1)?.run).toBe("pnpm package:win");
-    expect(toolchainToInstaller(check.jobs.check.steps)).toEqual(toolchainToInstaller(release.jobs.windows.steps));
-    expect(check.jobs.check["runs-on"]).toBe(release.jobs.windows["runs-on"]);
+    expect(toolchainToInstaller(check.jobs.check.steps)).toEqual(toolchainToInstaller(packaging.jobs.package.steps));
+    expect(check.jobs.check["runs-on"]).toBe(packaging.jobs.package["runs-on"]);
   });
 
   it("lets the scope read the previous commit's CI and a pull request's labels, and nothing more", () => {
@@ -174,7 +161,7 @@ describe("CI concurrency", () => {
     // Windows jobs when it carries the windows label.
     expect(workflow.jobs.static.permissions).toEqual({ contents: "read", actions: "read", "pull-requests": "read" });
     const scope = workflow.jobs.static.steps.find((step: { id?: string }) => step.id === "scope");
-    expect(scope.env).toEqual({ GH_TOKEN: "${{ github.token }}", OMB_CI_LINUX_IN_STATIC: "${{ runner.environment == 'self-hosted' }}" });
+    expect(scope.env).toEqual({ GH_TOKEN: "${{ github.token }}", FLUFFYBOT_CI_LINUX_IN_STATIC: "${{ runner.environment == 'self-hosted' }}" });
     for (const [name, job] of Object.entries(workflow.jobs) as [string, { permissions?: unknown }][]) {
       if (name !== "static") expect(job.permissions, name).toBeUndefined();
     }
@@ -189,7 +176,7 @@ describe("CI concurrency", () => {
     // The runner context exists only at step level, never in a job's env.
     expect(workflow.jobs.vitest.env).toBeUndefined();
     for (const step of [steps[tests]!, steps[report]!]) {
-      expect(step.env?.OMB_VITEST_RETRY_LOG).toBe("${{ runner.temp }}/vitest-retries.jsonl");
+      expect(step.env?.FLUFFYBOT_VITEST_RETRY_LOG).toBe("${{ runner.temp }}/vitest-retries.jsonl");
     }
     expect(readFileSync(new URL("../vite.config.ts", import.meta.url), "utf8")).toContain('runner: "./scripts/testing/ci-retry-runner.ts"');
   });
@@ -245,7 +232,7 @@ describe("CI concurrency", () => {
       ["steps.scope.outputs.build == 'true'", "pnpm exec vite build"],
     ]);
     expect(workflow.jobs.static.steps.some((step: { run?: string }) =>
-      step.run === "pnpm exec vitest run scripts/ci-scope.test.ts scripts/ci-linux-lanes.test.ts scripts/ci-workflow.test.ts scripts/testing/verification-docs.test.ts",
+      step.run === "pnpm exec vitest run scripts/ci-scope.test.ts scripts/ci-linux-lanes.test.ts scripts/ci-workflow.test.ts scripts/testing/verification-docs.test.ts scripts/old-names.test.ts",
     )).toBe(true);
     for (const [name, job] of Object.entries(workflow.jobs) as [string, { needs?: string | string[]; if?: string }][]) {
       if (["static", "gate"].includes(name)) continue;
@@ -298,13 +285,13 @@ describe("CI concurrency", () => {
 type Step = { id?: string; name?: string; if?: string; run?: string; uses?: string; shell?: string; env?: Record<string, string> };
 
 /** The contexts a run's static job is routed by: a pull request from `author`, a push, a merge group or a scheduled run. */
-function runContext({ boat = "on", event = "pull_request", actor = "milind-soni", triggering = actor, author = actor, head = "milind-soni/Dotbox" }: {
+function runContext({ boat = "on", event = "pull_request", actor = "milind-soni", triggering = actor, author = actor, head = "milind-soni/FluffyBot" }: {
   boat?: string | null; event?: string; actor?: string; triggering?: string; author?: string; head?: string | null;
 } = {}) {
   return {
     vars: boat === null ? {} : { BOAT_CI: boat },
     github: {
-      event_name: event, actor, triggering_actor: triggering, repository: "milind-soni/Dotbox", repository_owner: "milind-soni",
+      event_name: event, actor, triggering_actor: triggering, repository: "milind-soni/FluffyBot", repository_owner: "milind-soni",
       event: event === "pull_request" ? { pull_request: { user: { login: author }, head: { repo: head === null ? null : { full_name: head } } } } : {},
     },
   };
@@ -330,8 +317,8 @@ describe("CI on Boat", () => {
   it.each([
     ["while BOAT_CI is not set", { boat: null }, 15],
     ["while BOAT_CI is off", { boat: "off" }, 15],
-    ["for a fork's pull request", { head: "someone/Dotbox", author: "someone", actor: "someone" }, 45],
-    ["for a fork's pull request the owner started", { head: "someone/Dotbox", author: "someone" }, 45],
+    ["for a fork's pull request", { head: "someone/FluffyBot", author: "someone", actor: "someone" }, 45],
+    ["for a fork's pull request the owner started", { head: "someone/FluffyBot", author: "someone" }, 45],
     ["for a deleted fork's pull request", { head: null }, 45],
     ["for a teammate's pull request on this repository", { author: "teammate", actor: "teammate" }, 45],
     ["for the owner's pull request that a teammate pushed to", { actor: "teammate" }, 45],
@@ -351,7 +338,7 @@ describe("CI on Boat", () => {
       "${{ !cancelled() && steps.scope.outputs.linux_lanes }}", "failure() && steps.scope.outputs.linux_lanes",
     ]);
     const lanes = boatOnly.find((step) => step.run === "node scripts/ci-linux-lanes.mjs")!;
-    expect(lanes.env).toMatchObject({ OMB_CI_LINUX_LANES: "${{ steps.scope.outputs.linux_lanes }}", LANG: "C.UTF-8", LC_ALL: "C.UTF-8", TZ: "UTC" });
+    expect(lanes.env).toMatchObject({ FLUFFYBOT_CI_LINUX_LANES: "${{ steps.scope.outputs.linux_lanes }}", LANG: "C.UTF-8", LC_ALL: "C.UTF-8", TZ: "UTC" });
     expect(lanes.shell).toBe("setpriv --inh-caps=-all --ambient-caps=-all -- env -u DISPLAY -u XAUTHORITY bash --noprofile --norc -eo pipefail {0}");
     expect(boatOnly.find((step) => step.run?.startsWith("sudo rm -f "))!.run).toContain("/usr/bin/bwrap");
     // The same report and artifact as the vitest and behavior-evals jobs.

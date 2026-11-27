@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { filterCustomModels, partitionCustomModels, suggestedModels } from "./custom-models";
+import { filterCustomModels, matchesModelQuery, partitionCustomModels, suggestedModels } from "./custom-models";
 
 const rows = [
   { id: "omlx::gemma-4-31b-it-bf16", label: "gemma-4-31b-it-bf16 (oMLX)", loaded: true },
@@ -20,6 +20,20 @@ describe("filterCustomModels", () => {
 
   it("treats blank search as no filter", () => {
     expect(filterCustomModels(rows, "  ")).toEqual(rows);
+  });
+
+  it("ignores case, spaces and punctuation", () => {
+    expect(filterCustomModels(rows, "glm5.2").map((row) => row.id)).toEqual(["omlx::GLM-5.2-fp8"]);
+    expect(filterCustomModels(rows, "Gemma 4 31b").map((row) => row.id)).toEqual(["omlx::gemma-4-31b-it-bf16"]);
+    expect(filterCustomModels(rows, "llama 3.2").map((row) => row.id)).toEqual(["ollama::llama3.2:latest"]);
+    expect(filterCustomModels(rows, "llama 3.3")).toEqual([]);
+  });
+
+  it("matches the provider", () => {
+    const listed = [{ id: "google/gemini-4-neon", label: "Gemini 4 Neon", provider: "GMI Cloud" }, { id: "openai/gpt-6-astra", label: "GPT-6 Astra" }];
+    expect(filterCustomModels(listed, "gmi").map((row) => row.id)).toEqual(["google/gemini-4-neon"]);
+    expect(matchesModelQuery("gpt6", ["GPT-6 Astra"])).toBe(true);
+    expect(matchesModelQuery("gpt 6 astra", ["openai/gpt-6-astra"])).toBe(true);
   });
 });
 

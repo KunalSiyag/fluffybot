@@ -43,7 +43,7 @@ export const LINUX_CUA_RELEASE = Object.freeze({
   maxExpandedBytes: 128 * MIB,
 });
 
-// Pin the complete upstream archive shape, even though Dotbox extracts
+// Pin the complete upstream archive shape, even though FluffyBot extracts
 // only the two CLI runtime files. A release that silently grows a new native
 // payload must receive an explicit review and checksum update first.
 const ARCHIVE_MEMBERS = Object.freeze({
@@ -428,7 +428,7 @@ async function readVerifiedArchive({
   let bytes;
   try {
     const response = await fetchImpl(LINUX_CUA_RELEASE.url, {
-      headers: { "user-agent": "Dotbox-packager" },
+      headers: { "user-agent": "FluffyBot-packager" },
       signal: controller.signal,
     });
     if (!response?.ok) {
@@ -496,7 +496,7 @@ export async function stageLinuxCua({
     rootDirectory,
     "node_modules",
     ".cache",
-    "openmausbot",
+    "fluffybot",
     LINUX_CUA_RELEASE.archiveName,
   );
   const archive = await readVerifiedArchive({

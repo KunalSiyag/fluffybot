@@ -2,11 +2,12 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 
+import { CLI_NAME } from "./cli-name.ts";
 import {
   currentUser, launchdPlist, sentinelCommand, sentinelLaunchdPlist, sentinelServicePlan, sentinelSystemdService, sentinelSystemdTimer,
   servicePlan, shippedSentinelCli, systemdUnit, unstableInstallWarning,
 } from "./service-unit.ts";
-import { defaultSentinelOut, outRefusal } from "./sentinel/paths.ts";
+import { adoptLegacySentinelState, defaultSentinelOut, outRefusal } from "./sentinel/paths.ts";
 
 export interface ServiceInstallInput {
   action: "install" | "uninstall";
@@ -48,9 +49,9 @@ export function runServiceCommand(input: ServiceInstallInput, io: ServiceIo): nu
   const platform = input.platform ?? process.platform;
   const home = input.home ?? homedir();
   if (input.sentinel) return runSentinelService(input, platform, home, io);
-  const plan = servicePlan(platform, input.dataDir, home);
+  const plan = servicePlan(platform, input.dataDir, home, input.exists ?? existsSync);
   if (!plan) {
-    io.error("services are written for Linux (systemd) and macOS (launchd); on Windows, use Task Scheduler to run `openmausbot serve` at startup");
+    io.error(`services are written for Linux (systemd) and macOS (launchd); on Windows, use Task Scheduler to run \`${CLI_NAME} serve\` at startup`);
     return 1;
   }
   if (input.action === "uninstall") {
@@ -82,8 +83,8 @@ export function runServiceCommand(input: ServiceInstallInput, io: ServiceIo): nu
   for (const line of plan.activate) io.log(`  ${line}`);
   io.log("");
   if (input.domain && platform === "linux") io.log("the unit grants Caddy the capability for ports 80 and 443, so no setcap is needed under the service");
-  io.log(`logs: ${platform === "darwin" ? `${input.dataDir}/logs/service.log` : "journalctl -u openmausbot -f"}`);
-  io.log(`change options later by running \`openmausbot service install\` again with the new ones, then: ${platform === "darwin" ? plan.activate[1] : "sudo systemctl daemon-reload && sudo systemctl restart openmausbot"}`);
+  io.log(`logs: ${platform === "darwin" ? `${input.dataDir}/logs/service.log` : "journalctl -u fluffybot -f"}`);
+  io.log(`change options later by running \`${CLI_NAME} service install\` again with the new ones, then: ${platform === "darwin" ? plan.activate[1] : "sudo systemctl daemon-reload && sudo systemctl restart fluffybot"}`);
   return 0;
 }
 
@@ -97,13 +98,13 @@ function bundleHasSentinel(script: string): boolean {
 
 function runSentinelService(input: ServiceInstallInput, platform: NodeJS.Platform, home: string, io: ServiceIo): number {
   const out = input.sentinelOut ?? defaultSentinelOut(input.dataDir, platform, home, input.env ?? process.env);
-  const plan = sentinelServicePlan(platform, out, home);
+  const plan = sentinelServicePlan(platform, out, home, input.exists ?? existsSync);
   if (!plan) {
     // printed for the person to run, never executed: /TR takes the whole
     // command line as one argument, with its own quotes escaped
     const command = sentinelCommand({ ...input, out }).map((arg) => `\\"${arg}\\"`).join(" ");
     io.error("services are written for Linux (systemd) and macOS (launchd); on Windows, use Task Scheduler to run Sentinel every two minutes:");
-    io.error(`  schtasks /Create /SC MINUTE /MO 2 /TN "Dotbox Sentinel" /TR "${command}"`);
+    io.error(`  schtasks /Create /SC MINUTE /MO 2 /TN "FluffyBot Sentinel" /TR "${command}"`);
     return 1;
   }
   if (input.action === "uninstall") {
@@ -137,6 +138,7 @@ function runSentinelService(input: ServiceInstallInput, platform: NodeJS.Platfor
     io.error(error instanceof Error ? error.message : String(error));
     return 1;
   }
+  if (!input.sentinelOut) adoptLegacySentinelState(out);
   // launchd opens the log itself and will not create its folder
   mkdirSync(out, { recursive: true, mode: 0o700 });
   for (const file of plan.files) {
@@ -148,7 +150,7 @@ function runSentinelService(input: ServiceInstallInput, platform: NodeJS.Platfor
   for (const line of plan.activate) io.log(`  ${line}`);
   io.log("");
   io.log(`issues: ${join(out, "issues.jsonl")}`);
-  io.log(`logs: ${platform === "darwin" ? join(out, "sentinel.log") : "journalctl --user -u openmausbot-sentinel"}`);
-  io.log("after an app update or a Node upgrade, check the schedule still points at both: openmausbot sentinel --check-install");
+  io.log(`logs: ${platform === "darwin" ? join(out, "sentinel.log") : "journalctl --user -u fluffybot-sentinel"}`);
+  io.log(`after an app update or a Node upgrade, check the schedule still points at both: ${CLI_NAME} sentinel --check-install`);
   return 0;
 }

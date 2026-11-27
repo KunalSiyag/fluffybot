@@ -40,11 +40,11 @@ describe("a bot's ask to turn on what it needs from the person's computer", () =
     expect(markup).not.toContain("Allow once");
   });
 
-  it("when the app there is the fix, links to it instead of a Turn on that can't work", () => {
+  it("when the app there is the fix, says so without a Turn on that can't work, and links nowhere while there is no download page", () => {
     const markup = panel(ask({ reason: "closed" }));
-    expect(markup).toContain("Dotbox isn&#x27;t open on your PC. Open it there and Scout carries on.");
-    expect(markup).toContain('href="https://www.openmausbot.com/download"');
-    expect(markup).toContain(">Get Dotbox</a>");
+    expect(markup).toContain("FluffyBot isn&#x27;t open on your PC. Open it there and Scout carries on.");
+    expect(markup).not.toContain("<a ");
+    expect(markup).toContain(">Not now</button>");
     expect(markup).not.toContain(">Turn on</button>");
   });
 

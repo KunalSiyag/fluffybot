@@ -120,7 +120,7 @@ describe("adapter over the agent channel", () => {
   });
 
   async function start({ openShellFails = false } = {}) {
-    const sandbox: AgentboxSandbox = { id: "sbx-1", status: "running", task_status: "running", metadata: { dotbox: "1", boat_id: BOX, boat_name: "bot" } };
+    const sandbox: AgentboxSandbox = { id: "sbx-1", status: "running", task_status: "running", metadata: { fluffybot: "1", boat_id: BOX, boat_name: "bot" } };
     const client = {
       getAgent: async () => ({ id: "t", slug: "t", idc: "x", runtime: "sandbox", template_build_status: "ready" }),
       launch: async () => { throw new Error("unused"); },
@@ -167,7 +167,7 @@ describe("adapter over the agent channel", () => {
     const { adapter, call } = await start();
     expect(JSON.parse((await call("GET", `/sandboxes/${BOX}`)).text).sandbox.state).toBe("ready");
     await adapter.settle();
-    expect(calls).toEqual(["getSandbox", "closeShell", expect.stringMatching(/^upload \/tmp\/dotbox-agentd-[0-9a-f]{12}\.cjs$/), "openShell", "connect wss://sandbox.example/shell/connect data-plane-token"]);
+    expect(calls).toEqual(["getSandbox", "closeShell", expect.stringMatching(/^upload \/tmp\/fluffybot-agentd-[0-9a-f]{12}\.cjs$/), "openShell", "connect wss://sandbox.example/shell/connect data-plane-token"]);
     expect(adapter.snapshot().channels).toEqual(["sbx-1"]);
     calls.length = 0;
 

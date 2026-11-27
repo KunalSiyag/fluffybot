@@ -19,7 +19,7 @@ import {
   withoutDesktopCompanionAccess,
 } from "./desktop-companion-client.mjs";
 
-const token = `omb_${"a".repeat(43)}`;
+const token = `fluffybot_${"a".repeat(43)}`;
 // The one opaque label the control plane puts in front of a managed domain.
 const LABEL = "c-0123456789abcdef0123456789abcdef";
 const deviceId = "123e4567-e89b-12d3-a456-426614174000";
@@ -43,11 +43,11 @@ afterEach(async () => {
 describe("desktop companion endpoint", () => {
   it("preserves the local-origin boundary while marking companion client mode", () => {
     expect(desktopCompanionRendererArguments("http://127.0.0.1:8799", null)).toEqual([
-      "--omb-local-origin=http://127.0.0.1:8799",
+      "--fluffybot-local-origin=http://127.0.0.1:8799",
     ]);
     expect(desktopCompanionRendererArguments("http://127.0.0.1:8798", access)).toEqual([
-      "--omb-local-origin=http://127.0.0.1:8798",
-      "--openmausbot-remote-client",
+      "--fluffybot-local-origin=http://127.0.0.1:8798",
+      "--fluffybot-remote-client",
     ]);
   });
 
@@ -119,6 +119,9 @@ describe("desktop companion endpoint", () => {
 
     expect(desktopCompanionAccess({ [DESKTOP_COMPANION_FIELD]: access })).toEqual(access);
     expect(desktopCompanionAccess({ [DESKTOP_COMPANION_FIELD]: { ...access, token: "bad" } })).toBeNull();
+    const pairedBeforeTheRename = { ...access, token: `omb_${"b".repeat(43)}` };
+    expect(desktopCompanionAccess({ [DESKTOP_COMPANION_FIELD]: pairedBeforeTheRename })).toEqual(pairedBeforeTheRename);
+    expect(desktopCompanionAccess({ [DESKTOP_COMPANION_FIELD]: { ...access, token: `omb_pair_${"b".repeat(43)}` } })).toBeNull();
     expect(withDesktopCompanionAccess({ existing: true }, access)).toEqual({
       existing: true,
       [DESKTOP_COMPANION_FIELD]: access,
@@ -198,7 +201,7 @@ describe("desktop companion pairing", () => {
         requestId: "request-https-03",
         fetchImpl,
       }),
-    ).rejects.toThrow("Dotbox HTTPS companion address");
+    ).rejects.toThrow("FluffyBot HTTPS companion address");
     expect(fetchImpl).toHaveBeenCalledTimes(2);
   });
 
@@ -228,7 +231,7 @@ describe("desktop companion loopback relay", () => {
   });
 
   it("serves the UI only on loopback and never includes the bearer in the page", async () => {
-    const directory = fs.mkdtempSync(path.join(os.tmpdir(), "omb-desktop-client-"));
+    const directory = fs.mkdtempSync(path.join(os.tmpdir(), "fluffybot-desktop-client-"));
     tempDirs.push(directory);
     fs.writeFileSync(path.join(directory, "index.html"), "<h1>Remote client</h1>");
     const relay = await startDesktopCompanionRelay({ access, staticDir: directory, ports: [0] });
@@ -349,7 +352,7 @@ describe("desktop companion loopback relay", () => {
   });
 
   it("answers a request target that is not a URL with 400 and keeps serving", async () => {
-    const directory = fs.mkdtempSync(path.join(os.tmpdir(), "omb-desktop-client-"));
+    const directory = fs.mkdtempSync(path.join(os.tmpdir(), "fluffybot-desktop-client-"));
     tempDirs.push(directory);
     fs.writeFileSync(path.join(directory, "index.html"), "<h1>Remote client</h1>");
     const relay = await startDesktopCompanionRelay({ access, staticDir: directory, ports: [0] });

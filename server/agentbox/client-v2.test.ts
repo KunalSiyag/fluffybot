@@ -1,7 +1,9 @@
+import { readFileSync } from "node:fs";
+
 import { describe, expect, it } from "vitest";
 
 import { AgentboxError } from "./client.ts";
-import { AgentboxV2Client } from "./client-v2.ts";
+import { AgentboxV2Client, templateBody } from "./client-v2.ts";
 import { createFakeAgentboxV2, FAKE_V2_BASE, FAKE_V2_DOMAIN } from "./fake-agentbox-v2.ts";
 
 function setup() {
@@ -18,7 +20,7 @@ function setup() {
   return { fake, client, slept };
 }
 
-async function launched(fake: ReturnType<typeof createFakeAgentboxV2>, client: AgentboxV2Client, metadata: Record<string, string> = { dotbox: "1" }) {
+async function launched(fake: ReturnType<typeof createFakeAgentboxV2>, client: AgentboxV2Client, metadata: Record<string, string> = { fluffybot: "1" }) {
   const { taskId } = await client.launch(fake.templateName, { idcName: "us-central-iowa16", metadata });
   await client.getSandbox(taskId); // settles provisioning -> running in the fake
   return taskId;
@@ -57,7 +59,7 @@ describe("Agentbox v2 REST client", () => {
     const { taskId } = await client.launch(fake.templateName, {
       idcName: "us-central-iowa16",
       templateId: fake.template.id,
-      metadata: { dotbox: "1", boat_id: "bx_23456789", boat_name: "test" },
+      metadata: { fluffybot: "1", boat_id: "bx_23456789", boat_name: "test" },
     });
     const [create] = fake.callsTo("POST", /^\/sandboxes$/);
     expect(create.body).toMatchObject({
@@ -66,16 +68,16 @@ describe("Agentbox v2 REST client", () => {
       timeout: 86_400,
       auto_pause: true,
       secure: false,
-      metadata: { dotbox: "1", boat_id: "bx_23456789", boat_name: "test" },
+      metadata: { fluffybot: "1", boat_id: "bx_23456789", boat_name: "test" },
     });
-    expect(create.idempotencyKey).toBe("dotbox-launch-bx_23456789");
+    expect(create.idempotencyKey).toBe("fluffybot-launch-bx_23456789");
     expect(taskId).toBe("sb-1");
   });
 
   it("repeats a launch after a 5xx and the same key replays the first sandbox", async () => {
     const { fake, client } = setup();
     fake.failNext("POST /sandboxes", 502);
-    const metadata = { dotbox: "1", boat_id: "bx_abcdefgh" };
+    const metadata = { fluffybot: "1", boat_id: "bx_abcdefgh" };
     const first = await client.launch(fake.templateName, { idcName: "us-central-iowa16", metadata });
     expect(first.taskId).toBe("sb-1");
     expect(fake.callsTo("POST", /^\/sandboxes$/)).toHaveLength(2);
@@ -97,13 +99,13 @@ describe("Agentbox v2 REST client", () => {
 
   it("unwraps the sandbox detail envelope and lists with metadata filters", async () => {
     const { fake, client } = setup();
-    const taskId = await launched(fake, client, { dotbox: "1", boat_id: "bx_listtest" });
+    const taskId = await launched(fake, client, { fluffybot: "1", boat_id: "bx_listtest" });
     const detail = await client.getSandbox(taskId);
     expect(detail).toMatchObject({ id: taskId, status: "running", task_status: "running", sandbox_key: "i00000000000000000001", domain: FAKE_V2_DOMAIN });
-    const page = await client.listSandboxes({ metadata: { dotbox: "1", boat_id: "bx_listtest" }, page: 1, pageSize: 5 });
+    const page = await client.listSandboxes({ metadata: { fluffybot: "1", boat_id: "bx_listtest" }, page: 1, pageSize: 5 });
     expect(page.items).toHaveLength(1);
     expect(page.items[0]).toMatchObject({ id: taskId, status: "running" });
-    expect(fake.callsTo("GET", /^\/sandboxes$/).at(-1)?.query).toMatchObject({ "metadata[dotbox]": "1", "metadata[boat_id]": "bx_listtest", page: "1", page_size: "5" });
+    expect(fake.callsTo("GET", /^\/sandboxes$/).at(-1)?.query).toMatchObject({ "metadata[fluffybot]": "1", "metadata[boat_id]": "bx_listtest", page: "1", page_size: "5" });
     const empty = await client.listSandboxes({ metadata: { boat_id: "bx_nope" } });
     expect(empty.items).toEqual([]);
   });
@@ -123,7 +125,7 @@ describe("Agentbox v2 REST client", () => {
     expect(execCall.authorization).toBeNull();
     expect(execCall.query).toMatchObject({ wait: "true", wait_timeout_seconds: "25" });
     expect(execCall.body).toEqual({ action: "exec", parameters: { command: "echo hi" } });
-    expect(execCall.idempotencyKey).toMatch(/^dotbox-exec-/);
+    expect(execCall.idempotencyKey).toMatch(/^fluffybot-exec-/);
 
     const slow = await client.execute(taskId, "slow", { waitTimeoutSeconds: 1 });
     expect(slow.accepted).toBe(true);
@@ -203,11 +205,11 @@ describe("Agentbox v2 REST client", () => {
     const { fake, client } = setup();
     const taskId = await launched(fake, client);
     fake.snapshotSettleAfter = 1;
-    const created = await client.createSnapshot(taskId, { dotbox: "1", boat_id: "bx_23456789" }, "dotbox-snapshot-k1");
-    expect(created).toMatchObject({ status: "creating", idc: "us-central-iowa16", metadata: { dotbox: "1", boat_id: "bx_23456789" } });
+    const created = await client.createSnapshot(taskId, { fluffybot: "1", boat_id: "bx_23456789" }, "fluffybot-snapshot-k1");
+    expect(created).toMatchObject({ status: "creating", idc: "us-central-iowa16", metadata: { fluffybot: "1", boat_id: "bx_23456789" } });
     const [post] = fake.callsTo("POST", /^\/snapshots$/);
-    expect(post.body).toEqual({ sandbox_id: taskId, metadata: { dotbox: "1", boat_id: "bx_23456789" } });
-    expect(post.idempotencyKey).toBe("dotbox-snapshot-k1");
+    expect(post.body).toEqual({ sandbox_id: taskId, metadata: { fluffybot: "1", boat_id: "bx_23456789" } });
+    expect(post.idempotencyKey).toBe("fluffybot-snapshot-k1");
     expect((await client.getSnapshot(created.id)).status).toBe("ready");
     const listed = await client.listSnapshots({ page: 1, pageSize: 50 });
     expect(listed).toMatchObject({ total: 1, page: 1, page_size: 50 });
@@ -222,10 +224,36 @@ describe("Agentbox v2 REST client", () => {
     const { fake, client } = setup();
     const source = await launched(fake, client);
     const snapshot = await client.createSnapshot(source, {}, "k");
-    await client.launch(fake.templateName, { snapshotId: snapshot.id, idcName: "us-central-iowa16", idempotencyKey: "dotbox-restore-x", metadata: { dotbox: "1", boat_id: "bx_23456789" } });
+    await client.launch(fake.templateName, { snapshotId: snapshot.id, idcName: "us-central-iowa16", idempotencyKey: "fluffybot-restore-x", metadata: { fluffybot: "1", boat_id: "bx_23456789" } });
     const restore = fake.callsTo("POST", /^\/sandboxes$/).at(-1)!;
     expect(restore.body).toMatchObject({ snapshot_id: snapshot.id, idc_name: "us-central-iowa16" });
-    expect(restore.idempotencyKey).toBe("dotbox-restore-x");
+    expect(restore.idempotencyKey).toBe("fluffybot-restore-x");
     await expect(client.deleteSnapshot(snapshot.id)).rejects.toMatchObject({ status: 409 });
+  });
+});
+
+describe("the bots' computer Template", () => {
+  const spec = { name: "fluffybot-desktop", image: "docker.io/example/fluffybot-sandbox:1", idc: "us-central-iowa16", product: "gmi.sandbox.medium" };
+
+  it("is left alone when the account already has it", async () => {
+    const { fake, client } = setup();
+    await expect(client.ensureTemplate(spec)).resolves.toBe("exists");
+    expect(fake.callsTo("POST", /^\/templates$/)).toHaveLength(0);
+  });
+
+  it("is registered once in an account that has none, and a retry makes no second one", async () => {
+    const { fake, client } = setup();
+    const fresh = { ...spec, name: "fluffybot-desktop-new" };
+    await expect(client.ensureTemplate(fresh)).resolves.toBe("registered");
+    const [call] = fake.callsTo("POST", /^\/templates$/);
+    expect(call!.body).toEqual(templateBody(fresh));
+    expect(call!.idempotencyKey).toMatch(/^fluffybot-template-[0-9a-f]{32}$/);
+    await expect(client.ensureTemplate(fresh)).resolves.toBe("exists");
+    await expect(client.getAgent(fresh.name)).rejects.toMatchObject({ status: 409 });
+  });
+
+  it("is the one sandbox/gmi-template.json describes", () => {
+    const documented = JSON.parse(readFileSync(new URL("../../sandbox/gmi-template.json", import.meta.url), "utf8"));
+    expect(templateBody({ ...spec, image: documented.build.source.image })).toEqual(documented);
   });
 });

@@ -63,7 +63,7 @@ test("talkPanelBounds sits the box bottom-centre of the work area, clamped", () 
 test("the constants are frozen and carry the spec's values", () => {
   assert.deepEqual(TALK_PANEL, { width: 400, margin: 24, minHeight: 56, maxHeight: 240, fadeMs: 180 });
   assert.ok(Object.isFrozen(TALK_PANEL) && Object.isFrozen(TALK_LABELS));
-  assert.equal(TALK_LABELS["needs-you"], "MausBot needs you · Open chat");
+  assert.equal(TALK_LABELS["needs-you"], "FluffyBot needs you · Open chat");
   assert.equal(TALK_LABELS["still-working"], "Still working · Open chat");
   assert.equal(TALK_LABELS.error, "");
 });
@@ -272,7 +272,7 @@ test("the box takes the app's skin, light or dark, over macOS's appearance, and 
   assert.equal(made[0].webContents.scripts.at(-1), "fadeOut()", "a closed box is not painted");
 
   const html = talkPanelHtml("AAAA");
-  assert.match(html, /body\{color-scheme:dark;--panel:#111111f5;/);
+  assert.match(html, /body\{color-scheme:dark;--panel:#101119f5;/);
   assert.match(html, /body\.light\{color-scheme:light;--panel:#f7f7f7f5;/);
   assert.match(html, /@media \(prefers-color-scheme: light\)\{body:not\(\.dark\)\{color-scheme:light;--panel:#f7f7f7f5;/);
   assert.match(html, /document\.body\.className=\["on",view\.state,view\.theme\]/);

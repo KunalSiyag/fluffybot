@@ -1,20 +1,26 @@
 # Terminal setup
 
-Install [Node.js](https://nodejs.org/) 24 or newer, then choose either way to run OpenMausBot:
+## Install
+
+Install [Node.js](https://nodejs.org/) 24 or newer. FluffyBot is not published to npm, so the command comes from a checkout of this repository. Run it from the checkout:
 
 ```sh
-# Install once, then use the short command:
-npm install -g openmausbot
-openmausbot
+pnpm install
+pnpm fluffybot            # the same program as `fluffybot`; `pnpm fluffybot setup` is `fluffybot setup`
 ```
 
-Or, without a global install:
+Or assemble the `fluffybot` package and install it, so the short command is on your `PATH`:
 
 ```sh
-npx openmausbot
+pnpm build:server && pnpm exec vite build && node scripts/build-npm-package.mjs
+cd release/npm && npm pack        # writes fluffybot-<version>.tgz
+npm install -g ./fluffybot-<version>.tgz
+fluffybot
 ```
 
-Use the same command next time. The first launch guides you through setup; later launches reuse your saved AI connection and phone-access choice. `openmausbot start` is the same as the bare command. If that workspace is already running, OpenMausBot opens it instead of starting a second server.
+The command is named `fluffybot` (`fluffybot` runs the same program) and its data lives in `~/.fluffybot`; the rest of this page writes it that way.
+
+Use the same command next time. The first launch guides you through setup; later launches reuse your saved AI connection and phone-access choice. `fluffybot start` is the same as the bare command. If that workspace is already running, FluffyBot opens it instead of starting a second server.
 
 ## First launch
 
@@ -37,40 +43,40 @@ A phone cannot connect to this computer's `localhost` address. The harness also 
 
 Choose one connection method:
 
-- **Managed HTTPS address:** setup asks explicit permission for a public endpoint through Cloudflare and a possible connector download. Device pairing protects chat and settings; the pairing page and basic server identity remain publicly reachable. Sign in to an **OpenMausBot account** using an emailed code, or reuse this machine's saved account. This account is separate from ChatGPT, Claude, or an API-provider account. The connection stays active while OpenMausBot runs.
+- **Managed HTTPS address:** needs an account service (`cloudflare/control-plane`). FluffyBot runs none, so this choice works only when `FLUFFYBOT_CONTROL_PLANE_URL` names one you run. Setup asks explicit permission for a public endpoint through Cloudflare and a possible connector download. Device pairing protects chat and settings; the pairing page and basic server identity remain publicly reachable. Sign in to an **FluffyBot account** using an emailed code, or reuse this machine's saved account. This account is separate from ChatGPT, Claude, or an API-provider account. The connection stays active while FluffyBot runs.
 - **Existing Tailscale:** both computer and phone must already be signed in to the same tailnet, with HTTPS certificates enabled. Setup asks before enabling HTTPS serving to that tailnet; it does not install or sign in to Tailscale for you.
-- **Existing HTTPS address (advanced):** supply the origin of a reverse proxy you already configured, such as `https://maus.example.com`. Do not paste a password, path, query, or pairing code. Entering an address does not create the proxy or open a LAN listener.
+- **Existing HTTPS address (advanced):** supply the origin of a reverse proxy you already configured, such as `https://fluffybot.example.com`. Do not paste a password, path, query, or pairing code. Entering an address does not create the proxy or open a LAN listener.
 
 After the connection is ready:
 
-- **iPhone/iPad:** scan the QR with Camera to open Safari. If you already have the OpenMausBot iOS app, use its pairing scanner or paste the full link there.
-- **Android:** the QR is an app link, so scan it inside the OpenMausBot app. To use a browser instead, open the web address printed above it and type the code.
+- **In a browser:** scan the QR with the phone's camera, or open the web address printed above it and type the code.
+- **In the FluffyBot phone app** (`apps/phone`): on its sign-in screen, paste the pairing link or choose **Scan pairing QR**.
 
 Choose **Connect** on the phone. Scanning alone is not a successful pairing. The code is private, single-use, and expires after five minutes. Guided phone pairing grants client access for chat and approvals, not settings or pairing administration.
 
-If the workspace starts but its HTTPS check fails, the local workspace remains usable and no phone code is created. Fix the connection and run `openmausbot pair` in another terminal to try again. A missing account, connector, or Tailscale prerequisite can prevent startup; follow the printed error, or use `openmausbot --local`. To add phone access after skipping it, stop the server, run `openmausbot setup`, then start it again.
+If the workspace starts but its HTTPS check fails, the local workspace remains usable and no phone code is created. Fix the connection and run `fluffybot pair` in another terminal to try again. A missing account, connector, or Tailscale prerequisite can prevent startup; follow the printed error, or use `fluffybot --local`. To add phone access after skipping it, stop the server, run `fluffybot setup`, then start it again.
 
 ## Commands
 
-The examples below assume a global install; prefix them with `npx` otherwise.
+The examples below assume the installed command; from a checkout, write `pnpm fluffybot` in place of `fluffybot`.
 
 | Command | Use |
 | --- | --- |
-| `openmausbot` | Set up once, then start with saved settings. |
-| `openmausbot setup` | Revisit AI and optional phone setup, save, and exit without starting. This is not a reset. |
-| `openmausbot --no-open` | Start without opening a browser. |
-| `openmausbot --local` | Ignore saved remote access for this launch; keep the saved choice for next time. |
-| `openmausbot --no-pair` | Suppress phone setup prompts and pairing invitations. This does **not** turn off saved remote access; use `--local` for that. |
-| `openmausbot pair` | Create another phone invitation while the configured workspace and HTTPS connection are running. |
-| `openmausbot sessions` | List paired devices; `openmausbot sessions revoke ID` signs one out. |
-| `openmausbot serve` | Start without onboarding prompts or automatic browser opening; specify remote-access flags explicitly for a service. |
-| `openmausbot login` | Sign in to an OpenMausBot account for `--tunnel`; this does not sign in to an AI provider or start the tunnel. |
+| `fluffybot` | Set up once, then start with saved settings. |
+| `fluffybot setup` | Revisit AI and optional phone setup, save, and exit without starting. This is not a reset. |
+| `fluffybot --no-open` | Start without opening a browser. |
+| `fluffybot --local` | Ignore saved remote access for this launch; keep the saved choice for next time. |
+| `fluffybot --no-pair` | Suppress phone setup prompts and pairing invitations. This does **not** turn off saved remote access; use `--local` for that. |
+| `fluffybot pair` | Create another phone invitation while the configured workspace and HTTPS connection are running. |
+| `fluffybot sessions` | List paired devices; `fluffybot sessions revoke ID` signs one out. |
+| `fluffybot serve` | Start without onboarding prompts or automatic browser opening; specify remote-access flags explicitly for a service. |
+| `fluffybot login` | Sign in to a FluffyBot account for `--tunnel`; this does not sign in to an AI provider or start the tunnel. |
 
 `start` accepts the same server options as `serve`, including `--port`, `--data-dir`, `--tailscale`, `--tunnel`, and `--public-url`. Keep using your custom data directory and port when starting or pairing:
 
 ```sh
-openmausbot setup --data-dir /path/to/omb-data --port 8799
-openmausbot --data-dir /path/to/omb-data --port 8799
+fluffybot setup --data-dir /path/to/fluffybot-data --port 8799
+fluffybot --data-dir /path/to/fluffybot-data --port 8799
 ```
 
 Setup needs an interactive terminal. Later starts can run without one once setup is complete. Stop a running server before changing its setup or access mode: `--local` does not turn off a remote connection belonging to a server that is already running. You do not need to delete configuration, bots, or conversations to reconfigure it.
@@ -79,6 +85,6 @@ Setup needs an interactive terminal. Later starts can run without one once setup
 
 API keys are hidden while typed or pasted. New API connections save their key in the data directory's `config.json` as **plaintext, not encrypted**, with owner-only permissions (`0600`) on Unix. Managed-access account credentials in `tunnel-account.json` are also plaintext with `0600` permissions on Unix. Keep these files and backups private. Native provider sign-in credentials are managed by the provider's own CLI.
 
-Ctrl-C during AI setup leaves unsaved OMB changes unapplied. Installations and provider sign-ins already completed remain available. Ctrl-C during the later phone step keeps the AI setup you already saved, exits without starting a server, and does not undo an account sign-in already completed. Run `openmausbot setup` to continue; no destructive reset is needed.
+Ctrl-C during AI setup leaves unsaved FluffyBot changes unapplied. Installations and provider sign-ins already completed remain available. Ctrl-C during the later phone step keeps the AI setup you already saved, exits without starting a server, and does not undo an account sign-in already completed. Run `fluffybot setup` to continue; no destructive reset is needed.
 
 For remote access and background deployment options, see [self-hosting](self-hosting.md) and [the VPS guide](deploy-vps.md).

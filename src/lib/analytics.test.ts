@@ -52,6 +52,10 @@ const ph = vi.hoisted(() => {
 });
 vi.mock("posthog-js", () => ph.module());
 
+// A build with a PostHog project of its own; "without a project token" below is the build FluffyBot ships.
+const TOKEN_ENV = "VITE_FLUFFYBOT_POSTHOG_TOKEN";
+vi.stubEnv(TOKEN_ENV, "phc_test");
+
 // The suite runs on the node environment, which has no localStorage.
 const store = new Map<string, string>();
 const baseStorage = {
@@ -63,7 +67,7 @@ vi.stubGlobal("localStorage", baseStorage);
 
 beforeEach(() => {
   store.clear();
-  store.set("omb-analytics-opt-out", "0");
+  store.set("fluffybot-analytics-opt-out", "0");
   ph.loads = 0;
   ph.fail = false;
   ph.initThrows = false;
@@ -107,9 +111,9 @@ describe("optAction", () => {
 
 describe("the stored choice", () => {
   it("is off for a fresh install, and on once opted in", () => {
-    store.delete("omb-analytics-opt-out");
+    store.delete("fluffybot-analytics-opt-out");
     expect(analyticsEnabled()).toBe(false);
-    store.set("omb-analytics-opt-out", "0");
+    store.set("fluffybot-analytics-opt-out", "0");
     expect(analyticsEnabled()).toBe(true);
   });
 
@@ -139,7 +143,7 @@ describe("the stored choice", () => {
     expect(fresh.analyticsEnabled()).toBe(false);
     await fresh.initAnalytics();
     expect(ph.loads).toBe(0);
-    expect(store.get("omb-installed")).toBeUndefined();
+    expect(store.get("fluffybot-installed")).toBeUndefined();
   });
 
   it("treats unusable storage as a fresh install rather than failing", () => {
@@ -156,9 +160,28 @@ describe("the stored choice", () => {
   });
 });
 
+describe("without a project token", () => {
+  afterEach(() => vi.stubEnv(TOKEN_ENV, "phc_test"));
+
+  it.each(["", "  "])("is off whatever was chosen, loads nothing and sends nothing (token %j)", async (token) => {
+    vi.stubEnv(TOKEN_ENV, token);
+    const fresh = await freshAnalytics();
+
+    expect(fresh.analyticsEnabled(), "an install that opted in before").toBe(false);
+    fresh.setAnalyticsEnabled(true);
+    expect(fresh.analyticsEnabled()).toBe(false);
+    await fresh.initAnalytics();
+    fresh.track("onboarding_step");
+
+    expect(ph.loads).toBe(0);
+    expect(ph.calls).toEqual([]);
+    expect(store.get("fluffybot-installed")).toBeUndefined();
+  });
+});
+
 describe("initAnalytics while opted out", () => {
   it("returns before loading the client or touching the install marker", async () => {
-    store.set("omb-analytics-opt-out", "1");
+    store.set("fluffybot-analytics-opt-out", "1");
     const fresh = await freshAnalytics();
 
     expect(fresh.analyticsEnabled()).toBe(false);
@@ -167,7 +190,7 @@ describe("initAnalytics while opted out", () => {
 
     expect(ph.loads).toBe(0);
     expect(ph.calls).toEqual([]);
-    expect(store.get("omb-installed")).toBeUndefined();
+    expect(store.get("fluffybot-installed")).toBeUndefined();
   });
 });
 
@@ -185,7 +208,7 @@ describe("loading the client", () => {
     expect(ph.registered).toEqual([{ app_version: appVersion(), surface: "server" }]);
     expect(appVersion()).toMatch(/^\d+\.\d+\.\d+/);
     expect(ph.calls.indexOf("register")).toBeLessThan(ph.calls.indexOf("capture app_first_open"));
-    vi.stubGlobal("window", { ogb: { environments: {} } });
+    vi.stubGlobal("window", { fluffybot: { environments: {} } });
     try { expect(fresh.analyticsSurface()).toBe("local"); } finally { vi.unstubAllGlobals(); vi.stubGlobal("localStorage", baseStorage); }
     expect(fresh.analyticsSurface()).toBe("server");
   });
@@ -223,22 +246,22 @@ describe("loading the client", () => {
     await fresh.initAnalytics();
     expect(ph.options[0]).toMatchObject({ save_referrer: false, save_campaign_params: false, disable_capture_url_hashes: true });
     const beforeSend = ph.options[0]!.before_send as (event: unknown) => unknown;
-    const page = "https://ada-tenant.mausbot.cloud/?share-computer=cmp_123&utm_source=hn#copy-to";
+    const page = "https://ada-tenant.fluffybot.cloud/?share-computer=cmp_123&utm_source=hn#copy-to";
     const event = {
       uuid: "u", event: "app_snapshot",
       properties: {
         token: "phc_token", distinct_id: "d", app_version: "0.1.111", surface: "server", bots: 3, key_providers: ["boat"], $os: "Mac OS X",
-        $current_url: page, $host: "ada-tenant.mausbot.cloud", $pathname: "/", $referrer: "https://www.google.com/?q=ada", $referring_domain: "www.google.com",
+        $current_url: page, $host: "ada-tenant.fluffybot.cloud", $pathname: "/", $referrer: "https://www.google.com/?q=ada", $referring_domain: "www.google.com",
         $search_engine: "google", ph_keyword: "ada", utm_source: "hn", utm_campaign: "launch", gclid: "g1", fbclid: "f1", gad_source: "1",
-        $session_entry_url: page, $session_entry_host: "ada-tenant.mausbot.cloud", $session_entry_pathname: "/", $session_entry_referrer: "https://www.google.com/",
+        $session_entry_url: page, $session_entry_host: "ada-tenant.fluffybot.cloud", $session_entry_pathname: "/", $session_entry_referrer: "https://www.google.com/",
         $session_entry_referring_domain: "www.google.com", $session_entry_utm_source: "hn", $session_entry_gclid: "g1", $prev_pageview_pathname: "/old",
         $set: { email: "ada@example.com", $current_url: page },
       },
       $set: { email: "ada@example.com", $current_url: page, $pathname: "/", $referrer: "https://www.google.com/", $referring_domain: "www.google.com" },
       $set_once: {
-        $initial_current_url: page, $initial_host: "ada-tenant.mausbot.cloud", $initial_pathname: "/", $initial_referrer: "https://www.google.com/",
+        $initial_current_url: page, $initial_host: "ada-tenant.fluffybot.cloud", $initial_pathname: "/", $initial_referrer: "https://www.google.com/",
         $initial_referring_domain: "www.google.com", $initial_utm_source: "hn", $initial_gclid: "g1", $initial_search_engine: "google", $initial_ph_keyword: "ada",
-        $current_url: page, $host: "ada-tenant.mausbot.cloud", $referrer: "https://www.google.com/", utm_medium: "social",
+        $current_url: page, $host: "ada-tenant.fluffybot.cloud", $referrer: "https://www.google.com/", utm_medium: "social",
       },
     };
     const sent = beforeSend(structuredClone(event));
@@ -248,7 +271,7 @@ describe("loading the client", () => {
       $set: { email: "ada@example.com" },
       $set_once: {},
     });
-    expect(JSON.stringify(sent)).not.toMatch(/mausbot\.cloud|google|share-computer|cmp_123|hn|g1|f1/);
+    expect(JSON.stringify(sent)).not.toMatch(/fluffybot\.cloud|google|share-computer|cmp_123|hn|g1|f1/);
     expect(beforeSend(null)).toBeNull();
   });
 
@@ -277,7 +300,7 @@ describe("loading the client", () => {
     await loading;
 
     expect(ph.calls).toEqual([]);
-    expect(store.get("omb-installed")).toBeUndefined();
+    expect(store.get("fluffybot-installed")).toBeUndefined();
 
     fresh.setAnalyticsEnabled(true);
     await fresh.initAnalytics();
@@ -338,7 +361,7 @@ describe("loading the client", () => {
 });
 
 describe("app_active", () => {
-  const DAY = "omb-analytics-active-day";
+  const DAY = "fluffybot-analytics-active-day";
   const HOUR = 60 * 60_000;
 
   // A window showing the app: each load drops the last load's listeners and timers, as a reload does.
@@ -373,7 +396,7 @@ describe("app_active", () => {
   beforeEach(() => {
     vi.useFakeTimers({ toFake: ["setInterval", "clearInterval", "Date"] });
     vi.setSystemTime(new Date(2026, 9, 23, 9, 0));
-    store.set("omb-advanced-mode", "0");
+    store.set("fluffybot-advanced-mode", "0");
     page = openPage();
   });
   afterEach(() => {
@@ -406,7 +429,7 @@ describe("app_active", () => {
   it("says which mode the page is in that day, Simple or Advanced", async () => {
     await page.load();
     expect(active()).toEqual([{ event: "app_active", props: { platform: "browser", mode: "simple" } }]);
-    store.set("omb-advanced-mode", "1");
+    store.set("fluffybot-advanced-mode", "1");
     vi.setSystemTime(new Date(2026, 9, 24, 9, 0));
     await page.load();
     expect(active()[1]).toEqual({ event: "app_active", props: { platform: "browser", mode: "advanced" } });
@@ -454,7 +477,7 @@ describe("app_active", () => {
   });
 
   it("sends nothing, loads nothing and stores no day while analytics is off", async () => {
-    store.set("omb-analytics-opt-out", "1");
+    store.set("fluffybot-analytics-opt-out", "1");
     await page.load();
     page.fire("focus");
     page.fire("visibilitychange");

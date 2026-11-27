@@ -1,12 +1,12 @@
 // @vitest-environment happy-dom
-// @vitest-environment-options {"url":"https://tenant-secret.mausbot.cloud/rooms/ROOM-ID-777?share-computer=COMPUTER-ID-123&utm_source=newsletter","settings":{"disableJavaScriptFileLoading":true,"disableJavaScriptEvaluation":true,"disableCSSFileLoading":true,"disableIframePageLoading":true}}
+// @vitest-environment-options {"url":"https://tenant-secret.fluffybot.cloud/rooms/ROOM-ID-777?share-computer=COMPUTER-ID-123&utm_source=newsletter","settings":{"disableJavaScriptFileLoading":true,"disableJavaScriptEvaluation":true,"disableCSSFileLoading":true,"disableIframePageLoading":true}}
 // The real posthog-js behind a recording network stub. One flow: posthog-js is a single instance per process.
 import { gunzipSync } from "node:zlib";
 import { expect, it, vi } from "vitest";
 
-const TOKEN = "phc_m2hP39w8y2gLPvHgDvSXAu6xcZ3agjf4ruL56rGcMZEe";
+const TOKEN = "phc_fixtureProjectTokenForTheWireTest0000000000";
 const STORED = `ph_${TOKEN}_posthog`;
-const FIRST_PAGE = "https://first-tenant.mausbot.cloud/rooms/FIRST-ROOM?share-computer=FIRST-COMPUTER&utm_source=first-campaign";
+const FIRST_PAGE = "https://first-tenant.fluffybot.cloud/rooms/FIRST-ROOM?share-computer=FIRST-COMPUTER&utm_source=first-campaign";
 const REFERRER = "https://referrer.example/search?q=SECRET-REFERRER";
 const SECRETS = [
   "first-tenant", "FIRST-ROOM", "FIRST-COMPUTER", "first-campaign", "referrer.example", "SECRET-REFERRER",
@@ -48,6 +48,7 @@ function memoryStorage(seed: Record<string, string> = {}) {
   };
 }
 
+vi.stubEnv("VITE_FLUFFYBOT_POSTHOG_TOKEN", TOKEN);
 // posthog-js reads these when its module loads, so they are in place before analytics.ts imports it.
 vi.stubGlobal("fetch", async (input: unknown, init?: { body?: unknown }) => {
   const url = String((input as { url?: string })?.url ?? input);
@@ -65,7 +66,7 @@ Object.defineProperty(document, "referrer", { configurable: true, value: REFERRE
 vi.stubGlobal("sessionStorage", memoryStorage());
 // What an install that ran a build with save_referrer and save_campaign_params on still holds.
 vi.stubGlobal("localStorage", memoryStorage({
-  "omb-analytics-opt-out": "0",
+  "fluffybot-analytics-opt-out": "0",
   [STORED]: JSON.stringify({
     distinct_id: "01a140ba-9e71-7f25-a581-b39f69b5e934",
     $device_id: "01a140ba-9e71-7f25-a581-b39f69b5e934",

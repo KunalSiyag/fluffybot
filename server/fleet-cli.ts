@@ -2,7 +2,9 @@
 import { execFileSync, spawn } from "node:child_process";
 import { appendFileSync, closeSync, existsSync, fsyncSync, lstatSync, mkdirSync, openSync, readFileSync, rmSync } from "node:fs";
 import { posix } from "node:path";
+import { LEGACY_MANAGED_MODEL_PREFIXES } from "../shared/legacy-names.ts";
 import { writeFileAtomic } from "./atomic.ts";
+import { CLI_NAME } from "./cli-name.ts";
 import { unstableInstallWarning } from "./service-unit.ts";
 import {
   applySignIn,
@@ -12,18 +14,20 @@ import {
   createPlan,
   deletePlan,
   describeSteps,
-  fleetLayout,
   fleetUser,
   fenceRules,
   initPlan,
   MANAGED_OPENROUTER,
   managedOpenRouterModels,
   parseRegistry,
+  resolveFleetLayout,
   resumePlan,
   suspendPlan,
   upgradePlan,
   workspaceDataDir,
+  workspaceDropIn,
   workspaceHome,
+  workspaceUnit,
   type FleetLayout,
   type FleetRegistry,
   type FleetStep,
@@ -269,7 +273,7 @@ export async function executePlan(steps: FleetStep[], deps: FleetDeps, io: Fleet
         break;
       }
       case "health":
-        if (!(await deps.health(step.url, HEALTH_TIMEOUT_MS))) return failed(io, step.why, `${step.url} did not answer within ${HEALTH_TIMEOUT_MS / 1000}s; check journalctl -u openmausbot@<slug>`);
+        if (!(await deps.health(step.url, HEALTH_TIMEOUT_MS))) return failed(io, step.why, `${step.url} did not answer within ${HEALTH_TIMEOUT_MS / 1000}s; check journalctl -u fluffybot@<slug>`);
         break;
       case "note":
         io.log(step.text);
@@ -286,15 +290,20 @@ function failed(io: FleetIo, what: string, output: string): number {
   return 1;
 }
 
+/** This server's fleet layout: a fleet an older install set up keeps its own names. */
+export function fleetLayoutOn(root: string, deps: Pick<FleetDeps, "readText">): FleetLayout {
+  return resolveFleetLayout(root, (path) => deps.readText(path) !== null);
+}
+
 export function loadRegistry(layout: FleetLayout, deps: FleetDeps): FleetRegistry {
   const text = deps.readText(layout.registryFile);
-  if (text === null) throw new Error(`no fleet on this server yet: run \`openmausbot fleet init --domain your.domain\` first`);
+  if (text === null) throw new Error(`no fleet on this server yet: run \`${CLI_NAME} fleet init --domain your.domain\` first`);
   return parseRegistry(text);
 }
 
 /** Throws on anything invalid before a single step runs. */
 export function planFleetAction(input: FleetInput, deps: FleetDeps): FleetStep[] {
-  const layout = fleetLayout(input.root ?? "/");
+  const layout = fleetLayoutOn(input.root ?? "/", deps);
   switch (input.action) {
     case "init": {
       if (!input.domain) throw new Error("fleet init needs --domain, the domain whose subdomains the workspaces live at");
@@ -309,8 +318,8 @@ export function planFleetAction(input: FleetInput, deps: FleetDeps): FleetStep[]
         const registry = { ...kept, ...plan.registry, workspaces: kept.workspaces, nextPort: kept.nextPort };
         return plan.steps.flatMap((step): FleetStep[] => {
           if (step.kind === "write" && step.path === layout.registryFile) return [{ ...step, content: `${JSON.stringify(registry, null, 2)}\n` }];
-          if (step.kind === "write" && step.path === layout.fenceFile) return [{ ...step, content: fenceRules(Object.values(registry.workspaces)) }];
-          if (step.kind === "run" && step.argv.join(" ") === "systemctl enable --now openmausbot-fence.service") return [step, { kind: "run", argv: ["nft", "-f", layout.fenceFile], why: "reapply the preserved workspace fence" }];
+          if (step.kind === "write" && step.path === layout.fenceFile) return [{ ...step, content: fenceRules(Object.values(registry.workspaces), layout) }];
+          if (step.kind === "run" && step.argv.join(" ") === `systemctl enable --now ${posix.basename(layout.fenceUnitFile)}`) return [step, { kind: "run", argv: ["nft", "-f", layout.fenceFile], why: "reapply the preserved workspace fence" }];
           return [step];
         });
       }
@@ -321,7 +330,7 @@ export function planFleetAction(input: FleetInput, deps: FleetDeps): FleetStep[]
       assertSlug(input.slug);
       const registry = loadRegistry(layout, deps);
       if (registry.workspaces[input.slug]) throw new Error(`workspace "${input.slug}" already exists`);
-      for (const path of [workspaceHome(layout, input.slug), posix.join(layout.instancesDir, `${input.slug}.env`), posix.join(layout.caddyDir, `${input.slug}.caddy`), posix.join(posix.dirname(layout.unitFile), `openmausbot@${input.slug}.service.d`)]) {
+      for (const path of [workspaceHome(layout, input.slug), posix.join(layout.instancesDir, `${input.slug}.env`), posix.join(layout.caddyDir, `${input.slug}.caddy`), workspaceDropIn(layout, input.slug)]) {
         if (deps.pathExists(path)) throw new Error(`workspace path already exists: ${path}; recover or remove it explicitly before provisioning a fresh workspace`);
       }
       const brandJson = input.brandJson ?? (input.brandFile ? deps.readText(input.brandFile) : undefined);
@@ -346,25 +355,25 @@ export function planFleetAction(input: FleetInput, deps: FleetDeps): FleetStep[]
       assertManagedWorkspace(workspace);
       const models = managedOpenRouterModels(input.openrouterModels);
       const env = deps.readText(posix.join(layout.instancesDir, `${input.slug}.env`)) ?? "";
-      const portal = /^OMB_ADMIN_URL=(.+)$/m.exec(env)?.[1];
-      if (!portal || !env.split("\n").includes(`OMB_ADMIN_WORKSPACE=${input.slug}`)) throw new Error("workspace has no trusted portal configuration; operator recovery is required");
+      const portal = new RegExp(`^${layout.envPrefix}ADMIN_URL=(.+)$`, "m").exec(env)?.[1];
+      if (!portal || !env.split("\n").includes(`${layout.envPrefix}ADMIN_WORKSPACE=${input.slug}`)) throw new Error("workspace has no trusted portal configuration; operator recovery is required");
       try { const url = new URL(portal); if (url.protocol !== "https:" || url.origin !== portal) throw new Error(); }
       catch { throw new Error("workspace portal configuration is invalid; operator recovery is required"); }
       const file = posix.join(workspaceHome(layout, input.slug), ".config", "opencode", "opencode.json");
-      const raw = deps.readText(file, fleetUser(input.slug));
+      const raw = deps.readText(file, fleetUser(input.slug, layout));
       const object = (value: unknown): value is Record<string, unknown> => Boolean(value) && typeof value === "object" && !Array.isArray(value);
       let config: Record<string, unknown>;
       try { const parsed: unknown = JSON.parse(raw ?? "null"); if (!object(parsed)) throw new Error(); config = parsed; }
       catch { throw new Error("managed OpenRouter configuration is missing or invalid; operator recovery is required"); }
       const providers = config.provider;
-      const managed = object(providers) ? providers[MANAGED_OPENROUTER] : undefined;
+      const managed = object(providers) ? [MANAGED_OPENROUTER, LEGACY_MANAGED_MODEL_PREFIXES.openrouter.replace(/\/$/, "")].map((name) => providers[name]).find(object) : undefined;
       const options = object(managed) ? managed.options : undefined;
       if (!object(managed) || managed.npm !== "@ai-sdk/openai-compatible" || !object(options) || options.baseURL !== `${portal}/api/gateway/${input.slug}/openrouter/v1` || typeof options.apiKey !== "string" || !/^[!-~]+$/.test(options.apiKey)) {
         throw new Error("managed OpenRouter configuration does not match the workspace portal; operator recovery is required");
       }
       managed.models = models;
       return [
-        { kind: "write", path: file, content: `${JSON.stringify(config, null, 2)}\n`, mode: 0o600, owner: fleetUser(input.slug) },
+        { kind: "write", path: file, content: `${JSON.stringify(config, null, 2)}\n`, mode: 0o600, owner: fleetUser(input.slug, layout) },
         { kind: "note", text: "managed OpenRouter models updated; refresh the workspace model picker to load its catalog" },
       ];
     }
@@ -375,9 +384,9 @@ export function planFleetAction(input: FleetInput, deps: FleetDeps): FleetStep[]
       if (!registry.workspaces[input.slug]) throw new Error(`no workspace "${input.slug}"`);
       assertManagedWorkspace(registry.workspaces[input.slug]!);
       const file = posix.join(workspaceDataDir(layout, input.slug), "config.json");
-      const next = applySignIn(deps.readText(file, fleetUser(input.slug)) ?? "{}", input.userAction, input.email, Boolean(input.chatOnly));
+      const next = applySignIn(deps.readText(file, fleetUser(input.slug, layout)) ?? "{}", input.userAction, input.email, Boolean(input.chatOnly));
       return [
-        { kind: "write", path: file, content: next.config, mode: 0o600, owner: fleetUser(input.slug) },
+        { kind: "write", path: file, content: next.config, mode: 0o600, owner: fleetUser(input.slug, layout) },
         { kind: "note", text: next.summary },
       ];
     }
@@ -393,8 +402,11 @@ export function planFleetAction(input: FleetInput, deps: FleetDeps): FleetStep[]
       const registry = loadRegistry(layout, deps);
       return deletePlan({ registry, slug: input.slug, keepData: input.keepData, layout }).steps;
     }
-    case "upgrade":
-      return upgradePlan({ registry: loadRegistry(layout, deps) });
+    case "upgrade": {
+      const pkg = process.env.FLUFFYBOT_PACKAGE?.trim();
+      if (!pkg) throw new Error("fleet upgrade installs the package FLUFFYBOT_PACKAGE names (a FluffyBot package file, or a name you publish it under); set it and run upgrade again");
+      return upgradePlan({ registry: loadRegistry(layout, deps), pkg, layout });
+    }
     case "list":
       return [];
   }
@@ -403,7 +415,7 @@ export function planFleetAction(input: FleetInput, deps: FleetDeps): FleetStep[]
 /** Preserve the reservation and any account checkpoint after a failed create. */
 export function markProvisioningFailed(input: FleetInput, deps: FleetDeps): void {
   if (input.action !== "create" || !input.slug) return;
-  const layout = fleetLayout(input.root ?? "/");
+  const layout = fleetLayoutOn(input.root ?? "/", deps);
   const registry = loadRegistry(layout, deps);
   const workspace = registry.workspaces[input.slug];
   if (workspace?.status !== "provisioning") return;
@@ -419,18 +431,18 @@ function printPlan(steps: FleetStep[], io: FleetIo, reason: string): number {
 }
 
 export async function runFleetCommand(input: FleetInput, io: FleetIo, deps: FleetDeps = defaultFleetDeps()): Promise<number> {
-  const layout = fleetLayout(input.root ?? "/");
+  const layout = fleetLayoutOn(input.root ?? "/", deps);
   const asRoot = deps.isRoot() && !input.dryRun;
   try {
     if (input.action === "list") {
       const registry = loadRegistry(layout, deps);
       const rows = Object.values(registry.workspaces).sort((a, b) => a.slug.localeCompare(b.slug));
       if (!rows.length) {
-        io.log(`no workspaces yet on ${registry.domain}; create one with: openmausbot fleet create NAME --admin you@example.com`);
+        io.log(`no workspaces yet on ${registry.domain}; create one with: ${CLI_NAME} fleet create NAME --admin you@example.com`);
         return 0;
       }
       for (const workspace of rows) {
-        const live = asRoot && (workspace.status === "running" || workspace.status === "suspended") ? (await deps.run(["systemctl", "is-active", `openmausbot@${workspace.slug}.service`])).output.trim() : workspace.status;
+        const live = asRoot && (workspace.status === "running" || workspace.status === "suspended") ? (await deps.run(["systemctl", "is-active", workspaceUnit(layout, workspace.slug)])).output.trim() : workspace.status;
         io.log(`${workspace.slug.padEnd(24)} https://${workspace.host.padEnd(40)} :${String(workspace.port).padEnd(6)} ${live}`);
       }
       return 0;

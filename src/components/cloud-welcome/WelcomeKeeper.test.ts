@@ -76,7 +76,7 @@ beforeEach(() => {
     if (patch.onboarding) server = { ...server, onboarding: { ...server.onboarding, ...patch.onboarding } };
     return Promise.resolve().then(() => structuredClone(server));
   });
-  window.ogb = { platform: "darwin", workspaces: { state: vi.fn().mockResolvedValue({ local: false, name: "Studio Cloud" }), menu: vi.fn() } } as unknown as typeof window.ogb;
+  window.fluffybot = { platform: "darwin", workspaces: { state: vi.fn().mockResolvedValue({ local: false, name: "Studio Cloud" }), menu: vi.fn() } } as unknown as typeof window.fluffybot;
   host = document.createElement("div");
   document.body.append(host);
   root = createRoot(host);
@@ -84,18 +84,18 @@ beforeEach(() => {
 afterEach(() => {
   flushSync(() => root.unmount());
   host.remove();
-  delete window.ogb;
+  delete window.fluffybot;
   vi.unstubAllGlobals();
 });
 
 describe("an end of the welcome kept on this device", () => {
   it("keeps the welcome away, reaches the Cloud's record when it can, and is then let go", async () => {
-    localStorage.setItem("omb.cloudWelcome.done", "1");
+    localStorage.setItem("fluffybot.cloudWelcome.done", "1");
     resetCloudWelcome();
     flushSync(() => root.render(createElement(Harness)));
     expect(document.body.textContent).not.toContain("What should Studio Cloud start with?");
     await vi.waitFor(() => expect(server.onboarding.hintsSeen).toContain("cloud-welcome-done"));
-    await vi.waitFor(() => expect(localStorage.getItem("omb.cloudWelcome.done")).toBeNull());
+    await vi.waitFor(() => expect(localStorage.getItem("fluffybot.cloudWelcome.done")).toBeNull());
     expect(welcomeNow().doneHere).toBe(false);
   });
 });

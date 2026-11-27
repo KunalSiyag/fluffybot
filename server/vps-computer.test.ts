@@ -211,7 +211,7 @@ function fixture({
     }
     if (command === "exec") {
       if (screenshotCaptureFails && args.includes("--screenshot-out-file")) throw new Error("capture failed");
-      if (args.includes("openmausbot-preview")) return { stdout: screenshotValid ? screenshot.toString("base64") : "not-an-image", stderr: "" };
+      if (args.includes("fluffybot-preview")) return { stdout: screenshotValid ? screenshot.toString("base64") : "not-an-image", stderr: "" };
       if (args.includes("tail")) {
         return { stdout: "X display :1 did not become ready within 45 seconds\n", stderr: "" };
       }
@@ -283,7 +283,7 @@ describe("VPS computer", () => {
   it("uses a deterministic, bot-id-derived managed container name", () => {
     expect(vpsContainerName(BOT_ID)).toBe(vpsContainerName(BOT_ID));
     expect(vpsContainerName(BOT_ID)).not.toBe(vpsContainerName("another-bot"));
-    expect(vpsContainerName(BOT_ID)).toMatch(/^openmausbot-vps-[a-z0-9-]+$/);
+    expect(vpsContainerName(BOT_ID)).toMatch(/^fluffybot-vps-[a-z0-9-]+$/);
   });
 
   it("passes the SSH target as one validated Docker argv value", () => {
@@ -303,6 +303,32 @@ describe("VPS computer", () => {
     expect(vpsSshTunnelArgs("production-vps", 45678, "172.17.0.5", null)[0]).toBe("-N");
     expect(() => vpsSshTunnelArgs("production-vps", 80, "172.17.0.5")).toThrow(/port/);
     expect(() => vpsSshTunnelArgs("production-vps", 45678, "203.0.113.8")).toThrow(/private/);
+  });
+
+  it("shows a bot's container an older install made as its own, to be removed and made again, never driven or adopted", async () => {
+    const fake = fixture();
+    const older = vpsContainerName(BOT_ID).replace(/^fluffybot-vps-/, "openmausbot-vps-");
+    const olderId = "f".repeat(64);
+    let removed = false;
+    const runner: VpsCommandRunner = async (args, options) => {
+      if (args[2] === "inspect" && args[3] === fake.name) throw new Error(`Error: No such object: ${fake.name}`);
+      if (args[2] === "inspect" && args[3] === older) {
+        if (removed) throw new Error(`Error: No such object: ${older}`);
+        return { stdout: JSON.stringify([{ Id: olderId, Config: { Labels: { "com.openmausbot.vps": "1", "com.openmausbot.container": older } }, State: { Running: true } }]), stderr: "" };
+      }
+      if (args[2] === "rm") {
+        removed = true;
+        return { stdout: "", stderr: "" };
+      }
+      return fake.runner(args, options);
+    };
+    const status = await vpsComputerStatus(CONFIG, BOT_ID, runner);
+    expect(status).toMatchObject({ container: "running", container_name: older, container_id: olderId, managed: true, imageMatches: false, ready: false });
+    expect(status.problem).toMatch(/made by an older version; remove it and create it again/);
+    await expect(vpsComputerAction("provision", CONFIG, BOT_ID, runner)).rejects.toThrow(/older version/);
+    const after = await vpsComputerAction("remove", CONFIG, BOT_ID, runner);
+    expect(after.container).toBe("missing");
+    expect(after.container_name).toBe(fake.name);
   });
 
   it("reports a ready container only when image, labels, isolation, mounts, network, and Cua pass", async () => {
@@ -333,7 +359,7 @@ describe("VPS computer", () => {
     expect(probes.every(({ args }) => !args.includes(fake.name))).toBe(true);
     expect(probes.every(({ args }) => args.includes(`DISPLAY=${DISPLAY}`))).toBe(true);
     expect(probes.every(({ args }) => args.includes("CUA_DRIVER_RS_TELEMETRY_ENABLED=0"))).toBe(true);
-    expect(fake.calls.some(({ args }) => args.includes("openmausbot-preview"))).toBe(false);
+    expect(fake.calls.some(({ args }) => args.includes("fluffybot-preview"))).toBe(false);
     expect(fake.calls.some(({ args }) => args.includes("--screenshot-out-file"))).toBe(false);
   });
 
@@ -463,7 +489,7 @@ describe("VPS computer", () => {
     expect(run.at(-1)).toBe(IMAGE_ID);
     expect(run.join(" ")).toContain(`--label ${VPS_MANAGED_LABEL}=1`);
     expect(run.find((arg) => arg.startsWith(`${VPS_ENVIRONMENT_LABEL}=`)))
-      .toMatch(/^com\.openmausbot\.environment=[0-9a-f-]{36}$/i);
+      .toMatch(/^com\.fluffybot\.environment=[0-9a-f-]{36}$/i);
     expect(run.join(" ")).toContain(`--label ${IMAGE_LAYER_LABEL}=${IMAGE_LAYER_VERSION}`);
     expect(run.join(" ")).toContain(`--label ${VPS_VIEWER_LABEL}=1`);
     expect(run.join(" ")).toContain("--restart unless-stopped");
@@ -640,10 +666,10 @@ describe("VPS computer", () => {
       "-e",
       "CUA_DRIVER_RS_TELEMETRY_ENABLED=0",
       vpsContainerName(BOT_ID),
-      "/usr/local/libexec/openmausbot/cua-driver",
+      "/usr/local/libexec/fluffybot/cua-driver",
       "mcp",
       "--socket",
-      "/run/user/1000/openmausbot-cua.sock",
+      "/run/user/1000/fluffybot-cua.sock",
     ]);
   });
 
@@ -652,10 +678,10 @@ describe("VPS computer", () => {
     const frame = await vpsComputerScreenshot(CONFIG, BOT_ID, fake.runner);
     expect(frame).toEqual({ png: screenshot.toString("base64"), format: "png" });
     expect(fake.calls.some(({ args }) => args.includes("get_desktop_state"))).toBe(true);
-    const transfer = fake.calls.find(({ args }) => args.includes("openmausbot-preview"))!.args;
+    const transfer = fake.calls.find(({ args }) => args.includes("fluffybot-preview"))!.args;
     expect(transfer.slice(2)).toEqual([
       "exec", "-u", "cua", "-e", "HOME=/home/cua", CONTAINER_ID,
-      "sh", "-c", expect.stringContaining('quality=70'), "openmausbot-preview", "/tmp/openmausbot-vps-preview.png",
+      "sh", "-c", expect.stringContaining('quality=70'), "fluffybot-preview", "/tmp/fluffybot-vps-preview.png",
     ]);
     expect(transfer[transfer.indexOf("-c") + 1]).toContain("image.thumbnail((1280, 1280))");
     expect(fake.calls.some(({ args }) => args.includes("rm") && args.includes("-f"))).toBe(true);
@@ -670,16 +696,16 @@ describe("VPS computer", () => {
   it.skipIf(!hasPillow)("transfers real JPEG previews at quality 70, within 1280px without upscaling", async () => {
     const fake = fixture();
     await vpsComputerScreenshot(CONFIG, BOT_ID, fake.runner);
-    const transfer = fake.calls.find(({ args }) => args.includes("openmausbot-preview"))!.args;
+    const transfer = fake.calls.find(({ args }) => args.includes("fluffybot-preview"))!.args;
     // The exact in-container script with only the local Pillow interpreter and a disposable image swapped in; no Docker or SSH.
     const script = transfer[transfer.indexOf("-c") + 1].replace("/opt/venv/bin/python", "python3");
-    const scratch = mkdtempSync(join(tmpdir(), "omb-vps-preview-image-"));
+    const scratch = mkdtempSync(join(tmpdir(), "fluffybot-vps-preview-image-"));
     try {
       for (const [width, height, expected] of [[2560, 1600, [1280, 800]], [1600, 2560, [800, 1280]], [320, 200, [320, 200]]] as const) {
         const original = execFileSync("python3", ["-I", "-c", `from PIL import Image; import sys; Image.effect_noise((${width}, ${height}), 64).convert("RGBA").save(sys.stdout.buffer, format="PNG")`], { maxBuffer: 32 * 1024 * 1024 });
         const path = join(scratch, "preview.png");
         writeFileSync(path, original);
-        const encoded = execFileSync("sh", ["-c", script, "openmausbot-preview", path], { encoding: "utf8", maxBuffer: 16 * 1024 * 1024 });
+        const encoded = execFileSync("sh", ["-c", script, "fluffybot-preview", path], { encoding: "utf8", maxBuffer: 16 * 1024 * 1024 });
         const jpeg = Buffer.from(encoded, "base64");
         const decoded = execFileSync("python3", ["-I", "-c", [
           "from PIL import Image",
@@ -693,7 +719,7 @@ describe("VPS computer", () => {
         expect(JSON.parse(decoded)).toEqual({ format: "JPEG", size: expected, mode: "RGB", quality70: true });
         expect(jpeg.length).toBeLessThan(original.length / 2);
         expect(readFileSync(path).equals(original)).toBe(true);
-        const frame = await vpsComputerScreenshot(CONFIG, BOT_ID, async (args, options) => args.includes("openmausbot-preview")
+        const frame = await vpsComputerScreenshot(CONFIG, BOT_ID, async (args, options) => args.includes("fluffybot-preview")
           ? { stdout: encoded, stderr: "" }
           : fake.runner(args, options));
         expect(frame).toEqual({ png: encoded, format: "jpeg" });
@@ -704,15 +730,15 @@ describe("VPS computer", () => {
   it.skipIf(process.platform === "win32")("falls back to the original PNG when conversion is unavailable or fails", async () => {
     const fake = fixture();
     await vpsComputerScreenshot(CONFIG, BOT_ID, fake.runner);
-    const transfer = fake.calls.find(({ args }) => args.includes("openmausbot-preview"))!.args;
+    const transfer = fake.calls.find(({ args }) => args.includes("fluffybot-preview"))!.args;
     const originalScript = transfer[transfer.indexOf("-c") + 1];
-    const scratch = mkdtempSync(join(tmpdir(), "omb-vps-preview-fallback-"));
+    const scratch = mkdtempSync(join(tmpdir(), "fluffybot-vps-preview-fallback-"));
     try {
       const path = join(scratch, "preview.png");
       writeFileSync(path, screenshot);
       for (const interpreter of [join(scratch, "missing-python"), "false"]) {
         const script = originalScript.replace("/opt/venv/bin/python", interpreter);
-        const encoded = execFileSync("sh", ["-c", script, "openmausbot-preview", path], { encoding: "utf8" });
+        const encoded = execFileSync("sh", ["-c", script, "fluffybot-preview", path], { encoding: "utf8" });
         expect(encoded).toBe(screenshot.toString("base64"));
       }
     } finally { rmSync(scratch, { recursive: true, force: true }); }
@@ -736,7 +762,7 @@ describe("VPS computer", () => {
     const frames = await Promise.all([first, second]);
     expect(frames[0]).toEqual(frames[1]);
     expect(fake.calls.filter(({ args }) => args.includes("--screenshot-out-file"))).toHaveLength(1);
-    expect(fake.calls.filter(({ args }) => args.includes("openmausbot-preview"))).toHaveLength(1);
+    expect(fake.calls.filter(({ args }) => args.includes("fluffybot-preview"))).toHaveLength(1);
     expect(fake.calls.filter(({ args }) => args.includes("rm"))).toHaveLength(1);
     expect(vpsLifecycleBusy()).toBe(false);
   });
@@ -760,7 +786,7 @@ describe("VPS computer", () => {
     await first;
     for (const alias of ["first-preview-vps", "second-preview-vps"]) {
       expect(fake.calls.filter(({ args }) => args[1] === `ssh://${alias}` && args.includes("--screenshot-out-file"))).toHaveLength(1);
-      expect(fake.calls.filter(({ args }) => args[1] === `ssh://${alias}` && args.includes("openmausbot-preview"))).toHaveLength(1);
+      expect(fake.calls.filter(({ args }) => args[1] === `ssh://${alias}` && args.includes("fluffybot-preview"))).toHaveLength(1);
     }
   });
 
@@ -772,7 +798,7 @@ describe("VPS computer", () => {
       const runner: VpsCommandRunner = async (args, options) => {
         const timeoutMs = options?.timeoutMs ?? 120_000;
         calls.push({ args, timeoutMs });
-        if (args.includes("openmausbot-preview") || args.includes("rm")) {
+        if (args.includes("fluffybot-preview") || args.includes("rm")) {
           // Like defaultRunner: time out, terminate, then wait its 6s kill grace before settling.
           await new Promise((resolve) => setTimeout(resolve, timeoutMs + 6_000));
           throw new Error("Docker-over-SSH command timed out");
@@ -785,7 +811,7 @@ describe("VPS computer", () => {
       const first = vpsComputerScreenshot(CONFIG, BOT_ID, runner).finally(() => { settled = true; });
       const rejected = expect(first).rejects.toMatchObject({ status: 504 });
       await vi.advanceTimersByTimeAsync(35_000);
-      expect(calls.find(({ args }) => args.includes("openmausbot-preview"))?.timeoutMs).toBe(13_000);
+      expect(calls.find(({ args }) => args.includes("fluffybot-preview"))?.timeoutMs).toBe(13_000);
       expect(calls.find(({ args }) => args.includes("rm"))?.timeoutMs).toBe(4_000);
       expect(vpsLifecycleBusy()).toBe(true);
       expect(settled).toBe(false);
@@ -1049,7 +1075,7 @@ describe("VPS computer", () => {
     expect(rebuilt.ready).toBe(true);
   });
 
-  it("never removes a container Dotbox did not create", async () => {
+  it("never removes a container FluffyBot did not create", async () => {
     const unowned = fixture({ managed: false });
     await expect(vpsComputerAction("remove", CONFIG, BOT_ID, unowned.runner)).rejects.toThrow(/did not create/);
     expect(unowned.calls.some(({ args }) => args[2] === "rm")).toBe(false);

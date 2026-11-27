@@ -17,7 +17,7 @@ import { startBrokerFake, type BrokerFake } from "./testing/broker-fake.ts";
 import { freePortBlock } from "./testing/ports.ts";
 
 const SERVER_DIR = dirname(fileURLToPath(import.meta.url));
-const HOST = "omb-t-0f1e2d3c4b5a.fly.dev";
+const HOST = "fluffybot-t-0f1e2d3c4b5a.fly.dev";
 const MACHINE = "7d2c9e4a-1b3f-4a6e-8c5d-0e9f8a7b6c51";
 const ZONE = "America/New_York";
 const MINUTE = 60_000;
@@ -53,7 +53,7 @@ async function signed(path: string, method = "GET", body = "") {
   const signature = method === "POST" && path === "/api/cloud/pairing" ? cloudPairingSignature(secret, timestamp, nonce, body) : cloudRequestSignature(secret, timestamp, nonce, method, path, body);
   const response = await fetch(`${base}${path}`, { method, headers: {
     host: HOST, "x-forwarded-for": "203.0.113.9", "x-forwarded-proto": "https", ...(body ? { "content-type": "application/json" } : {}),
-    "x-omb-cloud-timestamp": timestamp, "x-omb-cloud-nonce": nonce, "x-omb-cloud-signature": `v1=${signature}`,
+    "x-fluffybot-cloud-timestamp": timestamp, "x-fluffybot-cloud-nonce": nonce, "x-fluffybot-cloud-signature": `v1=${signature}`,
   }, ...(body ? { body } : {}) });
   return response.json() as Promise<any>;
 }
@@ -76,12 +76,12 @@ describe("a new Cloud's first hour", () => {
 
   beforeAll(async () => {
     vi.spyOn(console, "warn").mockImplementation(() => {});
-    home = mkdtempSync(join(tmpdir(), "omb-first-hour-"));
-    dataDir = join(home, ".openmausbot");
+    home = mkdtempSync(join(tmpdir(), "fluffybot-first-hour-"));
+    dataDir = join(home, ".fluffybot");
     mkdirSync(dataDir, { recursive: true });
     broker = await startBrokerFake();
     const markers = join(home, "markers.json");
-    writeFileSync(markers, JSON.stringify({ "Dotbox first look": LOOK_REPLY, "inbox is a mess": FIRST_REPLY }));
+    writeFileSync(markers, JSON.stringify({ "FluffyBot first look": LOOK_REPLY, "inbox is a mess": FIRST_REPLY }));
     writeFileSync(toolCalls(), "[]");
     const cli = join(home, "fake-claude.mjs");
     writeFileSync(cli, `#!/usr/bin/env node
@@ -105,10 +105,10 @@ await import(${JSON.stringify(pathToFileURL(join(SERVER_DIR, "testing", "fake-cl
     child = spawn(process.execPath, ["--import", offline, join(SERVER_DIR, "index.ts")], {
       cwd: join(SERVER_DIR, ".."),
       env: {
-        PATH: process.env.PATH, HOME: home, USERPROFILE: home, TZ: ZONE, OMB_DATA_DIR: dataDir, OMB_PORT: String(port), OMB_WEBHOOK_PORT: String(port + 1),
-        OMB_CLOUD_ROLE: "home", OMB_CLOUD_MACHINE_ID: MACHINE, OMB_CLOUD_ADMIN_URL: "https://cloud.example.test",
-        OMB_CLOUD_BOOTSTRAP_SECRET: secret, OMB_PUBLIC_URL: `https://${HOST}`,
-        OMB_COMPOSIO_BROKER_URL: broker.url, OMB_CLOUD_CONNECTED_APPS_GRANT: broker.cloudGrant(MACHINE),
+        PATH: process.env.PATH, HOME: home, USERPROFILE: home, TZ: ZONE, FLUFFYBOT_DATA_DIR: dataDir, FLUFFYBOT_PORT: String(port), FLUFFYBOT_WEBHOOK_PORT: String(port + 1),
+        FLUFFYBOT_CLOUD_ROLE: "home", FLUFFYBOT_CLOUD_MACHINE_ID: MACHINE, FLUFFYBOT_CLOUD_ADMIN_URL: "https://cloud.example.test",
+        FLUFFYBOT_CLOUD_BOOTSTRAP_SECRET: secret, FLUFFYBOT_PUBLIC_URL: `https://${HOST}`,
+        FLUFFYBOT_COMPOSIO_BROKER_URL: broker.url, FLUFFYBOT_CLOUD_CONNECTED_APPS_GRANT: broker.cloudGrant(MACHINE),
       },
       stdio: ["ignore", "pipe", "pipe"],
     });
@@ -129,7 +129,7 @@ await import(${JSON.stringify(pathToFileURL(join(SERVER_DIR, "testing", "fake-cl
       await new Promise((resolve) => setTimeout(resolve, 200));
     }
     person = broker.userFor(installation);
-    const pairing = await signed("/api/cloud/pairing", "POST", JSON.stringify({ label: "Dotbox app (Cloud)", ttlSeconds: 300 }));
+    const pairing = await signed("/api/cloud/pairing", "POST", JSON.stringify({ label: "FluffyBot app (Cloud)", ttlSeconds: 300 }));
     token = (await api("POST", "/api/auth/pair", { code: pairing.code })).token;
     const bots = (await api("GET", "/api/bots")).bots as any[];
     const found = bots.find((bot) => bot.defaultBot && !bot.defaultBot.person);
@@ -147,7 +147,7 @@ await import(${JSON.stringify(pathToFileURL(join(SERVER_DIR, "testing", "fake-cl
     const rows = await messages();
     expect(rows).toHaveLength(1);
     expect(rows[0]).toMatchObject({ role: "bot", kind: "text" });
-    expect(rows[0].text).toBe("Hi Sam! I'm Dot, your Chief of Staff. I live on the Cloud, so I keep working while your computer is off. What do you want off your plate?");
+    expect(rows[0].text).toBe("Hi Sam! I'm Fluffy, your Chief of Staff. I live on the Cloud, so I keep working while your computer is off. What do you want off your plate?");
     expect(rows[0].helperIntro).toBeUndefined();
     expect((await api("GET", "/api/config")).onboarding.hintsSeen).toContain("cloud-welcome-done");
     expect((await api("GET", "/api/bots")).bots.find((bot: any) => bot.id === chief.id).welcomed).toBe(true);
@@ -190,10 +190,10 @@ await import(${JSON.stringify(pathToFileURL(join(SERVER_DIR, "testing", "fake-cl
     expect(tools).not.toContain(SEND);
     expect(tools).not.toContain(DELETE);
     const rows = await messages();
-    expect(rows.some((row) => row.role === "user" && String(row.text).includes("Dotbox first look")), "the first look's prompt is never the person's message").toBe(false);
+    expect(rows.some((row) => row.role === "user" && String(row.text).includes("FluffyBot first look")), "the first look's prompt is never the person's message").toBe(false);
     expect(rows.find((row) => row.id === gmail.id).connector).toMatchObject({ status: "connected", resumed: true });
     const dump = JSON.parse(readFileSync(dumpFile(), "utf8"));
-    expect(JSON.stringify(dump.prompt)).toContain("Dotbox first look: Sam just connected Gmail.");
+    expect(JSON.stringify(dump.prompt)).toContain("FluffyBot first look: Sam just connected Gmail.");
     const month = new Date().toISOString().slice(0, 7);
     const decisions = existsSync(join(dataDir, "decisions")) ? readdirSync(join(dataDir, "decisions")).filter((name) => name.startsWith(month)).map((name) => readFileSync(join(dataDir, "decisions", name), "utf8")).join("") : "";
     expect(decisions).toContain(`"tool":"${SEND}"`);

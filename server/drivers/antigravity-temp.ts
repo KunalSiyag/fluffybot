@@ -20,10 +20,12 @@ import { lstat, readdir, realpath, rename, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
 
+import { LEGACY_TEMP_CLAIM_PREFIXES } from "../../shared/legacy-names.ts";
 import { DATA_DIR } from "../config.ts";
 
 const UNPACK_PREFIX = "_MEI";
-const CLAIM_PREFIX = ".omb-removing-";
+const CLAIM_PREFIX = ".fluffybot-removing-";
+const isClaim = (name: string, of = "") => [CLAIM_PREFIX, ...LEGACY_TEMP_CLAIM_PREFIXES].some((prefix) => name.startsWith(prefix + of));
 /** Other programs use PyInstaller too; without both files a folder is not Antigravity's. */
 const ANTIGRAVITY_MARKERS = ["agy_acp_licenses.txt", "python310.dll"] as const;
 /** A folder this recent may still be unpacking, even if its ID looks free. */
@@ -138,7 +140,7 @@ async function listDirectory(path: string): Promise<Dirent[]> {
   }
 }
 
-/** Nothing when any step of dataDir/tmp/agy/<id> is a link or junction, so a sweep never leaves OMB's folder. */
+/** Nothing when any step of dataDir/tmp/agy/<id> is a link or junction, so a sweep never leaves FluffyBot's folder. */
 async function ownedTempDirectories(dataDir: string, only?: string): Promise<string[]> {
   const root = resolve(antigravityTempRoot(dataDir));
   let realRoot: string;
@@ -171,7 +173,7 @@ async function abandonedIn(directory: string, isAlive: (pid: number) => boolean)
   for (const entry of await listDirectory(directory)) {
     // Dirent follows lstat: a link or junction is never a directory here.
     if (!entry.isDirectory()) continue;
-    if (entry.name.startsWith(CLAIM_PREFIX) || ownedByDeadProcess(entry.name, isAlive)) {
+    if (isClaim(entry.name) || ownedByDeadProcess(entry.name, isAlive)) {
       found.push(join(directory, entry.name));
     }
   }
@@ -199,9 +201,9 @@ async function systemLeftovers(
   for (const entry of await listDirectory(systemTemp)) {
     if (!entry.isDirectory()) continue;
     const directory = join(systemTemp, entry.name);
-    const claimed = entry.name.startsWith(CLAIM_PREFIX + UNPACK_PREFIX);
-    if (!claimed && !ownedByDeadProcess(entry.name, isAlive)) continue;
-    if (!claimed && !(await isAntigravityUnpack(directory))) continue;
+    const claimedUnpack = isClaim(entry.name, UNPACK_PREFIX);
+    if (!claimedUnpack && !ownedByDeadProcess(entry.name, isAlive)) continue;
+    if (!claimedUnpack && !(await isAntigravityUnpack(directory))) continue;
     try {
       if (now - (await lstat(directory)).mtimeMs < SYSTEM_LEFTOVER_MIN_AGE_MS) continue;
     } catch {
@@ -235,7 +237,7 @@ async function claimAndRemove(directory: string, countBytes: boolean): Promise<n
   const kind = await entryKind(directory);
   if (kind !== "directory") return kind === "gone" ? "gone" : null;
   let claimed = directory;
-  if (!name.startsWith(CLAIM_PREFIX)) {
+  if (!isClaim(name)) {
     claimed = join(dirname(directory), `${CLAIM_PREFIX}${name}-${randomUUID().slice(0, 8)}`);
     try {
       await rename(directory, claimed);

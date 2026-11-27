@@ -41,7 +41,7 @@ describe("desktop capability cache", () => {
       resolveInitial = resolve;
     });
     vi.stubGlobal("window", {
-      ogb: {
+      fluffybot: {
         platform: "linux",
         getCapabilities: () => initial,
       },

@@ -1,4 +1,4 @@
-// Served without auth at /.well-known/openmausbot/environment, so a saved connection can check it still reaches the same server.
+// Served without auth at /.well-known/fluffybot/environment, so a saved connection can check it still reaches the same server.
 import { randomUUID } from "node:crypto";
 import {
   closeSync,
@@ -39,7 +39,7 @@ export interface EnvironmentDescriptor {
     longCommands?: true;
     /** A lent computer may say it takes edit_file, append_file and delete_file; only then does this server send them. */
     fileEdits?: true;
-    /** A person's own OMB Cloud home. */
+    /** A person's own FluffyBot Cloud home. */
     cloudHome?: true;
     /** A team's Cloud home: `label` is the team's name. */
     cloudTeam?: true;
@@ -51,7 +51,7 @@ export interface EnvironmentDescriptor {
     selfUpdate: "desktop-managed" | "operator";
     /** Whether /pair offers "sign in with your email" (an allow-list is set). */
     emailSignIn?: boolean;
-    /** A Dotbox deployment on GMI: /pair and the app sign in with a GMI API key (POST /api/auth/gmi mints the one-time code). */
+    /** A FluffyBot deployment on GMI: /pair and the app sign in with a GMI API key (POST /api/auth/gmi mints the one-time code). */
     gmiSignIn?: boolean;
     /** GET /api/threads/:id/job answers, long-polled (the headless CLI needs it). */
     jobs: true;
@@ -124,13 +124,13 @@ export function loadEnvironmentId(dataDir: string): string {
 let stamp: string | undefined;
 /** This server's release and, on a Cloud, its image: what it runs changes with either, the engines' CLIs included. */
 export function buildStamp(): string {
-  stamp ??= [serverVersion(), process.env.OMB_CLOUD_IMAGE?.trim()].filter(Boolean).join(" ");
+  stamp ??= [serverVersion(), process.env.FLUFFYBOT_CLOUD_IMAGE?.trim()].filter(Boolean).join(" ");
   return stamp;
 }
 
 /** The desktop's own version, else the bundle's package.json (scripts/bundle-server.mjs), else the checkout's. */
 export function serverVersion(root = SERVER_ROOT): string {
-  const fromEnv = process.env.OMB_APP_VERSION?.trim();
+  const fromEnv = process.env.FLUFFYBOT_APP_VERSION?.trim();
   if (fromEnv) return fromEnv;
   for (const file of [join(root, "package.json"), join(root, "..", "package.json")]) {
     try {
@@ -145,7 +145,7 @@ export function serverVersion(root = SERVER_ROOT): string {
 export function environmentDescriptor(input: { environmentId: string; desktopManaged: boolean; emailSignIn?: boolean; gmiSignIn?: boolean; sharedComputers?: boolean; cloudHome?: boolean; cloudTeam?: boolean; ownHome?: boolean; label?: string }): EnvironmentDescriptor {
   return {
     environmentId: input.environmentId,
-    label: input.label?.trim() || process.env.OMB_ENVIRONMENT_LABEL?.trim() || hostname(),
+    label: input.label?.trim() || process.env.FLUFFYBOT_ENVIRONMENT_LABEL?.trim() || hostname(),
     platform: process.platform,
     version: serverVersion(),
     capabilities: {

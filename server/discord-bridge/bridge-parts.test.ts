@@ -1,10 +1,13 @@
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 
 import { readConfig } from "./config.ts";
 import { AccessPolicy, RateLimiter } from "./policy.ts";
-import { withBotsCache, type DotboxApi } from "./dotbox-api.ts";
+import { withBotsCache, type FluffyBotApi } from "./fluffybot-api.ts";
 import { cardMessage, chunkText, MAX_CHUNKS, MAX_CONTENT } from "./render.ts";
-import { memoryLinkStore } from "./state.ts";
+import { DEFAULT_STATE_PATH, fileLinkStore, memoryLinkStore } from "./state.ts";
 
 describe("chunkText", () => {
   it("keeps short replies whole", () => {
@@ -40,10 +43,10 @@ describe("chunkText on hostile input", () => {
     }
   });
 
-  it("sends at most MAX_CHUNKS messages and points to Dotbox for the rest", () => {
+  it("sends at most MAX_CHUNKS messages and points to FluffyBot for the rest", () => {
     const chunks = chunkText("word ".repeat(20_000));
     expect(chunks).toHaveLength(MAX_CHUNKS);
-    expect(chunks.at(-1)).toMatch(/Open this conversation in Dotbox/);
+    expect(chunks.at(-1)).toMatch(/Open this conversation in FluffyBot/);
   });
 });
 
@@ -51,7 +54,7 @@ describe("withBotsCache", () => {
   it("asks the server once per interval however many followers poll", async () => {
     let calls = 0;
     let now = 0;
-    const api = withBotsCache({ bots: async () => { calls += 1; return []; } } as unknown as DotboxApi, 1000, () => now);
+    const api = withBotsCache({ bots: async () => { calls += 1; return []; } } as unknown as FluffyBotApi, 1000, () => now);
     await Promise.all([api.bots(), api.bots(), api.bots()]);
     expect(calls).toBe(1);
     now = 1000;
@@ -125,13 +128,21 @@ describe("readConfig", () => {
   });
 
   it("refuses a public bot that is the owners' computer bot", () => {
-    expect(() => readConfig({ ...env, DOTBOX_BOT_ID: "b1", DOTBOX_PUBLIC_BOT_ID: "b1" })).toThrow(/separate bot/);
+    expect(() => readConfig({ ...env, FLUFFYBOT_DISCORD_BOT_ID: "b1", FLUFFYBOT_PUBLIC_BOT_ID: "b1" })).toThrow(/separate bot/);
   });
 
   it("refuses plain http to another computer, and a setup with no owner", () => {
+    expect(() => readConfig({ ...env, FLUFFYBOT_URL: "http://fluffybot.example.com" })).toThrow(/https/);
+    expect(readConfig({ ...env, FLUFFYBOT_URL: "https://fluffybot.example.com/" }).serverUrl).toBe("https://fluffybot.example.com");
+    expect(() => readConfig({ ...env, DISCORD_OWNER_IDS: "" })).toThrow(/DISCORD_OWNER_IDS/);
+  });
+
+  it("reads the settings a setup made before the rename names", () => {
+    expect(() => readConfig({ ...env, DOTBOX_BOT_ID: "b1", DOTBOX_PUBLIC_BOT_ID: "b1" })).toThrow(/separate bot/);
     expect(() => readConfig({ ...env, OPENMAUSBOT_URL: "http://dotbox.example.com" })).toThrow(/https/);
     expect(readConfig({ ...env, OPENMAUSBOT_URL: "https://dotbox.example.com/" }).serverUrl).toBe("https://dotbox.example.com");
-    expect(() => readConfig({ ...env, DISCORD_OWNER_IDS: "" })).toThrow(/DISCORD_OWNER_IDS/);
+    expect(readConfig({ ...env, OMB_PORT: "8123" }).serverUrl).toBe("http://127.0.0.1:8123");
+    expect(readConfig({ ...env, OPENMAUSBOT_URL: "https://old.example.com", FLUFFYBOT_URL: "https://new.example.com" }).serverUrl).toBe("https://new.example.com");
   });
 });
 
@@ -142,5 +153,22 @@ describe("memoryLinkStore", () => {
     store.set("d1", { botId: "b", threadId: "t", audience: "owner", mode: "pixel", createdAt: 1 });
     expect(store.setMode("d1", "desktop")?.mode).toBe("desktop");
     expect(store.get("d1")?.threadId).toBe("t");
+  });
+});
+
+describe("fileLinkStore", () => {
+  it("moves the state an earlier version kept in .dotbox/discord-state.json to the default place, and keeps every link", () => {
+    const cwd = process.cwd(), dir = mkdtempSync(join(tmpdir(), "fluffybot-discord-state-"));
+    try {
+      process.chdir(dir);
+      const link = { botId: "b1", threadId: "t1", audience: "owner" as const, mode: "pixel" as const, createdAt: 1 };
+      mkdirSync(".dotbox");
+      writeFileSync(join(".dotbox", "discord-state.json"), JSON.stringify({ version: 1, links: { d1: link } }));
+      expect(fileLinkStore(DEFAULT_STATE_PATH).get("d1")).toEqual(link);
+      expect(JSON.parse(readFileSync(join(dir, ".fluffybot", "discord-state.json"), "utf8")).links.d1).toEqual(link);
+    } finally {
+      process.chdir(cwd);
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 });

@@ -118,7 +118,7 @@ export function welcomeOnScreen(): boolean {
   return welcomeShown > 0;
 }
 
-const WELCOME_FINISHED_KEY = "omb.onboarding.welcomeFinished";
+const WELCOME_FINISHED_KEY = "fluffybot.onboarding.welcomeFinished";
 /** The first-run welcome ended in this app session (never a replay): the full-screen Cloud Pro popup waits for a later
  * launch rather than following it. Kept for the window's session, so a reload counts as the same launch. */
 // Where browser storage is blocked, this page's memory stands in for it.
@@ -138,14 +138,16 @@ export function welcomeFinishedThisLaunch(): boolean {
   }
 }
 
-export const DEFAULT_ADMIN_ORIGIN = "https://admin.openmausbot.com";
+/** The Admin service an organization signs in to when it has given no address of its own. FluffyBot runs none. */
+export const DEFAULT_ADMIN_ORIGIN: string = "";
 
+/** The welcome's one-step organization sign-in: only where there is an Admin (`admin`) for that step to open. */
 export function organisationSignIn<Bridge>(
-  ogb: { organization?: Bridge; remoteClient?: { active?: boolean } } | undefined,
-  options: { hosted: boolean },
+  fluffybot: { organization?: Bridge; remoteClient?: { active?: boolean } } | undefined,
+  options: { hosted: boolean; admin?: string },
 ): Bridge | undefined {
-  if (options.hosted || !ogb || ogb.remoteClient?.active === true) return undefined;
-  return ogb.organization;
+  if (!(options.admin ?? DEFAULT_ADMIN_ORIGIN) || options.hosted || !fluffybot || fluffybot.remoteClient?.active === true) return undefined;
+  return fluffybot.organization;
 }
 
 export function companyModelCount(state: { providers?: Array<{ configured: boolean; models: string[] }> } | null): number {

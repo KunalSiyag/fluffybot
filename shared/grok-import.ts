@@ -1,7 +1,7 @@
-// Bringing a shared Grok Bot into Dotbox. A public x.ai/bot/<id> page
+// Bringing a shared Grok Bot into FluffyBot. A public x.ai/bot/<id> page
 // shows only the name, creator and description, so the full setup comes from
 // the person's own Grok Bot: they paste GROK_EXPORT_PROMPT into it and paste
-// the JSON it writes back here. Both turn into an ordinary openmaus.package v2,
+// the JSON it writes back here. Both turn into an ordinary fluffybot.package v2,
 // so the usual preview and import rules apply (skills off, routines paused, no
 // model, no keys). Pure text: the renderer and the server both read it.
 import {
@@ -9,10 +9,13 @@ import {
   parsePackageDocument, redactPackageSecrets, utf8Bytes, type PackageDocument, type PackageRoutineSchedule,
 } from "./package-format.ts";
 import { BOT_PROFILE_LIMITS } from "./bot-profile.ts";
+import { currentFormatId, withCurrentFormat } from "./format-id.ts";
+import { LEGACY_FORMAT_ID_PREFIX, RUN_ON_BOT } from "./legacy-names.ts";
 import { normalizeCronSchedule } from "./routine-schedule.ts";
 import { parseSkillMd, SKILL_FILE_MAX_BYTES, yamlFrontmatterValue } from "./skill-md.ts";
 
-export const GROK_EXPORT_FORMAT = "openmaus.grok/1";
+export const GROK_EXPORT_FORMAT = "fluffybot.grok/1";
+const LEGACY_GROK_EXPORT_FORMAT = `${LEGACY_FORMAT_ID_PREFIX}grok/1`;
 /** pi-grokbot-import's export (github.com/Shixuuu/pi-grokbot-import). */
 export const GROK_BUNDLE_FORMAT = "grokbot-bundle/v1";
 const MAX_EXPORT_CHARS = 4 * 1024 * 1024;
@@ -103,7 +106,7 @@ export const grokMarketplaceUrl = (slug: string) => `https://x.ai/bot/marketplac
 /** A Grok Bot share link, its grokbot:// button link, or a marketplace page. */
 export const isGrokLink = (text: string) => Boolean(grokShareIdFrom(text) ?? grokMarketplaceSlugFrom(text));
 
-export const GROK_EXPORT_PROMPT = `Please export your setup so I can run you in Dotbox.
+export const GROK_EXPORT_PROMPT = `Please export your setup so I can run you in FluffyBot.
 
 Reply with ONE JSON code block and nothing else, in exactly this shape:
 
@@ -166,13 +169,13 @@ function replyObject(text: string): unknown {
 
 /** A reply or file that says it is a Grok Bot export (it may still be malformed). */
 export function isGrokExport(value: unknown): boolean {
-  if (typeof value === "string") return value.includes(GROK_EXPORT_FORMAT) || value.includes(GROK_BUNDLE_FORMAT);
-  return isRecord(value) && (value.format === GROK_EXPORT_FORMAT || value.format === GROK_BUNDLE_FORMAT);
+  if (typeof value === "string") return [GROK_EXPORT_FORMAT, LEGACY_GROK_EXPORT_FORMAT, GROK_BUNDLE_FORMAT].some((format) => value.includes(format));
+  return isRecord(value) && [GROK_EXPORT_FORMAT, GROK_BUNDLE_FORMAT].includes(String(currentFormatId(value.format)));
 }
 
-/** Forgiving reader for openmaus.grok/1 and grokbot-bundle/v1: text (fenced or not) or an object. */
+/** Forgiving reader for fluffybot.grok/1 and grokbot-bundle/v1: text (fenced or not) or an object. */
 export function parseGrokExport(input: unknown): GrokExport {
-  const root = typeof input === "string" ? replyObject(input.replace(/^\uFEFF/, "")) : input;
+  const root = withCurrentFormat(typeof input === "string" ? replyObject(input.replace(/^\uFEFF/, "")) : input);
   if (!isRecord(root)) throw new GrokImportError("That is not a Grok Bot export.");
   const format = root.format;
   const bundle = format === GROK_BUNDLE_FORMAT;
@@ -225,12 +228,12 @@ export function parseGrokExport(input: unknown): GrokExport {
   };
 }
 
-/** The mascot palette (src/lib/mascot.ts MAUS_COLORS). */
+/** The mascot palette (src/lib/mascot.ts BOT_COLORS). */
 const PALETTE = {
   green: "#009957", blue: "#377FE6", red: "#D94B52", orange: "#E78531", purple: "#8057C8",
   cyan: "#0EA5C6", pink: "#D84F8B", yellow: "#D8A729", teal: "#01A492", coral: "#E5634E",
 } as const;
-type BotColor = keyof typeof PALETTE;
+type PaletteColor = keyof typeof PALETTE;
 
 function rgb(hex: string): [number, number, number] | null {
   const match = hex.trim().match(/^#?([0-9a-f]{3}|[0-9a-f]{6})$/i);
@@ -240,11 +243,11 @@ function rgb(hex: string): [number, number, number] | null {
 }
 
 /** The nearest bot colour; greys and unreadable values get blue. */
-export function nearestBotColor(hex: string | undefined): BotColor {
+export function nearestBotColor(hex: string | undefined): PaletteColor {
   const value = hex ? rgb(hex) : null;
   if (!value || Math.max(...value) - Math.min(...value) < 40) return "blue";
-  let best: BotColor = "blue", distance = Infinity;
-  for (const [name, swatch] of Object.entries(PALETTE) as Array<[BotColor, string]>) {
+  let best: PaletteColor = "blue", distance = Infinity;
+  for (const [name, swatch] of Object.entries(PALETTE) as Array<[PaletteColor, string]>) {
     const other = rgb(swatch)!;
     const next = value.reduce((sum, channel, index) => sum + (channel - other[index]!) ** 2, 0);
     if (next < distance) [best, distance] = [name, next];
@@ -289,7 +292,7 @@ const COMPOSIO_SLUGS: Record<string, string> = {
   youtube: "youtube", linkedin: "linkedin", shopify: "shopify", calendly: "calendly", zoom: "zoom",
 };
 
-/** The Composio toolkit for an app a Grok Bot names, when Maus knows one. */
+/** The Composio toolkit for an app a Grok Bot names, when FluffyBot knows one. */
 export const composioSlugFor = (label: string): string | undefined => COMPOSIO_SLUGS[label.trim().toLowerCase().replace(/\s+/g, " ")];
 
 const WEEKDAYS = ["sun", "mon", "tue", "wed", "thu", "fri", "sat"];
@@ -329,7 +332,7 @@ function looksLikeCron(value: string): boolean {
 
 function routineSchedule(routine: GrokExport["routines"][number], timeZone: string): { schedule: PackageRoutineSchedule } | { reason: string } {
   const expression = routine.cron || (looksLikeCron(routine.schedule) ? routine.schedule : "");
-  // A zone Maus cannot read falls back to the person's own; a cron it cannot read falls back to the plain words.
+  // A zone FluffyBot cannot read falls back to the person's own; a cron it cannot read falls back to the plain words.
   for (const zone of expression ? [routine.timeZone || timeZone, timeZone] : []) {
     try {
       return { schedule: normalizeCronSchedule({ type: "cron", expression, timeZone: zone }) };
@@ -355,7 +358,7 @@ function skillEntry(skill: GrokExport["skills"][number], name: string): { name: 
   return "error" in parsed || parsed.description !== description ? null : { name, description, instructions };
 }
 
-/** A Grok Bot export as one bot in an openmaus.package v2 file, plus what could not travel. */
+/** A Grok Bot export as one bot in a fluffybot.package v2 file, plus what could not travel. */
 export function grokExportToPackage(
   x: GrokExport,
   options: { sourceUrl?: string; timeZone?: string } = {},
@@ -408,7 +411,7 @@ export function grokExportToPackage(
       name: label,
       agent: agentKey,
       prompt: routine.prompt.slice(0, 20_000),
-      runOn: "maus" as const,
+      runOn: RUN_ON_BOT,
       schedule: timing.schedule,
       durationMinutes: 30,
       enabledAfterInstall: false,
@@ -445,7 +448,7 @@ export function grokExportToPackage(
       category: "Imported",
       author: { name: clip(x.creator || "Grok Bot creator", 100), ...(sourceUrl ? { url: sourceUrl } : {}) },
       license: "See source",
-      outcomes: [clip(`${name} runs in Dotbox with your own engine and apps.`, 240)],
+      outcomes: [clip(`${name} runs in FluffyBot with your own engine and apps.`, 240)],
       setupMinutes: 5,
       requirements: { apps, capabilities: [] },
       team: { name: clip(name, 60) },
@@ -473,11 +476,11 @@ export function grokExportToPackage(
 }
 
 /** The recipe Cursor's GetGrokBotTemplateImportDetails points at, as an export. The field names follow
- * pi-grokbot-import (MIT, github.com/Shixuuu/pi-grokbot-import); a grokbot-bundle/v1 or openmaus.grok/1 is read as is. */
+ * pi-grokbot-import (MIT, github.com/Shixuuu/pi-grokbot-import); a grokbot-bundle/v1 or fluffybot.grok/1 is read as is. */
 export function grokExportFromRecipe(recipe: unknown, card?: GrokTemplateCard): GrokExport {
   if (!isRecord(recipe)) throw new GrokImportError("Cursor's answer is not a Grok Bot recipe.");
   const fromCard = card ? { creator: card.creator, sourceUrl: card.url, description: card.description } : {};
-  if (recipe.format === GROK_BUNDLE_FORMAT || recipe.format === GROK_EXPORT_FORMAT) {
+  if (recipe.format === GROK_BUNDLE_FORMAT || currentFormatId(recipe.format) === GROK_EXPORT_FORMAT) {
     const x = parseGrokExport(recipe);
     return { ...x, ...(x.creator || !fromCard.creator ? {} : { creator: fromCard.creator }), ...(x.sourceUrl || !card ? {} : { sourceUrl: card.url }) };
   }

@@ -15,14 +15,18 @@ export async function readSecureCredentials({
   if (!exists()) return { status: "empty", credentials: {} };
 
   let lastError = "the operating-system credential store is unavailable";
+  let undecryptable = false;
   for (let attempt = 0; attempt <= delays.length; attempt++) {
     if (attempt > 0) await sleep(delays[attempt - 1]);
     try {
+      undecryptable = false;
       if (!(await isAvailable())) {
         lastError = "the operating-system credential store is unavailable";
         continue;
       }
-      const decrypted = await decrypt(readFile());
+      const sealed = readFile();
+      undecryptable = true;
+      const decrypted = await decrypt(sealed);
       const text = typeof decrypted === "string" ? decrypted : decrypted?.result;
       try {
         const parsed = JSON.parse(text);
@@ -37,5 +41,6 @@ export async function readSecureCredentials({
       lastError = message(error);
     }
   }
-  return { status: "unavailable", credentials: {}, error: lastError };
+  // `undecryptable`: the store answered every time, but would not open this file with the key it holds.
+  return { status: "unavailable", credentials: {}, error: lastError, undecryptable };
 }

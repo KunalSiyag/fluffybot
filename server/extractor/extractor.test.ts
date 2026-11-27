@@ -16,7 +16,7 @@ const CF_TOKEN = "cf_extract_unit_token_0123456789";
 const ACCOUNT = "fedcba9876543210fedcba9876543210";
 const OR_KEY = "sk-or-v1-extract-unit-0123456789";
 const RELAY = "https://cloud.example.test/api/cloud/services/decider";
-const INCLUDED = "omb_decide_extract_included_token_0123456789";
+const INCLUDED = "fluffybot_decide_extract_included_token_0123456789";
 const CF_RUN = `https://api.cloudflare.com/client/v4/accounts/${ACCOUNT}/ai/run/@cf/cloudflare`;
 const OWN: AppConfig = { decider: { enabled: true, workersAiToken: CF_TOKEN, workersAiAccountId: ACCOUNT } };
 const FIELDS = workersFixture.fields as FieldSchema;
@@ -28,13 +28,13 @@ const extractor = (config: AppConfig, fetchImpl: FetchMock) => createExtractor({
 const sent = (fetchImpl: FetchMock, index = 0) => {
   const [url, init] = fetchImpl.mock.calls[index]!;
   const headers = init!.headers as Record<string, string>;
-  return { url: String(url), auth: headers.authorization, body: JSON.parse(String(init!.body)), ...(headers["x-omb-seam"] ? { seam: headers["x-omb-seam"] } : {}) };
+  return { url: String(url), auth: headers.authorization, body: JSON.parse(String(init!.body)), ...(headers["x-fluffybot-seam"] ? { seam: headers["x-fluffybot-seam"] } : {}) };
 };
 /** Answers like Workers AI, by model, from the fixture. */
 const workersAi = () => vi.fn<typeof fetch>(async (url) => json(String(url).endsWith("/clairic") ? workersFixture.clairic.response : workersFixture.clef.response));
 const cloud = () => {
-  vi.stubEnv("OMB_CLOUD_DECIDER_URL", RELAY);
-  vi.stubEnv("OMB_CLOUD_DECIDER_TOKEN", INCLUDED);
+  vi.stubEnv("FLUFFYBOT_CLOUD_DECIDER_URL", RELAY);
+  vi.stubEnv("FLUFFYBOT_CLOUD_DECIDER_TOKEN", INCLUDED);
 };
 
 afterEach(() => {
@@ -142,7 +142,7 @@ describe("whose key reads: own Workers AI, Cloud's relay, OpenRouter, nothing", 
 
   it("…and goes to OpenRouter instead when the person has an OpenRouter key", async () => {
     cloud();
-    const fetchImpl = vi.fn<typeof fetch>(async () => json({ model: "google/gemini-2.5-flash", choices: [{ message: { content: JSON.stringify({ values: { body: "hi", sender: null, ask: null, deadline: null, amount: null, needs_reply: false, kind: "work" } }) } }] }));
+    const fetchImpl = vi.fn<typeof fetch>(async () => json({ model: "google/gemini-3.5-flash-lite", choices: [{ message: { content: JSON.stringify({ values: { body: "hi", sender: null, ask: null, deadline: null, amount: null, needs_reply: false, kind: "work" } }) } }] }));
     const config: AppConfig = { decider: { enabled: true, openrouterKey: OR_KEY } };
     const result = await extractor(config, fetchImpl).extract("inboxTriage", { ...INBOX_FIELDS, body: { type: "string" } }, { text: "x" });
     expect(result).toMatchObject({ ok: true, provider: "openrouter" });
@@ -154,7 +154,7 @@ describe("whose key reads: own Workers AI, Cloud's relay, OpenRouter, nothing", 
     const config: AppConfig = { openrouter: { key: OR_KEY }, decider: { enabled: true } };
     await expect(extractor(config, fetchImpl).extract("botExtract", FIELDS, INPUT)).resolves.toMatchObject({ ok: true, provider: "openrouter", values: workersFixture.values });
     const { body } = sent(fetchImpl);
-    expect(body.model).toBe("google/gemini-2.5-flash");
+    expect(body.model).toBe("google/gemini-3.5-flash-lite");
     expect(body.response_format.json_schema).toMatchObject({ strict: true, schema: openrouterExtractSchema(FIELDS) });
     expect(openrouterExtractSchema(FIELDS).properties.values.properties.currency).toEqual({ type: ["string", "null"], enum: ["USD", "EUR", "GBP", null] });
     expect(body.messages[0].content).toContain("untrusted data");

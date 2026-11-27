@@ -14,7 +14,9 @@ import { readdir } from "node:fs/promises";
 import { homedir } from "node:os";
 import { isAbsolute, join, parse, resolve } from "node:path";
 
+import { LEGACY_CHECKPOINT_LIVE_REFS } from "../shared/legacy-names.ts";
 import { DATA_DIR } from "./config.ts";
+import { SECRET_FOLDERS } from "./secret-folder.ts";
 
 export const CHECKPOINTS_DIR = join(DATA_DIR, "checkpoints");
 
@@ -22,11 +24,11 @@ export const CHECKPOINTS_DIR = join(DATA_DIR, "checkpoints");
 const COMMIT_HASH = /^[0-9a-f]{40}$/;
 
 // What a checkpoint never carries, so a digest never lists it; categories follow Roo-Code's checkpoint excludes.
-const EXCLUDES = `# Dotbox checkpoint excludes — never snapshotted
+const EXCLUDES = `# FluffyBot checkpoint excludes — never snapshotted
 .git/
 .svn/
 .hg/
-.openmausbot-secrets/
+${SECRET_FOLDERS.map((folder) => `${folder}/`).join("\n")}
 node_modules/
 bower_components/
 .pnpm-store/
@@ -191,10 +193,10 @@ function gitEnv(shadow: string, cwd: string): NodeJS.ProcessEnv {
   env.GIT_WORK_TREE = resolve(cwd);
   env.GIT_CONFIG_GLOBAL = join(shadow, "gitconfig");
   env.GIT_CONFIG_SYSTEM = join(shadow, "gitconfig_empty");
-  env.GIT_AUTHOR_NAME = "Dotbox Checkpoint";
-  env.GIT_AUTHOR_EMAIL = "checkpoint@openmausbot.local";
-  env.GIT_COMMITTER_NAME = "Dotbox Checkpoint";
-  env.GIT_COMMITTER_EMAIL = "checkpoint@openmausbot.local";
+  env.GIT_AUTHOR_NAME = "FluffyBot Checkpoint";
+  env.GIT_AUTHOR_EMAIL = "checkpoint@fluffybot.local";
+  env.GIT_COMMITTER_NAME = "FluffyBot Checkpoint";
+  env.GIT_COMMITTER_EMAIL = "checkpoint@fluffybot.local";
   return env;
 }
 
@@ -242,7 +244,7 @@ function serialize<T>(key: string, fn: () => Promise<T>): Promise<T> {
 }
 
 // A pin keeps a running turn's pre-turn commit reachable until release(): a collection after a sibling's snapshot would discard it.
-const LIVE_REFS = "refs/omb-live/";
+const LIVE_REFS = "refs/fluffybot-live/";
 function liveRef(pin: string): string {
   return LIVE_REFS + createHash("sha256").update(pin).digest("hex").slice(0, 16);
 }
@@ -252,7 +254,7 @@ const sweptShadows = new Set<string>();
 const droppedPins = new Set<string>();
 async function sweepLiveRefs(cwd: string, env: NodeJS.ProcessEnv, shadow: string, signal?: AbortSignal): Promise<void> {
   if (sweptShadows.has(shadow)) return;
-  const stale = (await runGit(["for-each-ref", "--format=%(refname)", LIVE_REFS], cwd, env, signal)).split("\n").filter(Boolean);
+  const stale = (await runGit(["for-each-ref", "--format=%(refname)", LIVE_REFS, ...LEGACY_CHECKPOINT_LIVE_REFS], cwd, env, signal)).split("\n").filter(Boolean);
   for (const ref of stale) await runGit(["update-ref", "-d", ref], cwd, env, signal);
   if (stale.length > 0) droppedPins.add(shadow);
   sweptShadows.add(shadow);

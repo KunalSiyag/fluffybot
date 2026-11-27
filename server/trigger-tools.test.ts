@@ -33,6 +33,12 @@ describe("listTriggers", () => {
     expect(listed.triggers![0]).toMatchObject({ schedule: { type: "weekly", time: "09:00", weekdays: ["monday", "tuesday", "wednesday", "thursday", "friday"] } });
   });
 
+  it("shows where a trigger runs in the run_on words a bot is taught", () => {
+    const boxed = { ...routine("r2", "bot-a"), runOn: "cloud" as const };
+    const listed = listTriggers({ botId: "bot-a", routines: [routine("r1", "bot-a"), boxed], webhooks: [webhook("w1", "bot-a")], runs: [], timeZone: "UTC", now });
+    expect(listed.triggers!.map((trigger) => trigger.runOn)).toEqual(["bot", "cloud", "bot"]);
+  });
+
   it("gives one trigger with its recent fires, and says plainly when the id is not the bot's", () => {
     const runs = Array.from({ length: 12 }, (_, index) => run(`run-${index}`, "r1", "bot-a", `report ${index}`));
     const one = listTriggers({ botId: "bot-a", triggerId: "r1", routines: [routine("r1", "bot-a")], webhooks: [], runs, timeZone: "UTC", now });

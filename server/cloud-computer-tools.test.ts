@@ -29,8 +29,8 @@ beforeAll(async () => {
   await new Promise<void>(resolve => server.listen(0, "127.0.0.1", resolve));
   const address = server.address();
   if (!address || typeof address === "string") throw new Error("fixture did not bind");
-  vi.stubEnv("OMB_BOAT_API", `http://127.0.0.1:${address.port}`);
-  vi.stubEnv("OMB_CLOUD_BOAT_TOKEN", undefined);
+  vi.stubEnv("FLUFFYBOT_BOAT_API", `http://127.0.0.1:${address.port}`);
+  vi.stubEnv("FLUFFYBOT_CLOUD_BOAT_TOKEN", undefined);
   tools = await import("./cloud-computer-tools.ts");
 });
 beforeEach(() => { calls.length = 0; holdCommand = false; commandStarted = undefined; commandStdout = "captured"; });
@@ -91,20 +91,20 @@ describe("cloud computer tools", () => {
   it("returns native-size screenshots as MCP images", async () => {
     const result = await rpc({ method: "tools/call", params: { name: "screenshot", arguments: {} } }).done;
     expect(result).toEqual({ content: [{ type: "image", mimeType: "image/jpeg", data: Buffer.from(jpeg, "base64").toString("base64") }] });
-    expect(calls[0].body.command).toContain("ogb-panel.jpg.model.jpg");
+    expect(calls[0].body.command).toContain("fluffybot-panel.jpg.model.jpg");
     expect(calls[0].body.command).not.toContain("-resize");
-    expect(calls[1].path).toContain("ogb-panel.jpg.model.jpg");
+    expect(calls[1].path).toContain("fluffybot-panel.jpg.model.jpg");
   });
 
   it("takes a screenshot in one command when its inline frame checks out, and over HTTP when it does not", async () => {
     const frame = Buffer.from(jpeg, "base64");
-    commandStdout = `captured\ndotbox-frame:${frame.length}:${jpeg}\n`;
+    commandStdout = `captured\nfluffybot-frame:${frame.length}:${jpeg}\n`;
     const result = await rpc({ method: "tools/call", params: { name: "screenshot", arguments: {} } }).done;
     expect(result).toEqual({ content: [{ type: "image", mimeType: "image/jpeg", data: jpeg }] });
     expect(calls.map(entry => entry.path)).toEqual(["/sandboxes/bx_23456789/commands"]);
     expect(calls[0].body.command).toContain("base64 -w0");
 
-    for (const broken of [`dotbox-frame:${frame.length + 1}:${jpeg}`, `dotbox-frame:${frame.length - 10}:${jpeg.slice(0, -20)}`, "dotbox-frame:12:not base64!"]) {
+    for (const broken of [`fluffybot-frame:${frame.length + 1}:${jpeg}`, `fluffybot-frame:${frame.length - 10}:${jpeg.slice(0, -20)}`, "fluffybot-frame:12:not base64!"]) {
       calls.length = 0;
       commandStdout = `captured\n${broken}\n`;
       expect(await rpc({ method: "tools/call", params: { name: "screenshot", arguments: {} } }).done).toEqual({ content: [{ type: "image", mimeType: "image/jpeg", data: jpeg }] });
@@ -113,7 +113,7 @@ describe("cloud computer tools", () => {
   });
 
   it.each([
-    ["browser_open", { url: "https://example.com/?q='x'" }, ["dotbox-browser about:blank", "agent-browser --cdp 9222 open 'https://example.com/?q='\\''x'\\'''", "snapshot -i -c"]],
+    ["browser_open", { url: "https://example.com/?q='x'" }, ["$(command -v fluffybot-browser || command -v dotbox-browser || true) about:blank", "agent-browser --cdp 9222 open 'https://example.com/?q='\\''x'\\'''", "snapshot -i -c"]],
     ["browser_snapshot", {}, ["agent-browser --cdp 9222 snapshot -i -c"]],
     ["browser_click", { ref: "e12" }, ["agent-browser --cdp 9222 click '@e12' && { agent-browser --cdp 9222 wait 300 >/dev/null; agent-browser --cdp 9222 wait --load domcontentloaded >/dev/null 2>&1; agent-browser --cdp 9222 snapshot -i -c; }"]],
     ["browser_click", { ref: "@e3" }, ["click '@e3'"]],

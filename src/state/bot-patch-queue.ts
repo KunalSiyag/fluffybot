@@ -22,6 +22,7 @@ export type BotUpdatePatch = Partial<
     | "approvalMode"
     | "outbound"
     | "fallback"
+    | "fallbackOnFailure"
     | "speakReplies"
     | "replyStyle"
     | "voice"

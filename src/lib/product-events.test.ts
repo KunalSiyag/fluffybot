@@ -19,6 +19,7 @@ const ph = vi.hoisted(() => ({
   }),
 }));
 vi.mock("posthog-js", () => ph.module());
+vi.stubEnv("VITE_FLUFFYBOT_POSTHOG_TOKEN", "phc_test");
 
 const store = new Map<string, string>();
 vi.stubGlobal("localStorage", {
@@ -29,7 +30,7 @@ vi.stubGlobal("localStorage", {
 
 beforeEach(() => {
   store.clear();
-  store.set("omb-analytics-opt-out", "0");
+  store.set("fluffybot-analytics-opt-out", "0");
   ph.captured = [];
 });
 

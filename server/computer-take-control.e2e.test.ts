@@ -13,7 +13,7 @@ import { freePortBlock } from "./testing/ports.ts";
 
 const ROOT = fileURLToPath(new URL("..", import.meta.url));
 const FAKE_CLAUDE = join(ROOT, "server/testing/fake-claude-cli.ts");
-const INCLUDED = `box_omb_${randomUUID()}`;
+const INCLUDED = `box_fluffybot_${randomUUID()}`;
 const FRAME = Buffer.from("/9j/4AAQSkZJRgABAQEAYABgAAD/2wBDAAMCAgMCAgMDAwMEAwMEBQgFBQQEBQoHBwYIDAoMDAsKCwsNDhIQDQ4RDgsLEBYQERMUFRUVDA8XGBYUGBIUFRT/wAALCAABAAEBAREA/8QAFAABAAAAAAAAAAAAAAAAAAAACf/EABQQAQAAAAAAAAAAAAAAAAAAAAD/2gAIAQEAAD8AKp//2Q==", "base64");
 
 type Row = { id: string; name?: string; state: string };
@@ -94,7 +94,7 @@ describe("taking control never waits for the screen preview", () => {
         }
         if (verb === "desktop" && req.method === "POST") return send(200, { desktopUrl: `https://desktop.invalid/${row.id}` });
         if (verb === "commands" && req.method === "POST") {
-          if (String(body.command).includes("ogb-panel.jpg")) {
+          if (String(body.command).includes("fluffybot-panel.jpg")) {
             shots.push(row.id);
             await holdShots;
           }
@@ -110,7 +110,7 @@ describe("taking control never waits for the screen preview", () => {
     await new Promise<void>(resolve => relay.listen(0, "127.0.0.1", resolve));
     const relayBase = `http://127.0.0.1:${(relay.address() as { port: number }).port}`;
 
-    home = mkdtempSync(join(tmpdir(), "omb-take-control-"));
+    home = mkdtempSync(join(tmpdir(), "fluffybot-take-control-"));
     const data = join(home, "data");
     mkdirSync(data, { recursive: true });
     writeFileSync(join(data, "config.json"), JSON.stringify({ instances: { engine: { driver: "claudeAgent", config: { cli: FAKE_CLAUDE } } } }));
@@ -120,11 +120,11 @@ describe("taking control never waits for the screen preview", () => {
       cwd: ROOT,
       env: {
         PATH: process.env.PATH, ...(process.env.SystemRoot ? { SystemRoot: process.env.SystemRoot } : {}),
-        HOME: home, USERPROFILE: home, OMB_DATA_DIR: data, TEMP: home, TMP: home, TMPDIR: home,
-        OMB_PORT: String(port), OMB_WEBHOOK_PORT: String(port + 1),
-        OMB_BOAT_API: `${relayBase}/own-key-must-not-be-used`,
-        OMB_CLOUD_BOAT_URL: `${relayBase}/relay/api/box/v1`,
-        OMB_CLOUD_BOAT_TOKEN: INCLUDED,
+        HOME: home, USERPROFILE: home, FLUFFYBOT_DATA_DIR: data, TEMP: home, TMP: home, TMPDIR: home,
+        FLUFFYBOT_PORT: String(port), FLUFFYBOT_WEBHOOK_PORT: String(port + 1),
+        FLUFFYBOT_BOAT_API: `${relayBase}/own-key-must-not-be-used`,
+        FLUFFYBOT_CLOUD_BOAT_URL: `${relayBase}/relay/api/box/v1`,
+        FLUFFYBOT_CLOUD_BOAT_TOKEN: INCLUDED,
       },
       stdio: ["ignore", "pipe", "pipe"],
     });

@@ -82,12 +82,12 @@ function workspaceSummary(state) {
 /** Native identity must not depend on a hosted renderer's version/title. `homeOrigin`: My Cloud once it is the person's
  * home: alone, it is simply the app; with a team or another place besides, the window names the place it shows. */
 function workspaceWindowTitle(state, companion, homeOrigin = null) {
-  if (companion) return `Dotbox — Connected to: ${companion.serverName} (${new URL(companion.endpoint).host})`;
+  if (companion) return `FluffyBot — Connected to: ${companion.serverName} (${new URL(companion.endpoint).host})`;
   const active = activeEnvironment(state);
-  if (listedPlace(active)) return `Dotbox — ${active.name}`;
-  if (active && active.kind !== "local" && active.origin !== homeOrigin) return `Dotbox — Hosted: ${active.name} (${new URL(active.origin).host})`;
-  if (active && homeOrigin && active.origin === homeOrigin && otherPlaces(state, homeOrigin) > 0) return `Dotbox — ${active.name}`;
-  return "Dotbox";
+  if (listedPlace(active)) return `FluffyBot — ${active.name}`;
+  if (active && active.kind !== "local" && active.origin !== homeOrigin) return `FluffyBot — Hosted: ${active.name} (${new URL(active.origin).host})`;
+  if (active && homeOrigin && active.origin === homeOrigin && otherPlaces(state, homeOrigin) > 0) return `FluffyBot — ${active.name}`;
+  return "FluffyBot";
 }
 
 /** Switching is a main-process action; a cloud page must not navigate itself onto the local bridge. */

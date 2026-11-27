@@ -1,10 +1,11 @@
 // Container entry: restarts the server in place on RESTART_EXIT_CODE, since a container restart cuts off a Caddy sharing its network.
+import "./legacy-env.ts";
 import { spawn, type ChildProcess } from "node:child_process";
 import { existsSync, realpathSync } from "node:fs";
-import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { boxMemory, heapSizeArgs, type BoxMemory } from "./box-memory.ts";
+import { adoptLegacyDataDir, defaultDataDir } from "./legacy-data-dir.ts";
 import { restartPolicy } from "./restart.ts";
 
 /** The server's heap sized to the container's memory limit, run through the bootstrap that keeps Node's compile cache on
@@ -12,10 +13,10 @@ import { restartPolicy } from "./restart.ts";
 export function serverCommand(here: string, env: NodeJS.ProcessEnv, options: { exists?: (path: string) => boolean; box?: BoxMemory } = {}) {
   const bootstrap = join(here, "desktop-entry.mjs");
   const cached = (options.exists ?? existsSync)(bootstrap);
-  const dataDir = env.OMB_DATA_DIR || join(homedir(), ".openmausbot");
+  const dataDir = env.FLUFFYBOT_DATA_DIR || defaultDataDir();
   return {
     args: [...heapSizeArgs((options.box ?? boxMemory()).cgroupLimit, env.NODE_OPTIONS), cached ? bootstrap : join(here, "index.js")],
-    env: cached ? { ...env, OMB_SERVER_COMPILE_CACHE: join(dataDir, "cache", "node-compile") } : env,
+    env: cached ? { ...env, FLUFFYBOT_SERVER_COMPILE_CACHE: join(dataDir, "cache", "node-compile") } : env,
   };
 }
 
@@ -32,7 +33,7 @@ export function superviseServer(start: () => ChildProcess, options: { signals?: 
       child.once("error", () => finish(1));
       child.once("exit", (code, signal) => {
         if (policy.again(code, stopping)) {
-          console.log("Dotbox is starting again to finish installing a copy from the desktop app…");
+          console.log("FluffyBot is starting again to finish installing a copy from the desktop app…");
           run();
           return;
         }
@@ -51,6 +52,7 @@ function isEntry(): boolean {
 }
 
 if (isEntry()) {
+  adoptLegacyDataDir(process.env.FLUFFYBOT_DATA_DIR || defaultDataDir());
   const server = serverCommand(dirname(fileURLToPath(import.meta.url)), process.env);
   void superviseServer(() => spawn(process.execPath, server.args, { stdio: "inherit", env: server.env })).then((code) => { process.exitCode = code; });
 }

@@ -7,42 +7,43 @@ export const CREDENTIAL_ENV_NAMES = [
   "XAI_API_KEY",
   "MISTRAL_API_KEY",
   "CEREBRAS_API_KEY",
-  "OMB_GROQ_API_KEY",
-  "OMB_GREENFERENCE_API_KEY",
-  "OMB_META_API_KEY",
-  "OMB_DEEPSEEK_API_KEY",
-  "OMB_ANTHROPIC_API_KEY",
-  "OMB_ANTHROPIC_API_URL",
-  "OMB_HOSTED_MODEL_TOKEN",
-  "OMB_HOSTED_MODELS",
+  "FLUFFYBOT_GROQ_API_KEY",
+  "FLUFFYBOT_GREENFERENCE_API_KEY",
+  "FLUFFYBOT_META_API_KEY",
+  "FLUFFYBOT_DEEPSEEK_API_KEY",
+  "FLUFFYBOT_ANTHROPIC_API_KEY",
+  "FLUFFYBOT_ANTHROPIC_API_URL",
+  "FLUFFYBOT_HOSTED_MODEL_TOKEN",
+  "FLUFFYBOT_HOSTED_MODELS",
   "OPENAI_COMPAT_API_KEY",
   "OPENAI_COMPAT_URL",
-  "OMB_OPENAI_API_KEY",
-  "OMB_OPENROUTER_API_KEY",
+  "FLUFFYBOT_OPENAI_API_KEY",
+  "FLUFFYBOT_OPENROUTER_API_KEY",
   "BOX_TOKEN",
   "OPENCODE_API_KEY",
-  "OMB_TTS_KEY",
-  "OMB_FISH_AUDIO_API_KEY",
-  "OMB_JEV_API_KEY",
-  "OMB_OPENROUTER_DECIDER_KEY",
-  "OMB_WORKERS_AI_TOKEN",
-  "OMB_OPENAI_IMAGE_KEY",
-  "OMB_CUSTOM_IMAGE_KEY",
-  "OMB_OPENAI_LIVE_KEY",
-  "OMB_TREG_KEY",
-  "OMB_POSTIZ_API_KEY",
+  "FLUFFYBOT_TTS_KEY",
+  "FLUFFYBOT_FISH_AUDIO_API_KEY",
+  "FLUFFYBOT_JEV_API_KEY",
+  "FLUFFYBOT_OPENROUTER_DECIDER_KEY",
+  "FLUFFYBOT_WORKERS_AI_TOKEN",
+  "FLUFFYBOT_OPENAI_IMAGE_KEY",
+  "FLUFFYBOT_CUSTOM_IMAGE_KEY",
+  "FLUFFYBOT_OPENAI_LIVE_KEY",
+  "FLUFFYBOT_TREG_KEY",
+  "FLUFFYBOT_AGENTMAIL_KEY",
+  "FLUFFYBOT_POSTIZ_API_KEY",
   "COMPOSIO_API_KEY",
-  "OMB_COMPOSIO_BROKER_TOKEN",
-  "OMB_CLOUD_BOAT_TOKEN",
-  "OMB_CLOUD_VOICE_TOKEN",
-  "OMB_CLOUD_DECIDER_TOKEN",
-  "OMB_CLOUD_AI_TOKEN",
-  "OMB_CLOUD_X_TOKEN",
-  "OMB_CLOUD_CONNECTED_APPS_GRANT",
+  "FLUFFYBOT_COMPOSIO_BROKER_TOKEN",
+  "FLUFFYBOT_CLOUD_BOAT_TOKEN",
+  "FLUFFYBOT_CLOUD_VOICE_TOKEN",
+  "FLUFFYBOT_CLOUD_DECIDER_TOKEN",
+  "FLUFFYBOT_CLOUD_AI_TOKEN",
+  "FLUFFYBOT_CLOUD_X_TOKEN",
+  "FLUFFYBOT_CLOUD_CONNECTED_APPS_GRANT",
   // Private even though they are not traditional API credentials.
-  "OMB_BROWSER_CONNECTION",
-  "OMB_USER_DATA",
-  "OMB_BOAT_API",
+  "FLUFFYBOT_BROWSER_CONNECTION",
+  "FLUFFYBOT_USER_DATA",
+  "FLUFFYBOT_BOAT_API",
 ];
 
 // Kept in parity with server/redact.ts: unmistakable token formats are masked wherever they appear, keyed or not.
@@ -275,7 +276,7 @@ export function buildDiagnosticsReport({
   now = new Date().toISOString(),
 } = {}) {
   const lines = [];
-  lines.push("Dotbox diagnostics");
+  lines.push("FluffyBot diagnostics");
   lines.push(`Generated: ${now}`);
   lines.push("");
   lines.push("## App");
@@ -322,7 +323,7 @@ export function buildDiagnosticsReport({
 export function diagnosticsFileName(date = new Date()) {
   const pad = (n) => String(n).padStart(2, "0");
   return (
-    `openmausbot-diagnostics-${date.getFullYear()}${pad(date.getMonth() + 1)}${pad(date.getDate())}` +
+    `fluffybot-diagnostics-${date.getFullYear()}${pad(date.getMonth() + 1)}${pad(date.getDate())}` +
     `-${pad(date.getHours())}${pad(date.getMinutes())}${pad(date.getSeconds())}.txt`
   );
 }

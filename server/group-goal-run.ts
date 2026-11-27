@@ -1,12 +1,13 @@
 import type { GroupGoalRunStatus } from "../shared/group-goal-run.ts";
 import type { GroupDefaultResponder } from "./store.ts";
+import { LEGACY_GOAL_ENVELOPE_TAGS } from "../shared/legacy-names.ts";
 
 // Odd so the final bounded turn always falls to the coordinator for the completion decision.
 export const GROUP_GOAL_MAX_TURNS = 13;
-export const GROUP_GOAL_WAIT_MAX_MS = Math.max(1_000, Number(process.env.OMB_GOAL_WAIT_MAX_MS) || 30 * 60_000);
+export const GROUP_GOAL_WAIT_MAX_MS = Math.max(1_000, Number(process.env.FLUFFYBOT_GOAL_WAIT_MAX_MS) || 30 * 60_000);
 const GROUP_GOAL_MAX_WAIT_EXHAUSTIONS = 3;
-export const GROUP_GOAL_CONTROL_OPEN = "<openmaus-goal>";
-export const GROUP_GOAL_CONTROL_CLOSE = "</openmaus-goal>";
+export const GROUP_GOAL_CONTROL_OPEN = "<fluffybot-goal>";
+export const GROUP_GOAL_CONTROL_CLOSE = "</fluffybot-goal>";
 
 export type GroupGoalDecision =
   | { status: "continue"; next: string; instruction: string; detail?: string }
@@ -34,6 +35,12 @@ export function groupGoalCompletionTurnId(
 const bounded = (value: unknown, max: number): string =>
   typeof value === "string" ? value.trim().slice(0, max) : "";
 
+const LEGACY_ENVELOPES = LEGACY_GOAL_ENVELOPE_TAGS.flatMap((tag) => [[`<${tag}>`, GROUP_GOAL_CONTROL_OPEN], [`</${tag}>`, GROUP_GOAL_CONTROL_CLOSE]] as const);
+
+/** The coordinator's reply with an envelope it wrote under an earlier tag spelled the current way. */
+const currentEnvelopes = (text: string): string =>
+  LEGACY_ENVELOPES.reduce((current, [legacy, tag]) => current.replaceAll(legacy, tag), text);
+
 function visibleCoordinatorText(text: string): string {
   let visible = text;
   for (;;) {
@@ -54,6 +61,7 @@ function visibleCoordinatorText(text: string): string {
 
 /** The last complete envelope wins, so a quoted example earlier in the reply cannot steer the run. */
 export function parseGroupGoalDecision(text: string): ParsedGroupGoalDecision {
+  text = currentEnvelopes(text);
   const closeAt = text.lastIndexOf(GROUP_GOAL_CONTROL_CLOSE);
   const openAt = closeAt < 0 ? -1 : text.lastIndexOf(GROUP_GOAL_CONTROL_OPEN, closeAt);
   if (openAt < 0 || closeAt < 0) return { visibleText: visibleCoordinatorText(text), decision: null };
@@ -153,7 +161,7 @@ export function groupGoalWorkerInstructions(args: {
     `Your assignment: ${args.assignment}`,
     `This is team turn ${args.turn} of ${args.maxTurns}.`,
     "Do the assigned work now and put concrete results, evidence, or a clear blocker in your reply.",
-    `Address your result to ${args.coordinatorName}. Do not invent a new orchestration protocol or emit an openmaus-goal control envelope.`,
+    `Address your result to ${args.coordinatorName}. Do not invent a new orchestration protocol or emit a fluffybot-goal control envelope.`,
   ].join("\n");
 }
 

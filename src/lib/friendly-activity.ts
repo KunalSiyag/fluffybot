@@ -3,6 +3,8 @@ import type { Message } from "@/state/store";
 import type { LiveStatus } from "@/state/turn-status";
 import { t } from "./i18n";
 import { turnNowPhrases, type LiveActivityPhrases } from "./live-activity";
+import { PRODUCT_ID } from "../../shared/brand.ts";
+import { LEGACY_OWN_MCP_SERVERS } from "../../shared/legacy-names.ts";
 
 const GENERIC: LocaleKey[] = ["chat.friendly.thinking", "chat.friendly.mulling", "chat.friendly.working", "chat.friendly.chipping"];
 
@@ -18,7 +20,7 @@ const BY_PHASE: Array<[readonly string[], LocaleKey[]]> = [
 ];
 
 /** Servers of the app's own tools: their work reads as what it does, never as "Working in …". */
-const OWN_SERVERS = new Set(["ogb", "agents", "omb", "openmausbot", "computer", "browser", "harness"]);
+const OWN_SERVERS = new Set<string>([PRODUCT_ID, ...LEGACY_OWN_MCP_SERVERS, "agents", "computer", "browser", "harness"]);
 
 /** The outside service a tool call works in, by its MCP server or a connected-app tool's name, as a person names it. */
 export function toolService(name: string | undefined): string | null {

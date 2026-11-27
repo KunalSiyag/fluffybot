@@ -1,6 +1,6 @@
 import { useFocusEffect } from "@react-navigation/native";
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { ActivityIndicator, FlatList, Keyboard, KeyboardAvoidingView, Platform, Pressable, StyleSheet, Text, View } from "react-native";
+import { ActivityIndicator, FlatList, Keyboard, Platform, Pressable, StyleSheet, Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { loadInstances, sendMessage, stopTurn } from "../api";
 import { BotAvatar } from "../components/Avatar";
@@ -9,6 +9,7 @@ import { EngineSignInCard } from "../components/EngineSignInCard";
 import { Icon } from "../components/Icon";
 import { EmptyState } from "../components/List";
 import { Screen } from "../components/Screen";
+import { KeyboardAvoid } from "../components/KeyboardAvoid";
 import { WorkingLine } from "../chat/ChatRows";
 import { renderChatItem } from "../chat/renderItem";
 import { Composer } from "../chat/Composer";
@@ -114,12 +115,12 @@ export function ChatScreen({ navigation, route }: ScreenProps<"Chat">) {
           <Text style={chatStyles.bannerText}>{notice || thread.error}</Text>
         </Pressable>
       )}
-      <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === "ios" ? "padding" : undefined}>
+      <KeyboardAvoid>
         <FlatList
           inverted
           data={data}
           keyExtractor={(item) => item.id}
-          renderItem={({ item }) => renderChatItem(item, session, threadId)}
+          renderItem={({ item }) => renderChatItem(item, session, threadId, botId)}
           contentContainerStyle={chatStyles.list}
           keyboardDismissMode="interactive"
           keyboardShouldPersistTaps="handled"
@@ -148,7 +149,7 @@ export function ChatScreen({ navigation, route }: ScreenProps<"Chat">) {
               <ActivityIndicator style={{ marginVertical: 16 }} color={colors.muted} />
             ) : !thread.hasMore ? (
               <View style={chatStyles.intro}>
-                <BotAvatar bot={bot} session={session} size={72} />
+                <BotAvatar bot={bot} session={session} size={84} mood="idle" playful />
                 <Text style={chatStyles.introName}>{bot.name}</Text>
                 {!!bot.title && <Text style={styles.muted}>{bot.title}</Text>}
               </View>
@@ -179,16 +180,16 @@ export function ChatScreen({ navigation, route }: ScreenProps<"Chat">) {
             onStop={() => stopTurn(session, bot.id, threadId, live.turnId)}
           />
         </View>
-      </KeyboardAvoidingView>
+      </KeyboardAvoid>
     </Screen>
   );
 }
 
 const chatStyles = StyleSheet.create({
   header: { flexDirection: "row", alignItems: "center", gap: 10, paddingHorizontal: 16, paddingTop: 4, paddingBottom: 10 },
-  pill: { flex: 1, minWidth: 0, flexDirection: "row", alignItems: "center", gap: 10, backgroundColor: colors.raised, borderRadius: 26, paddingVertical: 9, paddingLeft: 10, paddingRight: 16, borderWidth: 1, borderColor: "#ffffff14" },
+  pill: { flex: 1, minWidth: 0, flexDirection: "row", alignItems: "center", gap: 10, backgroundColor: colors.raised, borderRadius: 26, paddingVertical: 9, paddingLeft: 10, paddingRight: 16, borderWidth: 1, borderColor: colors.edge },
   pillText: { flex: 1, color: colors.text, fontSize: 17, fontWeight: "500" },
-  banner: { marginHorizontal: 16, marginBottom: 6, padding: 12, borderRadius: 14, backgroundColor: "#3a1f22" },
+  banner: { marginHorizontal: 16, marginBottom: 6, padding: 12, borderRadius: 14, backgroundColor: colors.dangerSoft },
   bannerText: { color: colors.text, fontSize: 14, lineHeight: 19 },
   list: { paddingHorizontal: 16, paddingTop: 8, paddingBottom: 12, gap: 14 },
   tail: { gap: 10 },

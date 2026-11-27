@@ -13,6 +13,8 @@ export interface AgentsConversation {
   room: boolean;
   /** The bot works on its team's cloud computer, so it has no computer of its own to pick. */
   teamComputer: boolean;
+  /** The bot has an email address. */
+  email?: boolean;
   /** `x`: a research credential is held (a treg key or a plan's); `research`: research works for it too. */
   host: { skillAuthoring: boolean; sharedComputers: boolean; cloudHome: boolean; team: boolean; escalations: boolean; voiceNotes: boolean; x: boolean; research: boolean };
 }
@@ -33,21 +35,21 @@ export function agentsServerEnv(conversation: AgentsConversation, turn: AgentsTu
   const { bot, host } = conversation;
   return {
     ...AGENTS_PROXY_ENV,
-    OMB_HARNESS_URL: harnessUrl,
-    OMB_BOT_ID: bot.id,
-    OMB_THREAD_ID: conversation.threadId,
-    OMB_COMMS_TOKEN: bearer(turn),
-    OMB_TURN_DEPTH: String(turn.depth),
-    OMB_SKILL_AUTHORING_ENABLED: flag(host.skillAuthoring),
-    OMB_MEMORY_ENABLED: flag(bot.memoryEnabled !== false),
-    OMB_SHARED_COMPUTERS_ENABLED: flag(host.sharedComputers),
-    OMB_CLOUD_HOME: flag(host.cloudHome), OMB_TEAM_PEOPLE: flag(host.team), OMB_ROOM: flag(conversation.room),
-    OMB_VOICE_NOTES: flag(host.voiceNotes),
-    OMB_X_RESEARCH: flag(host.x && bot.xResearch !== false),
-    OMB_RESEARCH: flag(host.x && host.research && bot.xResearch !== false),
+    FLUFFYBOT_HARNESS_URL: harnessUrl,
+    FLUFFYBOT_BOT_ID: bot.id,
+    FLUFFYBOT_THREAD_ID: conversation.threadId,
+    FLUFFYBOT_COMMS_TOKEN: bearer(turn),
+    FLUFFYBOT_TURN_DEPTH: String(turn.depth),
+    FLUFFYBOT_SKILL_AUTHORING_ENABLED: flag(host.skillAuthoring),
+    FLUFFYBOT_MEMORY_ENABLED: flag(bot.memoryEnabled !== false),
+    FLUFFYBOT_SHARED_COMPUTERS_ENABLED: flag(host.sharedComputers),
+    FLUFFYBOT_CLOUD_HOME: flag(host.cloudHome), FLUFFYBOT_TEAM_PEOPLE: flag(host.team), FLUFFYBOT_ROOM: flag(conversation.room), FLUFFYBOT_EMAIL: flag(conversation.email === true),
+    FLUFFYBOT_VOICE_NOTES: flag(host.voiceNotes),
+    FLUFFYBOT_X_RESEARCH: flag(host.x && bot.xResearch !== false),
+    FLUFFYBOT_RESEARCH: flag(host.x && host.research && bot.xResearch !== false),
     ...roleToolEnv(bot),
-    OMB_ESCALATIONS: flag(host.escalations),
-    OMB_COMPUTER_SELECTION: flag(!conversation.room && bot.computer !== "off" && !conversation.teamComputer),
+    FLUFFYBOT_ESCALATIONS: flag(host.escalations),
+    FLUFFYBOT_COMPUTER_SELECTION: flag(!conversation.room && bot.computer !== "off" && !conversation.teamComputer),
   };
 }
 

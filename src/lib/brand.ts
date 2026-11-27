@@ -14,10 +14,10 @@ export interface BrandStatus {
   notice?: string;
 }
 
-/** The welcome screen draws the Dotbox mark itself when the brand has no logo. */
-export const DEFAULT_BRAND: Brand = { name: "Dotbox", tagline: "Your agent, with its own computer.", accent: "#5B6CFF" };
+/** The welcome screen draws the FluffyBot mark itself when the brand has no logo. */
+export const DEFAULT_BRAND: Brand = { name: "FluffyBot", tagline: "Your agent, with its own computer.", accent: "#5B6CFF" };
 /** The product's name wherever a person reads it. */
-export const PRODUCT_NAME = "Dotbox";
+export const PRODUCT_NAME = "FluffyBot";
 
 let current: BrandStatus = { brand: DEFAULT_BRAND, source: "default", file: "" };
 
@@ -25,7 +25,7 @@ export function brand(): Brand {
   return current.brand;
 }
 
-/** The name a person reads: a white-label brand file's own name, else Dotbox. */
+/** The name a person reads: a white-label brand file's own name, else FluffyBot. */
 export function productName(): string {
   return current.source === "file" ? current.brand.name : PRODUCT_NAME;
 }

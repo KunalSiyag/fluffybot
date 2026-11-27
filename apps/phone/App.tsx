@@ -3,7 +3,8 @@ import { createNativeStackNavigator } from "@react-navigation/native-stack";
 import { useEffect } from "react";
 import { ActivityIndicator, StatusBar, View } from "react-native";
 import { SafeAreaProvider } from "react-native-safe-area-context";
-import { Mascot } from "./src/components/Avatar";
+import { Backdrop } from "./src/components/Backdrop";
+import { FluffyAnimated } from "./src/mascot/Fluffy";
 import type { RootStackParamList } from "./src/navigation";
 import { AccountScreen } from "./src/screens/account/AccountScreen";
 import { AppsScreen } from "./src/screens/account/AppsScreen";
@@ -12,6 +13,7 @@ import { DevicesScreen } from "./src/screens/account/DevicesScreen";
 import { TimeZoneScreen } from "./src/screens/account/TimeZoneScreen";
 import { UsageScreen } from "./src/screens/account/UsageScreen";
 import { VaultScreen } from "./src/screens/account/VaultScreen";
+import { InstructionsScreen } from "./src/screens/bot/InstructionsScreen";
 import { PermissionsScreen } from "./src/screens/bot/PermissionsScreen";
 import { RoutinesScreen } from "./src/screens/bot/RoutinesScreen";
 import { BotScreen } from "./src/screens/BotScreen";
@@ -48,8 +50,9 @@ export default function App() {
     <SafeAreaProvider>
       <StatusBar barStyle="light-content" />
       {restoring ? (
-        <View style={{ flex: 1, backgroundColor: colors.background, alignItems: "center", justifyContent: "center", gap: 24 }}>
-          <Mascot color="chrome" size={84} />
+        <View style={{ flex: 1, backgroundColor: colors.background, alignItems: "center", justifyContent: "center", gap: 18 }}>
+          <Backdrop />
+          <FluffyAnimated size={140} color="chrome" mood="idle" accessibilityLabel="FluffyBot" />
           <ActivityIndicator color={colors.muted} />
         </View>
       ) : (
@@ -64,6 +67,7 @@ export default function App() {
                 <Stack.Screen name="Library" component={LibraryScreen} />
                 <Stack.Screen name="Routines" component={RoutinesScreen} />
                 <Stack.Screen name="Permissions" component={PermissionsScreen} />
+                <Stack.Screen name="Instructions" component={InstructionsScreen} />
                 <Stack.Screen name="NewBot" component={NewBotScreen} options={{ presentation: "modal" }} />
                 <Stack.Screen name="Account" component={AccountScreen} options={{ presentation: "modal" }} />
                 <Stack.Screen name="Usage" component={UsageScreen} />

@@ -30,7 +30,7 @@ let manager: WebhookManager;
 const queued: Array<Record<string, unknown>> = [];
 
 beforeAll(async () => {
-  dir = mkdtempSync(join(tmpdir(), "omb-webhook-ingress-"));
+  dir = mkdtempSync(join(tmpdir(), "fluffybot-webhook-ingress-"));
   manager = new WebhookManager({
     file: join(dir, "webhooks.json"),
     botState: () => "ready",
@@ -67,10 +67,10 @@ describe("webhook-only ingress", () => {
       await new Promise<void>((resolve) => guarded.server.close(() => resolve()));
     }
   });
-  it("exposes health but nothing from the main Dotbox API", async () => {
+  it("exposes health but nothing from the main FluffyBot API", async () => {
     const health = await fetch(`${ingress.baseUrl}/health`);
     expect(health.status).toBe(200);
-    expect(await health.json()).toEqual({ app: "openmausbot-webhooks", ready: true });
+    expect(await health.json()).toEqual({ app: "fluffybot-webhooks", ready: true });
     expect((await fetch(`${ingress.baseUrl}/api/bots`)).status).toBe(404);
   });
 
@@ -101,10 +101,22 @@ describe("webhook-only ingress", () => {
     expect(queued.at(-1)?.prompt).toContain('"ticket": "42"');
   });
 
+  it("takes the secret from x-fluffybot-secret, and from the x-openmaus-secret header senders were set up with before", async () => {
+    for (const header of ["x-fluffybot-secret", "x-openmaus-secret"]) {
+      const response = await fetch(`${ingress.baseUrl}/hooks/${endpointId}`, {
+        method: "POST", headers: { [header]: secret, "content-type": "application/json" }, body: JSON.stringify({ via: header }),
+      });
+      expect(response.status, header).toBe(202);
+      expect(queued.at(-1)?.prompt, header).toContain(header);
+    }
+    const wrong = await fetch(`${ingress.baseUrl}/hooks/${endpointId}`, { method: "POST", headers: { "x-openmaus-secret": "nope", "content-type": "application/json" }, body: "{}" });
+    expect(wrong.status).toBe(401);
+  });
+
   it("awaits a room delivery and answers 202 only after the post lands; a failing sink is not 2xx", async () => {
     let finish: () => void = () => {};
     let gate = new Promise<void>((resolve) => (finish = resolve));
-    const roomDir = mkdtempSync(join(tmpdir(), "omb-webhook-room-"));
+    const roomDir = mkdtempSync(join(tmpdir(), "fluffybot-webhook-room-"));
     const roomQueued: unknown[] = [];
     const posts: Array<{ payload: Record<string, unknown> }> = [];
     let sinkFails = true;
@@ -241,7 +253,7 @@ describe("requests with a wrong secret", () => {
   });
 
   it("neither evicts real deliveries nor rewrites the file for each request", async () => {
-    const floodDir = mkdtempSync(join(tmpdir(), "omb-webhook-flood-"));
+    const floodDir = mkdtempSync(join(tmpdir(), "fluffybot-webhook-flood-"));
     const file = join(floodDir, "webhooks.json");
     const emitted = new Set<string>();
     let runs = 0;

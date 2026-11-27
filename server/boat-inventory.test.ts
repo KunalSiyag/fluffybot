@@ -15,7 +15,7 @@ const legacyNameFor = (botId: string) => {
   return `ogb-${prefix}-${hash}`;
 };
 
-describe("OpenMaus-managed Boat inventory", () => {
+describe("FluffyBot-managed Boat inventory", () => {
   let api: Server;
   let boats: ProviderBoat[] = [];
   let listStatus = 200;
@@ -120,7 +120,7 @@ describe("OpenMaus-managed Boat inventory", () => {
     });
     await new Promise<void>((resolve) => api.listen(0, "127.0.0.1", resolve));
     const port = (api.address() as { port: number }).port;
-    vi.stubEnv("OMB_BOAT_API", `http://127.0.0.1:${port}/api/v1`);
+    vi.stubEnv("FLUFFYBOT_BOAT_API", `http://127.0.0.1:${port}/api/v1`);
     vi.resetModules();
     boat = await import("./boat.ts");
     journal = await import("./boat-create-idempotency.ts");
@@ -286,7 +286,7 @@ describe("OpenMaus-managed Boat inventory", () => {
     const inventory = await boat.listManagedBoats(cfg, [{ botId, name: "Conflict", inUse: false }]);
 
     expect(inventory).toMatchObject({ available: false, instances: [] });
-    expect(inventory.problem).toMatch(/no longer has its Dotbox owner name/i);
+    expect(inventory.problem).toMatch(/no longer has its FluffyBot owner name/i);
     expect(journal.boatCreateRecoverySnapshot()).toContainEqual({ botId, boxId, resolved: true });
     expect(requests.map(({ method, path }) => `${method} ${path}`)).toEqual([
       "GET /api/v1/sandboxes",
@@ -379,10 +379,10 @@ describe("OpenMaus-managed Boat inventory", () => {
     const legacyBotId = "legacy-owner";
     const currentName = await boat.boatNameFor(currentBotId);
     const orphanName = await boat.boatNameFor("deleted-local-bot");
-    const currentScope = currentName.match(/^ogb-([a-f0-9]{12})-/)?.[1];
+    const currentScope = currentName.match(/^fluffybot-([a-f0-9]{12})-/)?.[1];
     expect(currentScope).toBeTruthy();
     const foreignScope = currentScope === "000000000000" ? "111111111111" : "000000000000";
-    const foreignName = currentName.replace(/^ogb-[a-f0-9]{12}-/, `ogb-${foreignScope}-`);
+    const foreignName = currentName.replace(/^fluffybot-[a-f0-9]{12}-/, `fluffybot-${foreignScope}-`);
     const ownerlessLegacyName = "ogb-orphaned-abcdef";
     boats = [
       { id: "bx_23456789", name: currentName, state: "ready" },
@@ -413,6 +413,33 @@ describe("OpenMaus-managed Boat inventory", () => {
       boat.deleteManagedBoat(cfg, owners, "bx_npqrstuv", ownerlessLegacyName),
     ).rejects.toThrow(/no longer exists/);
     expect(requests.some((request) => request.method === "DELETE")).toBe(false);
+  });
+
+  it("keeps this installation's ogb- named Boats its own, finds them for their bot, and still hides another's", async () => {
+    const botId = "earlier-scoped";
+    const currentName = await boat.boatNameFor(botId);
+    const scope = currentName.match(/^fluffybot-([a-f0-9]{12})-/)![1]!;
+    const earlierName = currentName.replace(/^fluffybot-/, "ogb-");
+    const earlierOrphan = (await boat.boatNameFor("gone-bot")).replace(/^fluffybot-/, "ogb-");
+    const foreignScope = scope === "000000000000" ? "111111111111" : "000000000000";
+    const foreignEarlier = earlierName.replace(`ogb-${scope}-`, `ogb-${foreignScope}-`);
+    boats = [
+      { id: "bx_23456789", name: earlierName, state: "ready" },
+      { id: "bx_jkmnpqrs", name: earlierOrphan, state: "idle" },
+      { id: "bx_mnpqrstu", name: foreignEarlier, state: "running" },
+    ];
+    const owners = [{ botId, name: "Earlier", inUse: false }];
+
+    const inventory = await boat.listManagedBoats(cfg, owners);
+
+    expect(inventory.instances).toHaveLength(2);
+    expect(inventory.instances).toEqual(expect.arrayContaining([
+      expect.objectContaining({ boxId: "bx_23456789", ownerBotId: botId, orphaned: false }),
+      expect.objectContaining({ boxId: "bx_jkmnpqrs", ownerBotId: null, orphaned: true }),
+    ]));
+    expect(await boat.boatNameMatchesBot(botId, earlierName)).toBe(true);
+    await expect(boat.findBoat(cfg, botId)).resolves.toMatchObject({ id: "bx_23456789", name: earlierName });
+    expect(currentName.startsWith("fluffybot-")).toBe(true);
   });
 
   it("walks cursor pages once and refuses a repeated cursor instead of looping", async () => {
@@ -590,7 +617,7 @@ describe("OpenMaus-managed Boat inventory", () => {
     deleteRemovesBoat = false;
 
     await expect(boat.deleteManagedBoat(cfg, owners, boxId, managedName)).rejects.toThrow(
-      `boat.dev accepted the deletion of cloud computer ${boxId}, but says it is blocked without a reason Dotbox knows. boat.dev keeps retrying on its own; if ${boxId} is still listed in boat.dev later, delete it there.`,
+      `boat.dev accepted the deletion of cloud computer ${boxId}, but says it is blocked without a reason FluffyBot knows. boat.dev keeps retrying on its own; if ${boxId} is still listed in boat.dev later, delete it there.`,
     );
     expect(deleteJournal.boatDeletionSnapshot()).toEqual([expect.objectContaining({ boxId, phase: "blocked" })]);
     expect(journal.boatCreateRecoverySnapshot()).toContainEqual({ botId, boxId, resolved: true });

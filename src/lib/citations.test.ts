@@ -44,6 +44,14 @@ describe("selected-text citations", () => {
     expect(citationPreviewText(prompt)).toBe("Compare these alpha — first note γamma");
   });
 
+  it("reads a quote an earlier version saved under <!--omb-citation-v1:, and writes the current marker", () => {
+    const citation = citationAttachment(source, createCitationTextSelector("quoted text", 0, 11)!);
+    const serialized = serializeCitation(citation);
+    expect(serialized.startsWith("<!--fluffybot-citation-v1:")).toBe(true);
+    const earlier = `Before ${serialized.replace("<!--fluffybot-citation-v1:", "<!--omb-citation-v1:")}`;
+    expect(splitTranscriptCitations(earlier)).toEqual({ display: "Before", citations: [citation] });
+  });
+
   it("leaves malformed or altered serialized data visible instead of trusting it", () => {
     const citation = citationAttachment(source, createCitationTextSelector("quoted text", 0, 11)!);
     const serialized = serializeCitation(citation);
@@ -51,8 +59,8 @@ describe("selected-text citations", () => {
       display: serialized.replace("Quoted message", "Changed message"),
       citations: [],
     });
-    expect(splitTranscriptCitations("<!--omb-citation-v1:not-json-->\n> Quoted message:\n> unsafe")).toEqual({
-      display: "<!--omb-citation-v1:not-json-->\n> Quoted message:\n> unsafe",
+    expect(splitTranscriptCitations("<!--fluffybot-citation-v1:not-json-->\n> Quoted message:\n> unsafe")).toEqual({
+      display: "<!--fluffybot-citation-v1:not-json-->\n> Quoted message:\n> unsafe",
       citations: [],
     });
     expect(isAttachment({ ...citation, quote: "" })).toBe(false);
@@ -60,7 +68,7 @@ describe("selected-text citations", () => {
 
   it("previews the words as typed, with citations folded in and nothing hidden", () => {
     const citation = citationAttachment(source, createCitationTextSelector("quoted text", 0, 11)!, "Check this");
-    const text = "Compare [earlier task](omb://thread/bot-1/thread-2)";
+    const text = "Compare [earlier task](fluffybot://thread/bot-1/thread-2)";
     expect(citationPreviewText(text)).toBe(text);
     expect(citationPreviewText(composeMessage(text, [citation]))).toBe(`${text} quoted text — Check this`);
     const typed = '<data-context>{"cardId":"c_1"}</data-context>\nDo not hide this';

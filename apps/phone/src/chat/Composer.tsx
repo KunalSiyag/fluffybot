@@ -3,7 +3,7 @@ import * as ImagePicker from "expo-image-picker";
 import { useRef, useState } from "react";
 import { ActionSheetIOS, ActivityIndicator, Alert, Image, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
 import { attachmentTag, IMAGE_UPLOAD_MIMES, randomId, uploadAttachment, type UploadedFile } from "../api";
-import { Mascot } from "../components/Avatar";
+import { FluffyStill } from "../mascot/Fluffy";
 import { tap } from "../components/Buttons";
 import { Icon } from "../components/Icon";
 import { errorText } from "../store";
@@ -169,7 +169,7 @@ export function Composer({
         <ScrollView horizontal keyboardShouldPersistTaps="always" showsHorizontalScrollIndicator={false} contentContainerStyle={composerStyles.files}>
           {mentionOptions.map((option) => (
             <Pressable key={option.key} accessibilityRole="button" onPress={() => mention(option.label)} style={composerStyles.mention}>
-              {option.bot ? <Mascot color={option.bot.color} body={option.bot.mascotBody} faceColor={option.bot.mascotFaceColor} size={22} /> : <Icon name="people-outline" size={18} color={colors.secondary} />}
+              {option.bot ? <FluffyStill color={option.bot.color} faceColor={option.bot.mascotFaceColor} size={22} /> : <Icon name="people-outline" size={18} color={colors.secondary} />}
               <Text style={composerStyles.mentionText}>@{option.label}</Text>
             </Pressable>
           ))}
@@ -219,7 +219,7 @@ export function Composer({
           </Pressable>
         ) : (
           <Pressable accessibilityRole="button" accessibilityLabel="Send" onPress={() => void send()} disabled={!canSend} style={[composerStyles.action, !canSend && composerStyles.actionIdle]}>
-            {sending ? <ActivityIndicator size="small" color={colors.background} /> : <Icon name="arrow-up" size={22} color={canSend ? colors.background : colors.muted} />}
+            {sending ? <ActivityIndicator size="small" color={colors.accentText} /> : <Icon name="arrow-up" size={22} color={canSend ? colors.accentText : colors.muted} />}
           </Pressable>
         )}
       </View>
@@ -240,11 +240,11 @@ const composerStyles = StyleSheet.create({
   fileText: { flexShrink: 1, minWidth: 60 },
   fileName: { color: colors.text, fontSize: 13.5 },
   fileState: { color: colors.muted, fontSize: 12 },
-  pill: { flexDirection: "row", alignItems: "flex-end", gap: 6, backgroundColor: colors.raised, borderRadius: 28, padding: 6, borderWidth: StyleSheet.hairlineWidth, borderColor: "#ffffff18" },
-  plus: { width: 42, height: 42, borderRadius: 21, backgroundColor: "#ffffff10", alignItems: "center", justifyContent: "center" },
+  pill: { flexDirection: "row", alignItems: "flex-end", gap: 6, backgroundColor: colors.raised, borderRadius: 28, padding: 6, borderWidth: StyleSheet.hairlineWidth, borderColor: colors.edge },
+  plus: { width: 42, height: 42, borderRadius: 21, backgroundColor: colors.edge, alignItems: "center", justifyContent: "center" },
   input: { flex: 1, color: colors.text, fontSize: 17, lineHeight: 22, maxHeight: 140, paddingHorizontal: 6, paddingTop: 10, paddingBottom: 10 },
-  action: { width: 42, height: 42, borderRadius: 21, backgroundColor: colors.text, alignItems: "center", justifyContent: "center" },
-  actionIdle: { backgroundColor: "#ffffff14" },
+  action: { width: 42, height: 42, borderRadius: 21, backgroundColor: colors.accentFill, alignItems: "center", justifyContent: "center" },
+  actionIdle: { backgroundColor: colors.edge },
   stop: { backgroundColor: colors.text },
   stopSquare: { width: 14, height: 14, borderRadius: 3, backgroundColor: colors.background },
 });

@@ -1,4 +1,4 @@
-import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
@@ -8,7 +8,7 @@ import { browserRoot, compareVersions, downgradeRefusal, ensureProfile, markClea
 
 const dirs: string[] = [];
 const scratch = () => {
-  const dir = mkdtempSync(join(tmpdir(), "omb-chrome-test-"));
+  const dir = mkdtempSync(join(tmpdir(), "fluffybot-chrome-test-"));
   dirs.push(dir);
   return dir;
 };
@@ -48,6 +48,11 @@ describe("profiles", () => {
     expect(made.record).toMatchObject({ key: "bot:alice", backend: "local", egress: "direct", chromeVersion: null, createdAt: "2026-10-15T00:00:00.000Z" });
     writeFileSync(join(made.dir, "Default", "Preferences"), JSON.stringify({ ...preferences, profile: { ...preferences.profile, exit_type: "Crashed" }, extra: 1 }));
     expect(ensureProfile(data, "bot:alice").created).toBe(false);
+    renameSync(join(made.dir, "fluffybot-profile.json"), join(made.dir, "omb-profile.json"));
+    const again = ensureProfile(data, "bot:alice");
+    expect(again).toMatchObject({ created: false, record: made.record });
+    expect(existsSync(join(made.dir, "fluffybot-profile.json"))).toBe(true);
+    expect(existsSync(join(made.dir, "omb-profile.json"))).toBe(false);
     markCleanExit(made.dir);
     const after = JSON.parse(readFileSync(join(made.dir, "Default", "Preferences"), "utf8"));
     expect(after).toMatchObject({ extra: 1, profile: { exit_type: "Normal", exited_cleanly: true, password_manager_enabled: false } });

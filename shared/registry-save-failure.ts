@@ -4,7 +4,7 @@ export type RegistryFile = "bots.json" | "groups.json";
 
 export function registrySaveFailure(action: string, file: RegistryFile, code: unknown): string {
   const reason = typeof code === "string" && HELD_OR_READ_ONLY.has(code)
-    ? `another program is holding Dotbox's ${file}, or its folder is read-only`
-    : `Dotbox couldn't write ${file}`;
+    ? `another program is holding FluffyBot's ${file}, or its folder is read-only`
+    : `FluffyBot couldn't write ${file}`;
   return `Couldn't save ${action}: ${reason}.`;
 }

@@ -49,7 +49,6 @@ import { Sidebar, TeamMenuItems } from "./Sidebar";
 import { PinnedBotRoster } from "./PinnedCircleThreads";
 import { SidebarFooter } from "./SidebarFooter";
 import { SidebarResizeHandle } from "./SidebarResizeHandle";
-import { SidebarTileGrid } from "./SidebarTiles";
 import { GlassBar, GlassScrollFrame, GlassScroller } from "./GlassScrollFrame";
 import { SidebarSectionHeader } from "./SidebarSectionHeader";
 import { SidebarSearchPill, SidebarSearchToggle } from "./SidebarSimpleTop";
@@ -93,7 +92,7 @@ beforeEach(() => {
     groups: [room],
     sections: ["Work"],
   };
-  vi.stubGlobal("window", Object.assign(new EventTarget(), { innerWidth: 1280, innerHeight: 800, ogb: undefined, setTimeout, clearTimeout }));
+  vi.stubGlobal("window", Object.assign(new EventTarget(), { innerWidth: 1280, innerHeight: 800, fluffybot: undefined, setTimeout, clearTimeout }));
   vi.stubGlobal("document", { body: {} });
   vi.stubGlobal("localStorage", {
     getItem: (key: string) => fixture.storage.get(key) ?? null,
@@ -117,28 +116,26 @@ describe("Simple-mode sidebar layout", () => {
     expect(lines[1]!.props.onDelete).toBeUndefined();
     expect(lines[1]!.props.onMenu).toBeTypeOf("function");
     expect(labelled(tree, "Add or remove bots in Work")).toBe(false);
-    expect(tree.some((node) => node.type === SidebarTileGrid)).toBe(false);
   });
 
-  it("shows the Chief and the pinned bots as tiles above the rows, with no Pinned or Bots heading", () => {
+  it("lists the Chief and the pinned bots as the first rows, with no Pinned or Bots heading", () => {
     fixture.state = { ...fixture.state, bots: [bot("chief", { chiefOfStaff: true, pinned: true }), bot("atlas", { pinned: true }), bot("bea"), bot("dodo", { section: "Work", pinned: true })] };
     const { tree } = render();
-    const grid = tree.find((node) => node.type === SidebarTileGrid)!.props as Parameters<typeof SidebarTileGrid>[0];
-    expect(grid.primary?.id).toBe("chief");
-    expect(grid.pinned.map((candidate) => candidate.id)).toEqual(["atlas", "dodo"]);
+    const list = nodes(tree.find((node) => node.type === GlassScroller)!.props.children);
+    const roster = list.find((node) => node.type === PinnedBotRoster)!.props as Parameters<typeof PinnedBotRoster>[0];
+    expect(roster.circles, "rows, never circles").toBe(false);
+    expect(roster.bots.map((candidate) => candidate.id)).toEqual(["atlas", "dodo"]);
     expect(sectionOrder(tree)).toEqual([BOTS_SECTION_ID, CHANNELS_SECTION_ID, userSectionId("Work")]);
-    expect(listedBots(tree)).toEqual(["bea"]);
+    expect(listedBots(tree), "the Chief first, then the unpinned bots").toEqual(["chief", "bea"]);
     expect(headers(tree).map((header) => header.props.name)).toEqual(["Group chats", "Work"]);
   });
 
-  it("fades the list's edges in both modes, with the top buttons and the tiles fixed above it", () => {
+  it("fades the list's edges in both modes, with only the top buttons fixed above it", () => {
     fixture.state = { ...fixture.state, bots: [bot("chief", { chiefOfStaff: true, pinned: true }), bot("atlas", { pinned: true }), bot("bea")] };
     const simple = render();
     expect(simple.tree.find((node) => node.type === GlassScrollFrame)!.props.fade).toBe(true);
     const head = simple.tree.find((node) => node.type === GlassBar && node.props.edge === "top")!;
-    expect(nodes(head.props.children).some((node) => node.type === SidebarTileGrid)).toBe(true);
-    const list = simple.tree.find((node) => node.type === GlassScroller)!;
-    expect(nodes(list.props.children).some((node) => node.type === SidebarTileGrid)).toBe(false);
+    expect(nodes(head.props.children).some((node) => node.type === PinnedBotRoster)).toBe(false);
     expect(simple.root.props.className).toContain("max-md:[--scroll-fade-surface:var(--color-app)]");
     fixture.advanced = true;
     const advanced = render();
@@ -150,7 +147,6 @@ describe("Simple-mode sidebar layout", () => {
     fixture.advanced = true;
     fixture.state = { ...fixture.state, bots: [bot("chief", { chiefOfStaff: true }), bot("atlas", { pinned: true }), bot("bea")] };
     const { tree } = render();
-    expect(tree.some((node) => node.type === SidebarTileGrid)).toBe(false);
     expect(sectionOrder(tree)).toContain(PINNED_SECTION_ID);
     expect(listedBots(tree)).toEqual(["chief", "bea"]);
     const roster = tree.find((node) => node.type === PinnedBotRoster)!.props as Parameters<typeof PinnedBotRoster>[0];
@@ -361,7 +357,7 @@ describe("Simple-mode sidebar layout", () => {
 
   it("opens the command palette instead when a side panel holds the sidebar collapsed", () => {
     const opened = vi.fn();
-    window.addEventListener("omb:open-command-palette", opened);
+    window.addEventListener("fluffybot:open-command-palette", opened);
     const search = railSearch(render(true).tree);
     expect(edge(render(true).tree), "no edge to drag while a side panel holds it collapsed").toBeUndefined();
     search();

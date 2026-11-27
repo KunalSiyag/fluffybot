@@ -1,14 +1,13 @@
-import { File as ExpoFile, Paths } from "expo-file-system";
-import * as Sharing from "expo-sharing";
 import { useMemo, useState } from "react";
 import { ActivityIndicator, Image, Pressable, ScrollView, StyleSheet, Text, View, useWindowDimensions } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { attachmentUrl, authHeaders, downloadMessageFile } from "../api";
+import { attachmentUrl, authHeaders } from "../api";
 import { Button } from "../components/Buttons";
 import { Icon, type IconName } from "../components/Icon";
 import { EmptyState, Group, Note, SectionLabel } from "../components/List";
 import { COLUMN_WIDTH, Screen } from "../components/Screen";
 import { TitleHeader } from "../computer/TitleHeader";
+import { shareMessageFile } from "../files";
 import type { ScreenProps } from "../navigation";
 import { errorText, loadOlder, useBot, useSession, useThread } from "../store";
 import { colors, fonts } from "../theme";
@@ -85,11 +84,6 @@ function recentChanges(messages: Message[]): Change[] {
   return changes;
 }
 
-function localFileName(file: SharedFile): string {
-  const name = file.name.replace(/[/\\\x00-\x1f]/g, "_").replace(/^\.+$/, "");
-  return `${file.messageId.replace(/[^\w-]/g, "_")}-${name || "attachment"}`;
-}
-
 function fileIcon(file: SharedFile): IconName {
   if (file.attachment.kind === "image") return "image-outline";
   const mime = file.attachment.mime;
@@ -148,15 +142,7 @@ function Library({ bot, session }: { bot: Bot; session: Session }) {
       return next;
     });
     try {
-      const result = await downloadMessageFile(session, bot.threadId, file.messageId, file.attachment.path);
-      if (!(await Sharing.isAvailableAsync())) throw new Error("Sharing is not available on this device.");
-      const destination = new ExpoFile(Paths.cache, "downloads", localFileName(file));
-      destination.create({ intermediates: true, overwrite: true });
-      await destination.write(result.bytes);
-      await Sharing.shareAsync(destination.uri, {
-        mimeType: result.mimeType ?? file.attachment.mime,
-        dialogTitle: `Share ${file.name}`,
-      });
+      await shareMessageFile(session, { threadId: bot.threadId, messageId: file.messageId, path: file.attachment.path, name: file.name, mime: file.attachment.mime });
       setShared((current) => new Set(current).add(file.key));
     } catch (cause) {
       setErrors((current) => ({ ...current, [file.key]: errorText(cause) }));
@@ -325,7 +311,7 @@ const libraryStyles = StyleSheet.create({
     bottom: 0,
     alignItems: "center",
     justifyContent: "center",
-    backgroundColor: "#00000080",
+    backgroundColor: colors.scrim,
   },
   pressed: { opacity: 0.75 },
   error: { color: colors.danger, fontSize: 13, lineHeight: 18, marginTop: 8, marginHorizontal: 4 },

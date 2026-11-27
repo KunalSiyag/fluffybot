@@ -195,7 +195,7 @@ export type RuntimeEvent = RuntimeEventBase &
         stalled?: boolean; limitResetsAt?: number; limit?: "engine" | "model" | "credits" }
     /** Something the person should know that did not fail the turn — for
      * example, a saved model the engine no longer offers was replaced. */
-    | { type: "runtime.notice"; message: string }
+    | { type: "runtime.notice"; message: string; recovery?: import("./turn-recovery.ts").TurnRecovery }
   );
 
 export type RuntimeEventListener = (event: RuntimeEvent) => void;

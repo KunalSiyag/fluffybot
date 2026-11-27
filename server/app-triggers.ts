@@ -23,6 +23,7 @@ import { BrokerError, type AppTriggerBroker, type BrokerEvent, type BrokerInvent
 import { writeFileAtomic } from "./atomic.ts";
 import { DATA_DIR } from "./config.ts";
 import type { RoutineRunOn } from "./routines.ts";
+import { RUN_ON_BOT } from "../shared/legacy-names.ts";
 
 export const DEFAULT_MAX_PENDING_RUNS = 3;
 const MAX_ATTEMPTS = 2_000;
@@ -83,7 +84,7 @@ const storedSchema = z.object({
   name: z.string(),
   prompt: z.string(),
   botId: z.string().min(1),
-  runOn: z.enum(["maus", "cloud"]),
+  runOn: z.enum([RUN_ON_BOT, "cloud"]),
   enabled: z.boolean(),
   app: z.string().min(1),
   appName: z.string(),
@@ -265,7 +266,7 @@ export class AppTriggerManager {
     if (this.options.botState(input.botId) === "missing") throw new AppTriggerError("That bot no longer exists.", 404);
     const app = input.app.trim().toLowerCase();
     const type = await this.remote(() => this.options.broker.triggerType(input.event.trim()));
-    if (!type) throw new AppTriggerError(`${input.event} is not an event Dotbox can watch. Call trigger_info action=events to see the events this app offers.`, 404);
+    if (!type) throw new AppTriggerError(`${input.event} is not an event FluffyBot can watch. Call trigger_info action=events to see the events this app offers.`, 404);
     if (type.toolkit !== app) throw new AppTriggerError(`${type.slug} is a ${appLabel(type.toolkit)} event, not ${appLabel(app)}.`);
     const account = await this.resolveAccount(app, input.account);
     const filter = cleanFilter(input.filter);
@@ -275,7 +276,7 @@ export class AppTriggerManager {
     if (duplicate) throw new AppTriggerError(`The same automation already exists (${duplicate.id}). Use trigger_info to review it, then change that one instead.`, 409);
     const now = this.now();
     const trigger: StoredTrigger = {
-      id: input.id ?? randomUUID(), name, prompt, botId: input.botId, runOn: input.runOn ?? "maus", enabled: input.enabled ?? true,
+      id: input.id ?? randomUUID(), name, prompt, botId: input.botId, runOn: input.runOn ?? RUN_ON_BOT, enabled: input.enabled ?? true,
       app, appName: appLabel(app), event: type.slug, eventName: type.name || type.slug, delivery: type.type === "poll" ? "poll" : "instant",
       accountId: account.id, ...(account.alias ? { accountLabel: account.alias } : {}), config, ...(filter ? { filter } : {}),
       remote: { state: "pending" }, ...(input.sourceThreadId ? { sourceThreadId: input.sourceThreadId } : {}),
@@ -402,7 +403,7 @@ export class AppTriggerManager {
   async runNow(id: string): Promise<{ via: "service" | "here"; runId?: string } | null> {
     const trigger = this.triggers.find((candidate) => candidate.id === id);
     if (!trigger) return null;
-    const data = { omb_test: true, note: "A test run started from Dotbox." };
+    const data = { fluffybot_test: true, note: "A test run started from FluffyBot." };
     if (trigger.remote.triggerId && trigger.remote.state === "active" && this.options.service().available) {
       try {
         await this.options.broker.testEvent(trigger.remote.triggerId, data);
@@ -742,7 +743,7 @@ export class AppTriggerManager {
     const service = this.options.service();
     if (service.available) return;
     throw new AppTriggerError(service.reason === "self-hosted"
-      ? "App events need Dotbox's connected apps. This server uses its own Composio key, so it cannot watch apps yet: use a schedule that checks the app, or a webhook."
+      ? "App events need FluffyBot's connected apps. This server uses its own Composio key, so it cannot watch apps yet: use a schedule that checks the app, or a webhook."
       : "Connected apps are not set up here, so app events are unavailable.", 409);
   }
 

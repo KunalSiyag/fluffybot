@@ -5,7 +5,7 @@ import { DatabaseSync } from "node:sqlite";
 import { fileURLToPath } from "node:url";
 import { expect, it } from "vitest";
 
-import { launchVerificationServer, runControlOmb, verificationServerArgs, verificationServerEnvironment } from "../scripts/control-omb.ts";
+import { launchVerificationServer, runControl, verificationServerArgs, verificationServerEnvironment } from "../scripts/control-fluffybot.ts";
 import { ENVELOPE_MARK } from "./runtime/envelope.ts";
 import { waitForExit } from "./testing/cleanup.ts";
 import { hostTimeout } from "./testing/host-timeout.ts";
@@ -13,8 +13,8 @@ import { ownTurnText } from "./testing/room-handoff-agent.ts";
 
 const ROOT = fileURLToPath(new URL("..", import.meta.url));
 const SETTLED = "Your downstream room requests have settled.";
-const REPORT_FROM_MIRA = "[Dotbox report from @Mira";
-const RERUN_NOTE = "Dotbox restarted while your previous turn here was running";
+const REPORT_FROM_MIRA = "[FluffyBot report from @Mira";
+const RERUN_NOTE = "FluffyBot restarted while your previous turn here was running";
 const TEAMMATES_CUT = "A restart cut these teammates' turns";
 
 const jsonl = (path: string): any[] => existsSync(path)
@@ -59,7 +59,7 @@ async function scenario(test: (f: any) => Promise<void>) {
       try { parsed = JSON.parse(raw); } catch {}
       return { status: response.status, body: parsed };
     };
-    const cli = (...args: string[]) => runControlOmb([...args, "--url", url]) as Promise<any>;
+    const cli = (...args: string[]) => runControl([...args, "--url", url]) as Promise<any>;
     const bot = async (name: string, section: string) => (await cli("new-bot", "--name", name, "--section", section)).bot;
     const clive = await bot("Clive", "Leadership");
     const mira = await bot("Mira", "Engineering");
@@ -183,7 +183,7 @@ it("S2 parks a teammate on NEEDS INPUT, passes her question to the Chief once, c
   const brief = "S2-BRIEF: tag the release in the repository and report the tag.";
   f.script(f.clive.id,
     { key: "C0", match: ["S2-JOB"], steps: [{ arguments: { bot_ids: [f.mira.id], message: brief } }], reply: "C0: Mira is tagging it." },
-    { key: "C-ASKED", match: ["stopped on a question for", "[Dotbox question from @Mira", "which repository?"], reply: "C-ASKED: Mira needs the repository." },
+    { key: "C-ASKED", match: ["stopped on a question for", "[FluffyBot question from @Mira", "which repository?"], reply: "C-ASKED: Mira needs the repository." },
     { key: "C1", match: [SETTLED, REPORT_FROM_MIRA], reply: "S2-FINAL: the release is tagged." });
   f.script(f.mira.id,
     { key: "M2", match: ["S2-BRIEF", "The person answered"], reply: "S2-RESULT: tagged v1.2.0 in the main repository." },
@@ -213,7 +213,7 @@ it("S2 parks a teammate on NEEDS INPUT, passes her question to the Chief once, c
   await expect.poll(() => f.roots()[0]?.status, { timeout: 15_000 }).toBe("completed");
   expect(f.turns(f.mira.id).map((record: any) => record.planKey)).toEqual(["M1", "M2"]);
   expect(chiefTurns()).toEqual([["C0", false], ["C-ASKED", false], ["C1", true]]);
-  expect(f.told(f.turn("C1"))).not.toContain("[Dotbox question from @Mira");
+  expect(f.told(f.turn("C1"))).not.toContain("[FluffyBot question from @Mira");
   expect(f.told(f.turn("C1"))).toContain(REPORT_FROM_MIRA);
   expect(f.told(f.turn("C1"))).toContain("S2-RESULT: tagged v1.2.0");
   expect(f.children()[0]).toMatchObject({ status: "completed", outcome: "done", executions: 2 });
@@ -228,7 +228,7 @@ it("S2b resumes the Chief once with a parked question, keeps one question chip a
   const brief = "S2B-BRIEF: tag the release in the repository and report the tag.";
   f.script(f.clive.id,
     { key: "C0", match: ["S2B-JOB"], steps: [{ arguments: { bot_ids: [f.mira.id], message: brief } }], reply: "C0: Mira is tagging it." },
-    { key: "C-ASKED", match: ["stopped on a question for", "[Dotbox question from @Mira", "which repository?"], reply: "C-ASKED: Mira needs the repository." });
+    { key: "C-ASKED", match: ["stopped on a question for", "[FluffyBot question from @Mira", "which repository?"], reply: "C-ASKED: Mira needs the repository." });
   f.script(f.mira.id, { key: "M1", match: ["S2B-BRIEF"], reply: "I can tag it once I know where.\nNEEDS INPUT: which repository?" });
   const job = f.clive.activeTaskId;
   await f.say(f.clive.id, job, "S2B-JOB: have Mira tag the release and own the result.");

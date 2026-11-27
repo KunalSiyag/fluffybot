@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { markProvisioningFailed, runFleetCommand, type FleetDeps, type FleetInput } from "./fleet-cli.ts";
+import { fleetSocketPath } from "./fleet-client.ts";
 import { emptyRegistry, fenceRules, MANAGED_OPENROUTER, type FleetWorkspace } from "./fleet.ts";
 
 // A machine that records what the CLI would do to it. Nothing here touches
@@ -35,27 +36,27 @@ const io = () => {
 
 const base: FleetInput = {
   action: "list", admins: [], members: [], dryRun: false, yes: false, keepData: false,
-  node: "/usr/bin/node", script: "/usr/lib/node_modules/openmausbot/cli.js", root: "/",
+  node: "/usr/bin/node", script: "/usr/lib/node_modules/fluffybot/cli.js", root: "/",
 };
-const registryFile = "/etc/openmausbot/fleet.json";
+const registryFile = "/etc/fluffybot/fleet.json";
 const withRegistry = (workspaces = {}) => ({ [registryFile]: JSON.stringify({ ...emptyRegistry("agentada.cc"), workspaces }) });
 
-describe("openmausbot fleet", () => {
+describe("fluffybot fleet", () => {
   it("updates only managed OpenRouter models and rejects missing, malformed or redirected config", async () => {
     const workspace: FleetWorkspace = { slug: "acme", host: "acme.agentada.cc", port: 8810, webhookPort: 8811, status: "running", createdAt: "" };
-    const path = "/var/lib/openmausbot/acme/.config/opencode/opencode.json";
-    const cfgPath = "/var/lib/openmausbot/acme/.openmausbot/config.json";
+    const path = "/var/lib/fluffybot/acme/.config/opencode/opencode.json";
+    const cfgPath = "/var/lib/fluffybot/acme/.fluffybot/config.json";
     const config = { model: "my-own-default", provider: { unrelated: { models: { keep: {} } }, [MANAGED_OPENROUTER]: {
       npm: "@ai-sdk/openai-compatible", name: "Keep this name", options: { baseURL: "https://admin.example.test/api/gateway/acme/openrouter/v1", apiKey: "scoped-secret" }, models: { "old/model": { name: "Old" } },
     } } };
-    const initialFiles = { ...withRegistry({ acme: workspace }), [path]: JSON.stringify(config), [cfgPath]: '{"defaultModelSelection":{"instanceId":"claude","model":"keep"}}', "/etc/openmausbot/instances/acme.env": "OMB_ADMIN_URL=https://admin.example.test\nOMB_ADMIN_WORKSPACE=acme\n" };
+    const initialFiles = { ...withRegistry({ acme: workspace }), [path]: JSON.stringify(config), [cfgPath]: '{"defaultModelSelection":{"instanceId":"claude","model":"keep"}}', "/etc/fluffybot/instances/acme.env": "FLUFFYBOT_ADMIN_URL=https://admin.example.test\nFLUFFYBOT_ADMIN_WORKSPACE=acme\n" };
     const m = machine({ root: true, files: initialFiles });
     const output = io();
     const input: FleetInput = { ...base, action: "providers", slug: "acme", openrouterModels: ["next/model", "next/model"] };
     expect(await runFleetCommand(input, output.io, m.deps)).toBe(0);
     expect(JSON.parse(m.files.get(path)!)).toEqual({ ...config, provider: { ...config.provider, [MANAGED_OPENROUTER]: { ...config.provider[MANAGED_OPENROUTER], models: { "next/model": { name: "next/model" } } } } });
     expect(m.files.get(cfgPath)).toBe(initialFiles[cfgPath]);
-    expect(m.calls).toEqual([`read ${path} as omb-acme`, `write ${path} 600 as omb-acme`]);
+    expect(m.calls).toEqual([`read ${path} as fluffybot-acme`, `write ${path} 600 as fluffybot-acme`]);
     expect(output.out.join("\n") + output.err.join("\n")).not.toContain("scoped-secret");
     expect(await runFleetCommand({ ...input, openrouterModels: [] }, output.io, m.deps)).toBe(0);
     expect(JSON.parse(m.files.get(path)!).provider[MANAGED_OPENROUTER].models).toEqual({});
@@ -70,27 +71,38 @@ describe("openmausbot fleet", () => {
     }
   });
 
+  it("updates the managed OpenRouter models a workspace an earlier version made keeps under omb-managed-openrouter", async () => {
+    const workspace: FleetWorkspace = { slug: "acme", host: "acme.agentada.cc", port: 8810, webhookPort: 8811, status: "running", createdAt: "" };
+    const path = "/var/lib/fluffybot/acme/.config/opencode/opencode.json";
+    const earlier = { npm: "@ai-sdk/openai-compatible", name: "Managed", options: { baseURL: "https://admin.example.test/api/gateway/acme/openrouter/v1", apiKey: "scoped-secret" }, models: {} };
+    const files = { ...withRegistry({ acme: workspace }), [path]: JSON.stringify({ provider: { "omb-managed-openrouter": earlier } }),
+      "/etc/fluffybot/instances/acme.env": "FLUFFYBOT_ADMIN_URL=https://admin.example.test\nFLUFFYBOT_ADMIN_WORKSPACE=acme\n" };
+    const m = machine({ root: true, files });
+    expect(await runFleetCommand({ ...base, action: "providers", slug: "acme", openrouterModels: ["next/model"] }, io().io, m.deps)).toBe(0);
+    expect(JSON.parse(m.files.get(path)!)).toEqual({ provider: { "omb-managed-openrouter": { ...earlier, models: { "next/model": { name: "next/model" } } } } });
+  });
+
   it("prints the plan instead of acting when not root, and on --dry-run even as root", async () => {
     const { deps, calls } = machine();
     const { io: log, out } = io();
     expect(await runFleetCommand({ ...base, action: "init", domain: "agentada.cc" }, log, deps)).toBe(0);
     expect(out[0]).toBe("not running as root; inspect this plan, then rerun the fleet command as root without --dry-run (with --yes where required):");
-    expect(out.join("\n")).toContain("cat > /etc/systemd/system/openmausbot@.service <<'OMB_EOF'");
-    expect(out.join("\n")).toContain("systemctl enable --now openmausbot-fence.service");
+    expect(out.join("\n")).toContain("cat > /etc/systemd/system/fluffybot@.service <<'FLUFFYBOT_EOF'");
+    expect(out.join("\n")).toContain("systemctl enable --now fluffybot-fence.service");
     expect(calls).toEqual([]);
 
     const rooted = machine({ root: true, files: withRegistry() });
     const dry = io();
     expect(await runFleetCommand({ ...base, action: "create", slug: "acme", admins: ["ada@example.test"], dryRun: true }, dry.io, rooted.deps)).toBe(0);
     expect(dry.out[0]).toBe("dry run; inspect this plan, then rerun the fleet command as root without --dry-run (with --yes where required):");
-    expect(dry.out.join("\n")).toContain("useradd --system --create-home --home-dir /var/lib/openmausbot/acme");
+    expect(dry.out.join("\n")).toContain("useradd --system --create-home --home-dir /var/lib/fluffybot/acme");
     expect(rooted.calls).toEqual([]);
   });
 
   it("refuses an npx cache as the unit's script and asks for the domain", async () => {
     const { deps } = machine({ root: true });
     const bad = io();
-    expect(await runFleetCommand({ ...base, action: "init", domain: "agentada.cc", script: "/root/.npm/_npx/abc/node_modules/openmausbot/cli.js" }, bad.io, deps)).toBe(2);
+    expect(await runFleetCommand({ ...base, action: "init", domain: "agentada.cc", script: "/root/.npm/_npx/abc/node_modules/fluffybot/cli.js" }, bad.io, deps)).toBe(2);
     expect(bad.err[0]).toMatch(/npx|permanently/);
     const missing = io();
     expect(await runFleetCommand({ ...base, action: "init" }, missing.io, deps)).toBe(2);
@@ -104,16 +116,16 @@ describe("openmausbot fleet", () => {
     expect(code).toBe(0);
     expect(calls.slice(0, 5)).toEqual([
       `write ${registryFile} 600`,
-      "run useradd --system --create-home --home-dir /var/lib/openmausbot/acme --shell /usr/sbin/nologin --user-group omb-acme",
+      "run useradd --system --create-home --home-dir /var/lib/fluffybot/acme --shell /usr/sbin/nologin --user-group fluffybot-acme",
       `write ${registryFile} 600`,
-      "mkdir /var/lib/openmausbot/acme/.openmausbot 700 as omb-acme",
-      "write /var/lib/openmausbot/acme/.openmausbot/config.json 600 as omb-acme",
+      "mkdir /var/lib/fluffybot/acme/.fluffybot 700 as fluffybot-acme",
+      "write /var/lib/fluffybot/acme/.fluffybot/config.json 600 as fluffybot-acme",
     ]);
-    expect(JSON.parse(files.get("/var/lib/openmausbot/acme/.openmausbot/config.json")!)).toEqual({
+    expect(JSON.parse(files.get("/var/lib/fluffybot/acme/.fluffybot/config.json")!)).toEqual({
       signIn: { admins: ["ada@example.test"], members: ["@acme.test"] }, anthropic: { key: "sk-ant-fixture" }, budgets: { monthlyUsd: 40 },
     });
-    expect(files.get("/var/lib/openmausbot/acme/.openmausbot/brand.json")).toBe('{"name":"Acme"}');
-    expect(files.get("/etc/openmausbot/instances/acme.env")).toContain("OMB_LICENSE_KEY=omb1.k");
+    expect(files.get("/var/lib/fluffybot/acme/.fluffybot/brand.json")).toBe('{"name":"Acme"}');
+    expect(files.get("/etc/fluffybot/instances/acme.env")).toContain("FLUFFYBOT_LICENSE_KEY=omb1.k");
     expect(calls).toContain("health http://127.0.0.1:8810/api/health");
     expect(calls.at(-1)).toBe(`write ${registryFile} 600`);
     expect(JSON.parse(files.get(registryFile)!).workspaces.acme).toMatchObject({ port: 8810, host: "acme.agentada.cc" });
@@ -148,13 +160,13 @@ describe("openmausbot fleet", () => {
   });
 
   it("edits a workspace's sign-in list in place, owned by the workspace, and lists what runs", async () => {
-    const dataFile = "/var/lib/openmausbot/acme/.openmausbot/config.json";
+    const dataFile = "/var/lib/fluffybot/acme/.fluffybot/config.json";
     const ready = machine({ root: true, files: { ...withRegistry({ acme: { slug: "acme", host: "acme.agentada.cc", port: 8810, webhookPort: 8811, status: "running", createdAt: "" } }), [dataFile]: '{"signIn":{"admins":["ada@example.test"]}}' } });
     const added = io();
     expect(await runFleetCommand({ ...base, action: "users", slug: "acme", userAction: "add", email: "Bob@Acme.test", chatOnly: true }, added.io, ready.deps)).toBe(0);
     expect(JSON.parse(ready.files.get(dataFile)!).signIn).toEqual({ admins: ["ada@example.test"], members: ["bob@acme.test"] });
-    expect(ready.calls).toContain(`read ${dataFile} as omb-acme`);
-    expect(ready.calls).toContain(`write ${dataFile} 600 as omb-acme`);
+    expect(ready.calls).toContain(`read ${dataFile} as fluffybot-acme`);
+    expect(ready.calls).toContain(`write ${dataFile} 600 as fluffybot-acme`);
     expect(ready.calls.some((call) => call.startsWith("run chown"))).toBe(false);
     expect(added.out.at(-1)).toContain("bob@acme.test can sign in");
     const listed = io();
@@ -173,14 +185,14 @@ describe("openmausbot fleet", () => {
     const result = io();
     expect(await runFleetCommand({ ...base, action: "init", domain: "fresh.example.test", yes: true }, result.io, ready.deps)).toBe(0);
     expect(JSON.parse(ready.files.get(registryFile)!)).toEqual({ ...prior, domain: "fresh.example.test" });
-    expect(ready.files.get("/etc/openmausbot/fence.nft")).toBe(fenceRules(Object.values(workspaces)));
-    expect(ready.files.get("/etc/systemd/system/openmausbot-fleet.service")).toContain("--group maus");
-    expect(ready.calls).toContain("run nft -f /etc/openmausbot/fence.nft");
+    expect(ready.files.get("/etc/fluffybot/fence.nft")).toBe(fenceRules(Object.values(workspaces)));
+    expect(ready.files.get("/etc/systemd/system/fluffybot-fleet.service")).toContain("--group maus");
+    expect(ready.calls).toContain("run nft -f /etc/fluffybot/fence.nft");
     expect(await runFleetCommand({ ...base, action: "init", domain: "fresh.example.test", operator: "newadmin", yes: true }, io().io, ready.deps)).toBe(0);
     expect(JSON.parse(ready.files.get(registryFile)!).operator).toBe("newadmin");
   });
 
-  it.each(["/var/lib/openmausbot/acme", "/etc/openmausbot/instances/acme.env", "/etc/caddy/omb.d/acme.caddy", "/etc/systemd/system/openmausbot@acme.service.d"])("refuses residual customer path %s before taking action", async (path) => {
+  it.each(["/var/lib/fluffybot/acme", "/etc/fluffybot/instances/acme.env", "/etc/caddy/fluffybot.d/acme.caddy", "/etc/systemd/system/fluffybot@acme.service.d"])("refuses residual customer path %s before taking action", async (path) => {
     const ready = machine({ root: true, files: { ...withRegistry(), [path]: "retained data" } });
     const result = io();
     expect(await runFleetCommand({ ...base, action: "create", slug: "acme", admins: ["a@example.test"] }, result.io, ready.deps)).toBe(2);
@@ -201,7 +213,7 @@ describe("openmausbot fleet", () => {
   });
 
   it.each(["provisioning", "error", "retained"])("lists a %s reservation accurately and rejects duplicate creation before residual paths", async (status) => {
-    const ready = machine({ root: true, files: { ...withRegistry({ acme: { slug: "acme", host: "acme.agentada.cc", port: 8810, webhookPort: 8811, status, createdAt: "" } }), "/etc/openmausbot/instances/acme.env": "retained" } });
+    const ready = machine({ root: true, files: { ...withRegistry({ acme: { slug: "acme", host: "acme.agentada.cc", port: 8810, webhookPort: 8811, status, createdAt: "" } }), "/etc/fluffybot/instances/acme.env": "retained" } });
     const listed = io();
     expect(await runFleetCommand(base, listed.io, ready.deps)).toBe(0);
     expect(listed.out[0]).toContain(status);
@@ -211,3 +223,54 @@ describe("openmausbot fleet", () => {
     expect(ready.calls).toEqual([]);
   });
 });
+
+describe("a fleet an older install set up", () => {
+  const earlierRegistry = "/etc/openmausbot/fleet.json";
+  const acme: FleetWorkspace = { slug: "acme", host: "acme.agentada.cc", port: 8810, webhookPort: 8811, status: "running", createdAt: "" };
+  const earlierFleet = () => ({ [earlierRegistry]: JSON.stringify({ ...emptyRegistry("agentada.cc"), nextPort: 8820, workspaces: { acme } }) });
+
+  it("keeps running under the names it was created with: units, accounts, folders, settings and its workspaces' data", async () => {
+    const m = machine({ root: true, files: earlierFleet() });
+    expect(await runFleetCommand({ ...base, action: "create", slug: "newco", admins: ["ada@example.test"] }, io().io, m.deps)).toBe(0);
+    expect(m.calls).toEqual(expect.arrayContaining([
+      "run useradd --system --create-home --home-dir /var/lib/openmausbot/newco --shell /usr/sbin/nologin --user-group omb-newco",
+      "mkdir /var/lib/openmausbot/newco/.openmausbot 700 as omb-newco",
+      "write /var/lib/openmausbot/newco/.openmausbot/config.json 600 as omb-newco",
+      "run systemctl enable --now openmausbot@newco.service",
+      "write /etc/caddy/omb.d/newco.caddy 644",
+    ]));
+    expect(m.files.get("/etc/openmausbot/instances/newco.env")).toBe(
+      "OMB_DATA_DIR=/var/lib/openmausbot/newco/.openmausbot\nOMB_PORT=8820\nOMB_WEBHOOK_PORT=8821\nOMB_PUBLIC_URL=https://newco.agentada.cc\n",
+    );
+    expect(m.files.get("/etc/openmausbot/fence.nft")).toContain("table inet openmausbot {");
+    expect(m.files.get("/etc/openmausbot/fence.nft")).toContain("meta skuid != { omb-acme, caddy, root } reject");
+    expect(JSON.parse(m.files.get(earlierRegistry)!).workspaces.newco).toMatchObject({ status: "running" });
+    expect(m.files.has(registryFile)).toBe(false);
+    expect(m.calls.some((call) => /fluffybot/.test(call))).toBe(false);
+
+    const users = machine({ root: true, files: { ...earlierFleet(), "/var/lib/openmausbot/acme/.openmausbot/config.json": "{}" } });
+    expect(await runFleetCommand({ ...base, action: "users", slug: "acme", userAction: "add", email: "bob@acme.test" }, io().io, users.deps)).toBe(0);
+    expect(users.calls).toContain("write /var/lib/openmausbot/acme/.openmausbot/config.json 600 as omb-acme");
+
+    const suspended = machine({ root: true, files: earlierFleet() });
+    expect(await runFleetCommand({ ...base, action: "suspend", slug: "acme" }, io().io, suspended.deps)).toBe(0);
+    expect(suspended.calls).toContain("run systemctl disable --now openmausbot@acme.service");
+    const listed = io();
+    expect(await runFleetCommand({ ...base, action: "list" }, listed.io, machine({ root: true, files: earlierFleet() }).deps)).toBe(0);
+    expect(listed.out.join("\n")).toContain("acme");
+  });
+
+  it("reaches the agent on the socket its older unit still listens on", () => {
+    expect(fleetSocketPath({}, (path) => path === "/run/openmausbot/fleet.sock")).toBe("/run/openmausbot/fleet.sock");
+    expect(fleetSocketPath({}, () => true)).toBe("/run/fluffybot/fleet.sock");
+    expect(fleetSocketPath({}, () => false)).toBe("/run/fluffybot/fleet.sock");
+    expect(fleetSocketPath({ FLUFFYBOT_FLEET_SOCKET: "/x.sock" }, () => true)).toBe("/x.sock");
+  });
+
+  it("is used only while no current fleet exists on the server", async () => {
+    const m = machine({ root: true, files: { ...earlierFleet(), ...withRegistry({ acme }) } });
+    expect(await runFleetCommand({ ...base, action: "suspend", slug: "acme" }, io().io, m.deps)).toBe(0);
+    expect(m.calls).toContain("run systemctl disable --now fluffybot@acme.service");
+  });
+});
+

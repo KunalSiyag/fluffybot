@@ -2,13 +2,14 @@ import { describe, expect, it } from "vitest";
 
 import { cloudRequestSignature as homeSignature } from "../../server/cloud-home.ts";
 import { cloudRequestSignature, summarizeHealth } from "../src/home-health.ts";
+import { currentEnvName } from "../src/brand.generated.ts";
 import { checkEnrollCode, checkEnrollResponse, checkHomeEnv, checkJob, checkTransferUrl, JOB_TYPES, REQUIRED_HOME_ENV } from "../src/protocol.ts";
 
 const HOME = `ghcr.io/milind-soni/openmausbot-cloud-home@sha256:${"a".repeat(64)}`;
 const CONNECTOR = `ghcr.io/milind-soni/mausbot-connector@sha256:${"b".repeat(64)}`;
 const env = {
-  OMB_CLOUD_ROLE: "home", OMB_CLOUD_MACHINE_ID: "3f9c2a4e-8b1d-4c6e-9a7f-2d5e8c1b0a93", OMB_CLOUD_ADMIN_URL: "https://cloud.example.test",
-  OMB_PUBLIC_URL: "https://acme.example.test", OMB_CLOUD_BOOTSTRAP_SECRET: "S".repeat(43),
+  FLUFFYBOT_CLOUD_ROLE: "home", FLUFFYBOT_CLOUD_MACHINE_ID: "3f9c2a4e-8b1d-4c6e-9a7f-2d5e8c1b0a93", FLUFFYBOT_CLOUD_ADMIN_URL: "https://cloud.example.test",
+  FLUFFYBOT_PUBLIC_URL: "https://acme.example.test", FLUFFYBOT_CLOUD_BOOTSTRAP_SECRET: "S".repeat(43),
 };
 
 describe("the connector protocol", () => {
@@ -31,7 +32,7 @@ describe("the connector protocol", () => {
     expect(image("self-update", CONNECTOR)).toBe(true);
     for (const value of [
       "ghcr.io/milind-soni/openmausbot-cloud-home:latest", "ghcr.io/milind-soni/openmausbot-cloud-home:v0.1.130",
-      `ghcr.io/someone-else/openmausbot-cloud-home@sha256:${"a".repeat(64)}`, `docker.io/library/ubuntu@sha256:${"a".repeat(64)}`,
+      `ghcr.io/someone-else/fluffybot-cloud-home@sha256:${"a".repeat(64)}`, `docker.io/library/ubuntu@sha256:${"a".repeat(64)}`,
       `ghcr.io/milind-soni/openmausbot-cloud-home@sha256:${"A".repeat(64)}`, `ghcr.io/milind-soni/openmausbot-cloud-home@sha256:${"a".repeat(63)}`,
       `ghcr.io/milind-soni/openmausbot-cloud-home@sha256:${"a".repeat(64)} --privileged`, `ghcr.io/milind-soni/openmausbot@sha256:${"a".repeat(64)}`,
     ]) {
@@ -42,29 +43,41 @@ describe("the connector protocol", () => {
     expect(image("self-update", HOME)).toBe(false);
   });
 
-  it("starts a home only with its contract, OMB_ settings the image does not own, and one-line values, and never echoes a value", () => {
+  it("starts a home only with its contract, FLUFFYBOT_ settings the image does not own, and one-line values, and never echoes a value", () => {
     expect(checkHomeEnv(env)).toEqual({ ok: true, value: env });
-    expect(checkHomeEnv({ ...env, OMB_COMPOSIO_BROKER_URL: "http://127.0.0.1:9", OMB_HIGHLEVEL_RELAY_URL: "off", OMB_CLOUD_TEAM_ID: "t1" }).ok).toBe(true);
+    expect(checkHomeEnv({ ...env, FLUFFYBOT_COMPOSIO_BROKER_URL: "http://127.0.0.1:9", FLUFFYBOT_HIGHLEVEL_RELAY_URL: "off", FLUFFYBOT_CLOUD_TEAM_ID: "t1" }).ok).toBe(true);
     for (const name of REQUIRED_HOME_ENV) {
       const { [name]: _dropped, ...rest } = env;
       expect(checkHomeEnv(rest), name).toMatchObject({ ok: false, message: `env must set ${name}` });
     }
     const refused = (extra: Record<string, unknown>) => checkHomeEnv({ ...env, ...extra });
-    for (const name of ["FLY_APP_NAME", "PATH", "NODE_OPTIONS", "HOME", "LD_PRELOAD", "omb_lower", "OMB_"]) expect(refused({ [name]: "x" }).ok, name).toBe(false);
-    for (const name of ["OMB_CLOUD_EDGE_HOLD", "OMB_CLOUD_EDGE_BIN", "OMB_CLOUD_HARDEN", "OMB_DATA_DIR", "OMB_PORT", "OMB_CLOUD_SECRETS_FD"]) {
+    for (const name of ["FLY_APP_NAME", "PATH", "NODE_OPTIONS", "HOME", "LD_PRELOAD", "fluffybot_lower", "FLUFFYBOT_"]) expect(refused({ [name]: "x" }).ok, name).toBe(false);
+    for (const name of ["FLUFFYBOT_CLOUD_EDGE_HOLD", "FLUFFYBOT_CLOUD_EDGE_BIN", "FLUFFYBOT_CLOUD_HARDEN", "FLUFFYBOT_DATA_DIR", "FLUFFYBOT_PORT", "FLUFFYBOT_CLOUD_SECRETS_FD"]) {
       expect(refused({ [name]: "x" }), name).toMatchObject({ ok: false, message: `env name ${name} is the image's own setting` });
     }
     const secret = "T0P-SECRET-VALUE";
-    for (const value of [`${secret}\nOMB_CLOUD_HARDEN=0`, `${secret}\r`, `${secret}\0`, 42, null, "x".repeat(8193)]) {
-      const result = refused({ OMB_CLOUD_X_TOKEN: value });
+    for (const value of [`${secret}\nFLUFFYBOT_CLOUD_HARDEN=0`, `${secret}\r`, `${secret}\0`, 42, null, "x".repeat(8193)]) {
+      const result = refused({ FLUFFYBOT_CLOUD_X_TOKEN: value });
       expect(result.ok).toBe(false);
       expect(JSON.stringify(result)).not.toContain(secret);
     }
-    expect(refused({ OMB_CLOUD_ROLE: "admin" }).ok).toBe(false);
-    expect(refused({ OMB_PUBLIC_URL: "http://acme.example.test" }).ok).toBe(false);
-    expect(refused({ OMB_PUBLIC_URL: "https://acme.example.test/path" }).ok).toBe(false);
-    expect(checkHomeEnv(Object.fromEntries(Array.from({ length: 65 }, (_, i) => [`OMB_X${i}`, "v"]))).ok).toBe(false);
+    expect(refused({ FLUFFYBOT_CLOUD_ROLE: "admin" }).ok).toBe(false);
+    expect(refused({ FLUFFYBOT_PUBLIC_URL: "http://acme.example.test" }).ok).toBe(false);
+    expect(refused({ FLUFFYBOT_PUBLIC_URL: "https://acme.example.test/path" }).ok).toBe(false);
+    expect(checkHomeEnv(Object.fromEntries(Array.from({ length: 65 }, (_, i) => [`FLUFFYBOT_X${i}`, "v"]))).ok).toBe(false);
     expect(checkHomeEnv([]).ok).toBe(false);
+  });
+
+  it("starts a home from an Admin that names the settings the way it did before the rename, and keeps its names", () => {
+    const earlier = Object.fromEntries(Object.entries(env).map(([name, value]) => [name.replace("FLUFFYBOT_", "OMB_"), value]));
+    expect(checkHomeEnv(earlier).ok).toBe(false);
+    expect(checkHomeEnv(earlier, currentEnvName)).toEqual({ ok: true, value: earlier });
+    expect(checkJob({ id: "j1", type: "start", args: { image: HOME, env: earlier } }, currentEnvName)).toMatchObject({ ok: true, job: { args: { env: earlier } } });
+    expect(checkHomeEnv({ ...earlier, OMB_DATA_DIR: "/x" }, currentEnvName)).toMatchObject({ ok: false, message: "env name OMB_DATA_DIR is the image's own setting" });
+    const { OMB_CLOUD_ROLE: _role, ...noRole } = earlier;
+    expect(checkHomeEnv(noRole, currentEnvName)).toMatchObject({ ok: false, message: "env must set FLUFFYBOT_CLOUD_ROLE" });
+    expect(checkHomeEnv({ ...earlier, OMB_CLOUD_ROLE: "admin" }, currentEnvName).ok).toBe(false);
+    expect(checkHomeEnv({ ...earlier, PATH: "/x" }, currentEnvName).ok).toBe(false);
   });
 
   it("transfers only over https, or http to a test Admin on this machine, never with credentials in the address", () => {
@@ -75,8 +88,8 @@ describe("the connector protocol", () => {
     }
   });
 
-  it("keeps an enrolment answer only when every field is the Admin's shape, and a code only as MausBot shows it", () => {
-    const good = { serverId: "srv_1a2b", cloudId: "cloud_3c4d", agentToken: "ombs_" + "t".repeat(43) };
+  it("keeps an enrolment answer only when every field is the Admin's shape, and a code only as FluffyBot shows it", () => {
+    const good = { serverId: "srv_1a2b", cloudId: "cloud_3c4d", agentToken: "fluffybots_" + "t".repeat(43) };
     expect(checkEnrollResponse(good)).toEqual({ ok: true, value: good });
     expect(checkEnrollResponse({ ...good, extra: 1 })).toEqual({ ok: true, value: good });
     for (const bad of [null, {}, { ...good, agentToken: "short" }, { ...good, serverId: "a/b" }, { ...good, cloudId: 3 }]) expect(checkEnrollResponse(bad).ok).toBe(false);

@@ -1,9 +1,9 @@
 // Minimal GMI Agentbox REST client. Wire shapes come from the official SDKs (gmi-agentbox-sdk 0.1.0b6, agentbox-sdk-go);
-// see docs/dotbox/agentbox-api.md. The SDKs never retry; this client retries 429 always and 5xx/network only when the
+// see docs/fluffybot/agentbox-api.md. The SDKs never retry; this client retries 429 always and 5xx/network only when the
 // request is safe to repeat, so a launch or an execution is never duplicated.
 
 export const AGENTBOX_DEFAULT_BASE_URL = "https://api.gmi-serving.com/v1/agents";
-const USER_AGENT = "dotbox-agentbox-adapter/0.1";
+const USER_AGENT = "fluffybot-agentbox-adapter/0.1";
 const RETRY_DELAYS_MS = [250, 750, 2_000, 4_000] as const;
 const MAX_RETRY_AFTER_MS = 10_000;
 
@@ -148,7 +148,7 @@ export function retryAfterMs(res: Response): number | null {
 }
 
 export function multipart(path: string, content: Uint8Array): { body: Uint8Array; contentType: string } {
-  const boundary = `----dotbox-${Math.random().toString(16).slice(2)}${Date.now().toString(16)}`;
+  const boundary = `----fluffybot-${Math.random().toString(16).slice(2)}${Date.now().toString(16)}`;
   const filename = (path.split("/").pop() || "file").replace(/["\r\n]/g, "_");
   const head = Buffer.from(
     `--${boundary}\r\nContent-Disposition: form-data; name="file"; filename="${filename}"\r\n`

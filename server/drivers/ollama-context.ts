@@ -5,7 +5,10 @@
 // small manifest, and every engine can use that name as is.
 import { totalmem } from "node:os";
 
-const SUFFIX = /-omb-(\d+)k$/;
+import { LEGACY_OLLAMA_WINDOW_MARKS } from "../../shared/legacy-names.ts";
+
+const WINDOW_MARK = "fluffybot";
+const SUFFIX = new RegExp(`-(?:${[WINDOW_MARK, ...LEGACY_OLLAMA_WINDOW_MARKS].join("|")})-(\\d+)k$`);
 const MIN_WINDOW = 16_384;
 const MAX_WINDOW = 65_536;
 /** An estimate, generous on purpose: what a token of window costs in memory varies with the architecture. */
@@ -13,7 +16,7 @@ const WINDOW_BYTES_PER_TOKEN = 64 * 1024;
 /** What macOS lets the GPU wire by default, and a fair share of a PC's memory. */
 const MEMORY_SHARE = 0.75;
 
-const nameFor = (model: string, window: number) => `${model.includes(":") ? model : `${model}:latest`}-omb-${window / 1024}k`;
+const nameFor = (model: string, window: number, mark = WINDOW_MARK) => `${model.includes(":") ? model : `${model}:latest`}-${mark}-${window / 1024}k`;
 
 export const isContextName = (model: string) => SUFFIX.test(model);
 
@@ -78,6 +81,8 @@ async function decide(origin: string, model: string, fetchImpl: typeof fetch, me
   const window = windowFor(typeof row?.size === "number" ? row.size : undefined, facts.trained, memoryBytes);
   // Already running with enough, from the person's OLLAMA_CONTEXT_LENGTH or a large machine's default: leave it so.
   if (typeof loaded === "number" && loaded >= window) return { model, window: loaded };
+  const earlier = LEGACY_OLLAMA_WINDOW_MARKS.map((mark) => nameFor(model, window, mark)).find((name) => tags?.models?.some((entry) => entry.name === name));
+  if (earlier) return { model: earlier, window };
   const name = nameFor(model, window);
   await json(fetchImpl, `${origin}/api/create`, post({ model: name, from: model, parameters: { num_ctx: window }, stream: false }), 15_000);
   return { model: name, window };

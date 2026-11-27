@@ -1,6 +1,8 @@
-// openmausbot://thread/<thread-id>?bot=<bot-id> and openmausbot://bot/<bot-id>. The page checks them strictly against
+import { appLinks } from "./link-schemes.mjs";
+
+// fluffybot://thread/<thread-id>?bot=<bot-id> and fluffybot://bot/<bot-id>. The page checks them strictly against
 // its chats; opening one never sends, interrupts or creates anything.
-const CHAT_LINK_PREFIXES = ["openmausbot://thread/", "openmausbot://bot/"];
+const CHAT_LINK_PREFIXES = [...appLinks("thread/"), ...appLinks("bot/")];
 const MAX_LINK_LENGTH = 1024;
 
 export function chatLinkFrom(value) {

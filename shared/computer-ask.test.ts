@@ -16,10 +16,10 @@ describe("a bot's ask to turn on what it needs from the person's computer", () =
     expect(line("not-running", "PC")).toBe("Screen control isn't running on your PC.");
     expect(line("blocked", "PC")).toBe("Screen control is blocked on your PC: Windows Security may have stopped it.");
     expect(line("blocked", "Mac")).toBe("Screen control is blocked on your Mac.");
-    expect(line("permissions", "Mac")).toBe("macOS hasn't allowed Dotbox to see and use the screen yet.");
-    expect(line("closed", "PC")).toBe("Dotbox isn't open on your PC. Open it there and Scout carries on.");
-    expect(line("never", "computer")).toBe("Dotbox isn't on your computer yet. Install it, sign in to Dotbox Cloud there, and Scout carries on.");
-    expect(line("update", "PC")).toBe("Dotbox on your PC needs an update first. Update it, and Scout carries on.");
+    expect(line("permissions", "Mac")).toBe("macOS hasn't allowed FluffyBot to see and use the screen yet.");
+    expect(line("closed", "PC")).toBe("FluffyBot isn't open on your PC. Open it there and Scout carries on.");
+    expect(line("never", "computer")).toBe("FluffyBot isn't on your computer yet. Install it, sign in to FluffyBot Cloud there, and Scout carries on.");
+    expect(line("update", "PC")).toBe("FluffyBot on your PC needs an update first. Update it, and Scout carries on.");
   });
 
   it("offers Turn on only where the app on that computer can do it, and the app itself where it's the fix", () => {

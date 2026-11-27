@@ -1,3 +1,4 @@
+import "./lib/earlier-versions";
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import {
@@ -16,7 +17,7 @@ import { PageBoundary } from "./components/PageBoundary";
 import { endedBeforeReload, forgetEndedSession, SESSION_ENDED_REASON } from "./lib/session-ended";
 import "./styles.css";
 
-// Before first paint; settleAdvancedModeDefault must run before applySkin writes omb-skin.
+// Before first paint; settleAdvancedModeDefault must run before applySkin writes fluffybot-skin.
 settleAdvancedModeDefault();
 applySkinChoice(readSkinChoice());
 applyFont(readFont());
@@ -29,8 +30,8 @@ const loadApp = () => import("./App").catch((error: unknown) => ({ default: (): 
 const appPage = PAGES_WITHOUT_THE_APP.has(location.pathname) ? null : loadApp();
 
 async function chooseRoot(): Promise<React.ReactNode> {
-  const home = window.ogb?.home;
-  if (location.pathname === "/home" && home) return <HomeScreen bridge={home} manage={window.ogb?.cloudPlan?.manage} />;
+  const home = window.fluffybot?.home;
+  if (location.pathname === "/home" && home) return <HomeScreen bridge={home} manage={window.fluffybot?.cloudPlan?.manage} />;
   if (location.pathname === "/pair") {
     const signIn = takeBrowserSignInFromLocation();
     if (signIn) {

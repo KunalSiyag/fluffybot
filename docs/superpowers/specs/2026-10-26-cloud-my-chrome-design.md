@@ -1,12 +1,12 @@
 # My Chrome on My Cloud
 
-**Asked for (Omkar, 2026-10-26):** on My Cloud the Browser profiles dialog greys out My Chrome. Bots should have both
+**Asked for (2026-10-26):** on My Cloud the Browser profiles dialog greys out My Chrome. Bots should have both
 options anywhere: their own browser, or the person's Chrome on their Mac or PC, whenever that computer is online. A
 Cloud bot may use the Mac while it is live.
 
 ## Behaviour
 
-- **Mac or PC (desktop app):** Settings → MausBot Cloud → what's lent gets a fourth switch, **Your Chrome**, off by
+- **Mac or PC (desktop app):** Settings → FluffyBot Cloud → what's lent gets a fourth switch, **Your Chrome**, off by
   default and never part of the default grant. While it is on and lending runs, My Cloud's bots can drive the Chrome
   on this computer over the device link that already carries the internet connection.
 - **My Cloud (personal Cloud home only, never a Team Cloud):** once a computer lends its Chrome, a browser profile's

@@ -11,13 +11,13 @@ let root: Root;
 const place = vi.hoisted(() => ({ set: [] as Array<string | null> }));
 vi.mock("@/lib/notify", () => ({ setNotificationPlace: (name: string | null) => place.set.push(name) }));
 const mount = async (line: ReturnType<typeof vi.fn>, remote = false, state: Record<string, unknown> = { local: false, name: "My Cloud" }) => {
-  window.ogb = { workspaces: { state: vi.fn().mockResolvedValue(state), menu: vi.fn(), line }, ...(remote ? { remoteClient: { active: true } } : {}) } as unknown as typeof window.ogb;
+  window.fluffybot = { workspaces: { state: vi.fn().mockResolvedValue(state), menu: vi.fn(), line }, ...(remote ? { remoteClient: { active: true } } : {}) } as unknown as typeof window.fluffybot;
   flushSync(() => root.render(createElement(HomeLine)));
   await new Promise((resolve) => setTimeout(resolve, 0));
 };
 
 beforeEach(() => { setLocale("en"); host = document.createElement("div"); document.body.append(host); root = createRoot(host); });
-afterEach(() => { flushSync(() => root.unmount()); host.remove(); delete window.ogb; });
+afterEach(() => { flushSync(() => root.unmount()); host.remove(); delete window.fluffybot; });
 
 it("says the one line main has for the next page, in plain words, and nothing when there is none", async () => {
   await mount(vi.fn().mockResolvedValue({ kind: "left", name: "Acme" }));
@@ -37,7 +37,7 @@ it("asks once; a later null (a strict-mode remount) never takes the line back, a
   await new Promise((resolve) => setTimeout(resolve, 10));
   expect(host.querySelector("[data-home-line]")).not.toBeNull();
   flushSync(() => root.unmount()); root = createRoot(host);
-  window.ogb = { workspaces: { state: vi.fn(), menu: vi.fn() } } as unknown as typeof window.ogb;
+  window.fluffybot = { workspaces: { state: vi.fn(), menu: vi.fn() } } as unknown as typeof window.fluffybot;
   flushSync(() => root.render(createElement(HomeLine)));
   expect(host.innerHTML).toBe("");
   flushSync(() => root.unmount()); root = createRoot(host);

@@ -38,7 +38,7 @@ export const brandSchema = z
 
 export type Brand = z.infer<typeof brandSchema>;
 
-export const DEFAULT_BRAND: Brand = { name: "Dotbox", tagline: "Your agent, with its own computer.", accent: "#5B6CFF" };
+export const DEFAULT_BRAND: Brand = { name: "FluffyBot", tagline: "Your agent, with its own computer.", accent: "#5B6CFF" };
 
 export interface BrandStatus {
   brand: Brand;
@@ -51,7 +51,7 @@ export interface BrandStatus {
 }
 
 export function brandFile(): string {
-  return process.env.OMB_BRAND_FILE || join(DATA_DIR, "brand.json");
+  return process.env.FLUFFYBOT_BRAND_FILE || join(DATA_DIR, "brand.json");
 }
 
 /** Never throws. */

@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { KeyboardAvoidingView, Platform, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
+import { ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
 import { createGroup } from "../api";
 import { BotAvatar } from "../components/Avatar";
 import { Button, tap } from "../components/Buttons";
@@ -7,15 +7,16 @@ import { GroupAvatar } from "../components/GroupAvatar";
 import { Icon } from "../components/Icon";
 import { Group as Card, Row, ScreenHeader, SectionLabel } from "../components/List";
 import { Screen } from "../components/Screen";
+import { KeyboardAvoid } from "../components/KeyboardAvoid";
 import type { ScreenProps } from "../navigation";
-import { errorText, mergeGroup, useApp, useSession } from "../store";
+import { errorText, mergeGroup, useApp, useSession, visibleBots } from "../store";
 import { colors, styles } from "../theme";
 import type { Responder } from "../types";
 import { RESPONDERS } from "./GroupScreen";
 
 export function NewGroupScreen({ navigation }: ScreenProps<"NewGroup">) {
   const session = useSession();
-  const bots = useApp((state) => state.bots.filter((bot) => !bot.hidden));
+  const bots = useApp(visibleBots);
   const [name, setName] = useState("");
   const [picked, setPicked] = useState<string[]>([]);
   const [responder, setResponder] = useState<Responder["kind"]>("everyone");
@@ -56,7 +57,7 @@ export function NewGroupScreen({ navigation }: ScreenProps<"NewGroup">) {
   return (
     <Screen edges={["top", "left", "right", "bottom"]}>
       <ScreenHeader title="New group chat" backIcon="close" />
-      <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === "ios" ? "padding" : undefined}>
+      <KeyboardAvoid>
         <ScrollView contentContainerStyle={newGroupStyles.content} keyboardShouldPersistTaps="handled">
           <View style={newGroupStyles.preview}>
             <GroupAvatar group={{ memberIds: picked }} bots={bots} session={session} size={92} />
@@ -122,7 +123,7 @@ export function NewGroupScreen({ navigation }: ScreenProps<"NewGroup">) {
             onPress={() => void create()}
           />
         </ScrollView>
-      </KeyboardAvoidingView>
+      </KeyboardAvoid>
     </Screen>
   );
 }

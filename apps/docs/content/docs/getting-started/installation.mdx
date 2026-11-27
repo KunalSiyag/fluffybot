@@ -1,46 +1,18 @@
 ---
 title: Installation
-description: Install Dotbox on macOS, Windows, or Ubuntu.
+description: Run FluffyBot from source, or build the desktop app for macOS, Windows, or Linux.
 icon: Download
 ---
 
-## Download a released build
+FluffyBot has no published installers yet. You run it from a checkout of the repository, or build a desktop package from one.
 
-Choose your computer below. Each link always downloads the latest published build.
+## Run from source
 
-| Platform | Recommended package | Notes |
-|---|---|---|
-| macOS Apple silicon | [Download `.dmg`](https://github.com/milind-soni/OpenMausBot/releases/latest/download/Dotbox.dmg) | Signed and notarized. Drag to Applications. |
-| macOS Intel | [Download `.dmg`](https://github.com/milind-soni/OpenMausBot/releases/latest/download/Dotbox-intel.dmg) | Signed and notarized. |
-| Windows x64 | [Download installer](https://github.com/milind-soni/OpenMausBot/releases/latest/download/Dotbox-setup.exe) | Per-user installer; Windows signing is not yet available. |
-| Ubuntu 24.04 x64 | [Download `.deb`](https://github.com/milind-soni/OpenMausBot/releases/latest/download/Dotbox-amd64.deb) · [AppImage](https://github.com/milind-soni/OpenMausBot/releases/latest/download/Dotbox.AppImage) | The `.deb` is recommended; the AppImage is portable. |
+Requirements: Node.js 24 or newer and pnpm 10.33.0.
 
-<Callout type="warn" title="Windows SmartScreen">
-  The Windows installer is not code-signed yet. Windows may show “Unknown publisher.” Verify that you downloaded it from the official Dotbox releases repository before choosing **More info → Run anyway**.
-</Callout>
-
-## Install an agent CLI
-
-Dotbox needs at least one supported agent engine installed and signed in. Claude and Codex are the most common starting points.
-
-1. Install the CLI from its official provider.
-2. Run it once in a terminal and complete sign-in.
-3. Restart Dotbox.
-4. Open the model picker. Available engines appear normally; unavailable engines explain what is missing.
-
-See [Agent engines](../providers/index.mdx) for the complete list and explicit path overrides.
-
-## Using Dotbox at work
-
-If your company uses OpenMaus Admin, you can sign in with your organization to use the AI models it provides, alongside your own. It is optional. See [Use Dotbox at work](./organisation.mdx).
-
-## Build from source
-
-Requirements: Node.js 24 or newer, pnpm 10.33.0, and at least one authenticated agent CLI.
+From the repository root:
 
 ```bash
-git clone https://github.com/milind-soni/OpenMausBot.git
-cd Dotbox
 corepack enable
 pnpm install --frozen-lockfile
 ```
@@ -48,11 +20,36 @@ pnpm install --frozen-lockfile
 Run the harness, web UI, and Electron shell in separate terminals:
 
 ```bash
-pnpm dev:server
-pnpm dev
-pnpm dev:desktop
+pnpm dev:server    # the server, on 127.0.0.1:8799
+pnpm dev           # the web app, on http://127.0.0.1:5199
+pnpm dev:desktop   # the desktop app; keep the two above running
 ```
+
+## Build a desktop package
+
+Each command builds the app and writes the package into `release/`:
+
+| Platform | Command | Package |
+|---|---|---|
+| macOS | `pnpm package:mac` | `.dmg` and `.zip`, for Apple silicon and Intel |
+| Windows x64 | `pnpm package:win` | Per-user installer (`-setup.exe`) and `.zip` |
+| Linux x64 | `pnpm package:linux` | AppImage |
+
+A package you build yourself is signed only if you configure signing for it. Without that, Windows may show “Unknown publisher” when the installer starts.
+
+A packaged app does not update itself; see [Desktop updates](../troubleshooting/updates.mdx).
+
+## Connect an AI
+
+Inference runs on GMI by default. You can also sign in to a Claude or Codex plan, or add API keys for other providers. To use an agent CLI:
+
+1. Install the CLI from its official provider.
+2. Run it once in a terminal and complete sign-in.
+3. Restart FluffyBot.
+4. Open the model picker. Available engines appear normally; unavailable engines explain what is missing.
+
+See [Agent engines](../providers/index.mdx) for the complete list and explicit path overrides.
 
 ## Where data lives
 
-Dotbox stores its application data under `~/.openmausbot`. Electron window and browser data use the normal per-platform application data directory.
+FluffyBot stores its application data under `~/.fluffybot`. Electron window and browser data use the normal per-platform application data directory.

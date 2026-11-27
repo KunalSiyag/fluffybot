@@ -24,7 +24,7 @@ describe("connectorCardText", () => {
     expect(connectorCardDescription("Notion", undefined, "de")).toBe("Verbinde Notion, damit der Bot weitermachen kann");
     expect(connectorCardDescription("Notion", undefined, undefined)).toBe("Connect Notion so the bot can continue");
     expect(signInCardText("Biber", "github.com", "de"))
-      .toBe("Biber braucht deine Anmeldung bei github.com. Öffne diese Unterhaltung in Dotbox, melde dich an und bestätige es dann auf der Karte.");
-    expect(signInCardText("Biber", "github.com")).toBe("Biber needs you to sign in to github.com. Open this conversation in Dotbox to sign in, then press Done.");
+      .toBe("Biber braucht deine Anmeldung bei github.com. Öffne diese Unterhaltung in FluffyBot, melde dich an und bestätige es dann auf der Karte.");
+    expect(signInCardText("Biber", "github.com")).toBe("Biber needs you to sign in to github.com. Open this conversation in FluffyBot to sign in, then press Done.");
   });
 });

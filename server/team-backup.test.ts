@@ -78,11 +78,11 @@ describe("additive portable team backups", () => {
 
   it("backs up and restores a silver bot in silver", () => {
     const { store, routines } = fixture();
-    const maus = store.createBot({ name: "MausBot", color: "silver" }, { seedMessages: false });
-    const backup = createTeamBackup(store, routines.listRoutines(), "With MausBot");
+    const maus = store.createBot({ name: "FluffyBot", color: "silver" }, { seedMessages: false });
+    const backup = createTeamBackup(store, routines.listRoutines(), "With FluffyBot");
     expect(backup.bots.find((bot) => bot.key === maus.id)?.color).toBe("silver");
     const restored = importTeamBackup(store, routines, JSON.parse(JSON.stringify(backup)), selection());
-    expect(restored.bots.find((bot) => bot.name === "MausBot 2")?.color).toBe("silver");
+    expect(restored.bots.find((bot) => bot.name === "FluffyBot 2")?.color).toBe("silver");
   });
 
   it("carries a bot's never-use-the-helper switch through backup and import, so its restored notes and chats stay off the helper", () => {
@@ -97,6 +97,8 @@ describe("additive portable team backups", () => {
     expect(backup.bots.find((bot) => bot.key === scout.id)).not.toHaveProperty("helperModel");
     // through the file, as an import reads it
     const restored = importTeamBackup(store, routines, parseTeamBackup(JSON.parse(JSON.stringify(backup))), selection());
+    expect(backup.format).toBe("fluffybot.backup");
+    expect(parseTeamBackup({ ...JSON.parse(JSON.stringify(backup)), format: "openmaus.backup" })).toEqual(parseTeamBackup(JSON.parse(JSON.stringify(backup))));
     expect(restored.bots.find((bot) => bot.name === "Mira 2")).toHaveProperty("helperModel", false);
     expect(restored.bots.find((bot) => bot.name === "Scout 2")).not.toHaveProperty("helperModel");
     // a file that says true imports like any other, and changes nothing: allowed is what a new bot already is

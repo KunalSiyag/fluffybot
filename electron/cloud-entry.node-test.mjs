@@ -22,20 +22,22 @@ function fixture({ open = async () => true } = {}) {
 const settle = async () => { for (let i = 0; i < 5; i++) await Promise.resolve(); };
 
 test("the Cloud protocol is a fixed action without URL routing or credentials", () => {
-  assert.equal(CLOUD_DEEP_LINK, "openmausbot://cloud");
-  assert.equal(isCloudDeepLink("openmausbot://cloud"), true);
-  for (const value of [null, undefined, {}, ["openmausbot://cloud"], "", "openmausbot://cloud/", "openmausbot://cloud?", "openmausbot://cloud#",
-    "openmausbot://cloud?code=ABCDE-FGHJK", "openmausbot://cloud#code=ABCD-EFGH-JKLM", "openmausbot://cloud?url=https://home.example",
-    "openmausbot://cloud/pair", "openmausbot://user@cloud", "openmausbot://cloud:443", "openmausbot://cloud.evil", "openmausbot://CLOUD",
-    "OPENMAUSBOT://cloud", "openmausbot:cloud", "openmausbot:///cloud", "https://cloud", " openmausbot://cloud", "openmausbot://cloud ",
-    "openmausbot://%63loud", "openmausbot://organization", "openmausbot://install?url=https://github.com/x/y"]) {
+  assert.equal(CLOUD_DEEP_LINK, "fluffybot://cloud");
+  assert.equal(isCloudDeepLink("fluffybot://cloud"), true);
+  for (const scheme of ["dotbox", "openmausbot"]) assert.equal(isCloudDeepLink(`${scheme}://cloud`), true, scheme);
+  for (const value of ["dotbox://cloud/", "openmausbot://cloud?code=X", "DOTBOX://cloud", "openmausbot://organization"]) assert.equal(isCloudDeepLink(value), false, value);
+  for (const value of [null, undefined, {}, ["fluffybot://cloud"], "", "fluffybot://cloud/", "fluffybot://cloud?", "fluffybot://cloud#",
+    "fluffybot://cloud?code=ABCDE-FGHJK", "fluffybot://cloud#code=ABCD-EFGH-JKLM", "fluffybot://cloud?url=https://home.example",
+    "fluffybot://cloud/pair", "fluffybot://user@cloud", "fluffybot://cloud:443", "fluffybot://cloud.evil", "fluffybot://CLOUD",
+    "FLUFFYBOT://cloud", "fluffybot:cloud", "fluffybot:///cloud", "https://cloud", " fluffybot://cloud", "fluffybot://cloud ",
+    "fluffybot://%63loud", "fluffybot://organization", "fluffybot://install?url=https://github.com/x/y"]) {
     assert.equal(isCloudDeepLink(value), false, String(value));
   }
 });
 
 test("consuming a launch action prevents it replaying on a later restart without changing other arguments", () => {
-  const original = ["/Applications/Dotbox", "--profile=fixture", "openmausbot://cloud?ignored", "openmausbot://organization", "openmausbot://install/example"];
-  const argv = [...original, "openmausbot://cloud", "openmausbot://cloud"];
+  const original = ["/Applications/FluffyBot", "--profile=fixture", "fluffybot://cloud?ignored", "fluffybot://organization", "fluffybot://install/example"];
+  const argv = [...original, "fluffybot://cloud", "fluffybot://cloud"];
   assert.equal(takeCloudDeepLink(argv), true);
   assert.deepEqual(argv, original);
   assert.equal(takeCloudDeepLink(argv), false, "the action is consumed exactly once");
@@ -44,9 +46,9 @@ test("consuming a launch action prevents it replaying on a later restart without
 
 test("a cold-start link waits until main can navigate, then opens exactly once", async () => {
   const h = fixture();
-  const argv = ["/Applications/Dotbox", "--fixture", "openmausbot://cloud"];
+  const argv = ["/Applications/FluffyBot", "--fixture", "fluffybot://cloud"];
   assert.equal(h.entry.fromLaunch(argv), true);
-  assert.deepEqual(argv, ["/Applications/Dotbox", "--fixture"]);
+  assert.deepEqual(argv, ["/Applications/FluffyBot", "--fixture"]);
   await settle();
   assert.deepEqual(h.calls, [], "no window exists to reveal or navigate yet");
   assert.equal(await h.entry.ready(), true);
@@ -57,15 +59,15 @@ test("a cold-start link waits until main can navigate, then opens exactly once",
 
 test("a launch without the link leaves nothing pending", async () => {
   const h = fixture();
-  assert.equal(h.entry.fromLaunch(["/Applications/Dotbox", "openmausbot://cloud/"]), false);
+  assert.equal(h.entry.fromLaunch(["/Applications/FluffyBot", "fluffybot://cloud/"]), false);
   assert.equal(await h.entry.ready(), false);
   assert.deepEqual(h.calls, []);
 });
 
 test("macOS open-url before ready is held, and several links open once", async () => {
   const h = fixture();
-  assert.equal(h.entry.fromUrl("openmausbot://cloud"), true);
-  assert.equal(h.entry.fromUrl("openmausbot://cloud"), true);
+  assert.equal(h.entry.fromUrl("fluffybot://cloud"), true);
+  assert.equal(h.entry.fromUrl("fluffybot://cloud"), true);
   await settle();
   assert.deepEqual(h.calls, ["reveal", "reveal"]);
   assert.equal(await h.entry.ready(), true);
@@ -75,20 +77,20 @@ test("macOS open-url before ready is held, and several links open once", async (
 test("once ready, open-url and a second instance open immediately and consume the argument", async () => {
   const h = fixture();
   await h.entry.ready();
-  assert.equal(h.entry.fromUrl("openmausbot://cloud"), true);
+  assert.equal(h.entry.fromUrl("fluffybot://cloud"), true);
   await settle();
   assert.deepEqual(h.calls, ["reveal", "open"]);
-  const commandLine = ["C:\\Dotbox.exe", "--flag", "openmausbot://cloud"];
+  const commandLine = ["C:\\FluffyBot.exe", "--flag", "fluffybot://cloud"];
   assert.equal(h.entry.fromArgs(commandLine), true);
   await settle();
   assert.deepEqual(h.calls, ["reveal", "open", "reveal", "open"]);
-  assert.deepEqual(commandLine, ["C:\\Dotbox.exe", "--flag"]);
+  assert.deepEqual(commandLine, ["C:\\FluffyBot.exe", "--flag"]);
 });
 
 test("anything else is left to the other link handlers without revealing or opening", async () => {
   const h = fixture();
   await h.entry.ready();
-  for (const url of ["openmausbot://organization", "openmausbot://install?url=https://github.com/x/y", "openmausbot://cloud?code=X", "openmausbot://cloud/"]) {
+  for (const url of ["fluffybot://organization", "fluffybot://install?url=https://github.com/x/y", "fluffybot://cloud?code=X", "fluffybot://cloud/"]) {
     assert.equal(h.entry.fromUrl(url), false);
     const argv = ["/app", url];
     assert.equal(h.entry.fromArgs(argv), false);
@@ -101,16 +103,16 @@ test("anything else is left to the other link handlers without revealing or open
 test("a failed open is contained and a later link still opens", async () => {
   let fail = true;
   const h = fixture({ open: async () => { if (fail) throw new Error("load failed"); return true; } });
-  h.entry.fromLaunch(["/app", "openmausbot://cloud"]);
+  h.entry.fromLaunch(["/app", "fluffybot://cloud"]);
   assert.equal(await h.entry.ready(), false);
   fail = false;
-  h.entry.fromUrl("openmausbot://cloud");
+  h.entry.fromUrl("fluffybot://cloud");
   await settle();
   assert.deepEqual(h.calls, ["open", "reveal", "open"]);
 });
 
 test("a consumed launch link is not replayed by the companion or updater relaunch", () => {
-  const argv = ["/fixture/Dotbox", "--fixture", "openmausbot://cloud", "openmausbot://cloud?ignored"];
+  const argv = ["/fixture/FluffyBot", "--fixture", "fluffybot://cloud", "fluffybot://cloud?ignored"];
   takeCloudDeepLink(argv);
   const calls = [];
   runInNewContext(`${between("function relaunchAfterDesktopRemoteChange()", 'ipcMain.handle("desktop-remote:state"')}\nrelaunchAfterDesktopRemoteChange();`, {
@@ -119,7 +121,7 @@ test("a consumed launch link is not replayed by the companion or updater relaunc
   });
   const patched = patchOrganizationUpdater("      relaunch() {\n        this.app.relaunch();\n      }");
   runInNewContext(`({ app, ${patched} }).relaunch();`, { process: { argv }, app: { relaunch: options => calls.push(options.args) } });
-  assert.deepEqual(calls, [["--fixture", "openmausbot://cloud?ignored"], ["--fixture", "openmausbot://cloud?ignored"]]);
+  assert.deepEqual(calls, [["--fixture", "fluffybot://cloud?ignored"], ["--fixture", "fluffybot://cloud?ignored"]]);
 });
 
 test("main takes the link from launch arguments, open-url and a second instance", () => {

@@ -1,8 +1,8 @@
 import { useEffect, useLayoutEffect, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
-import { DotboxMark } from "@/components/dotbox-mark";
+import { FluffyAvatar } from "@/components/FluffyAvatar";
 import { cn } from "@/lib/cn";
-import type { MausState } from "@/lib/mascot";
+import { moodForState, type MascotState } from "@/lib/mascot";
 import { reducedMotion } from "@/lib/onboarding";
 
 const PAD = 8;
@@ -45,6 +45,7 @@ interface Action {
 export function Spotlight({
   anchor,
   placement,
+  mascot,
   children,
   progress,
   primary,
@@ -53,8 +54,8 @@ export function Spotlight({
 }: {
   anchor: string | null;
   placement: "above" | "below" | "right";
-  /** The tour scripts' expression for the guide; the Dotbox mark that stands in for it has one look. */
-  mascot?: MausState;
+  /** How the guide looks while it says this step. */
+  mascot?: MascotState;
   children: ReactNode;
   progress?: string;
   primary?: Action;
@@ -197,7 +198,7 @@ export function Spotlight({
           )}
         >
           <div className="shrink-0 drop-shadow-[0_6px_14px_rgba(0,0,0,0.35)]">
-            <DotboxMark size={38} />
+            <FluffyAvatar size={40} color="chrome" layout="tile" mood={mascot ? moodForState(mascot) : "idle"} />
           </div>
           <div
             key={anchor ?? "centre"}

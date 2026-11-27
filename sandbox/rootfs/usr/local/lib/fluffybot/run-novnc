@@ -1,0 +1,15 @@
+#!/bin/bash
+# noVNC web client + websocket proxy on :${NOVNC_PORT:-6080} -> x11vnc 127.0.0.1:5900.
+# Off by default: the app's viewer reaches the desktop through the FluffyBot server's relay
+# (fluffybot-vnc-relay), so nothing here needs a public port. FLUFFYBOT_NOVNC=1 keeps the page
+# for debugging. Note 127.0.0.1 is still reachable through GMI's per-port proxy: the VNC
+# password is the lock, so the page runs only with a password file in place.
+. /usr/local/lib/fluffybot/common.sh
+if [ "${FLUFFYBOT_NOVNC:-0}" != "1" ]; then
+  echo "[fluffybot] noVNC web view disabled (set FLUFFYBOT_NOVNC=1 to enable); the app viewer uses the VNC relay"
+  exit 0
+fi
+wait_for "x11vnc" 60 port_up 5900 || exit 1
+listen=127.0.0.1
+[ -s /var/lib/fluffybot/vncpasswd ] && listen=0.0.0.0
+exec websockify --web /usr/share/novnc "${listen}:${NOVNC_PORT:-6080}" 127.0.0.1:5900

@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { ArrowUp, Check, Plus } from "lucide-react";
-import { DotboxMark } from "@/components/dotbox-mark";
+import { FluffyAvatar } from "@/components/FluffyAvatar";
 import { engineReady } from "@/components/EngineLibrary";
 import { usePrefersReducedMotion } from "@/components/mascot-clock";
 import { brand, productName } from "@/lib/brand";
@@ -12,7 +12,8 @@ import { ConnectAiDialog } from "./ConnectAi";
 import { PILL, SignInPill, useSignInPill } from "./SignInPill";
 import { useWelcomeAi } from "./welcome-ai";
 
-const MASCOT_SIZE = 72;
+const MASCOT_SIZE = 128;
+const LOGO_SIZE = 72;
 const PLACEHOLDER_MS = 700;
 const GRAPHEME_MS = 35;
 
@@ -78,13 +79,15 @@ export function MeetScreen({ hosted, onNext }: { hosted: boolean; onNext: () => 
       <h1 id="welcome-title" className="absolute left-1/2 top-[calc(50%-264px)] w-max max-w-[min(560px,calc(100%-32px))] -translate-x-1/2 text-[28px] font-normal leading-[34px] tracking-[-0.02em] text-ink">
         {t("onboarding.meet.title", { app: productName() })}
       </h1>
-      <span className="absolute left-1/2 top-[calc(50%-75px)] flex -translate-x-1/2 -translate-y-1/2" style={{ width: MASCOT_SIZE, height: MASCOT_SIZE }}>
-        {logo ? (
-          <img src={logo} alt="" width={MASCOT_SIZE} height={MASCOT_SIZE} className="size-full object-contain" />
-        ) : (
-          <DotboxMark size={MASCOT_SIZE} className={cn("size-full transition-transform duration-200 ease-out motion-reduce:transition-none", typing && "scale-105")} />
-        )}
-      </span>
+      {logo ? (
+        <span className="absolute left-1/2 top-[calc(50%-75px)] flex -translate-x-1/2 -translate-y-1/2" style={{ width: LOGO_SIZE, height: LOGO_SIZE }}>
+          <img src={logo} alt="" width={LOGO_SIZE} height={LOGO_SIZE} className="size-full object-contain" />
+        </span>
+      ) : (
+        <span className="absolute left-1/2 top-[calc(50%-139px)] flex -translate-x-1/2" data-welcome-mascot="">
+          <FluffyAvatar size={MASCOT_SIZE} color="chrome" layout="figure" mood={ready && asking ? "happy" : typing ? "listening" : "idle"} trackPointer />
+        </span>
+      )}
       <DemoComposer reduced={reduced} onTyping={setTyping} />
       {hosted && (
         <p className="absolute left-1/2 top-[calc(50%+86px)] w-[420px] max-w-[calc(100%-32px)] -translate-x-1/2 text-[13px] leading-[18px] text-ink-secondary">

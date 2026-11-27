@@ -1,3 +1,5 @@
+import type { RUN_ON_BOT } from "./legacy-names.ts";
+
 /**
  * Durable payload of a webhook trigger change a bot made from chat. Every change applies at once (there is no
  * confirmation), so the card is a receipt: what changed, and what Undo needs to put it back.
@@ -7,7 +9,7 @@ export interface WebhookRequestDefinition {
   name: string;
   /** Instructions for every call; empty means each call's own task is used. */
   instructions: string;
-  runOn: "maus" | "cloud";
+  runOn: typeof RUN_ON_BOT | "cloud";
   eventTypes?: string[];
 }
 

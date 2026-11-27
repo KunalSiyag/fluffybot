@@ -89,7 +89,7 @@ export interface PairingCode {
 }
 
 export async function createPairing(session: Session): Promise<PairingCode> {
-  const opened = await call<PairingCode>(session, "/api/auth/pairing", "POST", { label: "Dotbox phone", scopes: ["admin", "client"] });
+  const opened = await call<PairingCode>(session, "/api/auth/pairing", "POST", { label: "FluffyBot phone", scopes: ["admin", "client"] });
   return { id: opened.id, code: opened.code, expiresAt: opened.expiresAt, url: opened.url, serverName: opened.serverName, hint: opened.hint ?? null };
 }
 

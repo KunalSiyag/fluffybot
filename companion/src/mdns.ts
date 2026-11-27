@@ -240,10 +240,12 @@ export function encodeResponse(
 export interface ServiceInfo {
   /** what a picker on the phone shows */
   name: string;
-  /** e.g. "_openmausbot._tcp" */
+  /** e.g. "_fluffybot._tcp" */
   type: string;
+  /** Further types the same instance is published under, for browsers that look for another name. */
+  alsoTypes?: readonly string[];
   port: number;
-  /** the name our A records claim, e.g. "openmausbot-1a2b3c4d.local" */
+  /** the name our A records claim, e.g. "fluffybot-1a2b3c4d.local" */
   host: string;
   addresses: string[];
   /** DNS-SD key=value pairs */
@@ -284,9 +286,16 @@ export function serviceRecords(service: ServiceInfo) {
   };
 }
 
+/** The service once for each type it is published under. */
+function typedServices(service: ServiceInfo): ServiceInfo[] {
+  return [service.type, ...(service.alsoTypes ?? [])].map((type) => ({ ...service, type }));
+}
+
 export function announcement(service: ServiceInfo): ResourceRecord[] {
-  const { ptr, srv, txt, addresses } = serviceRecords(service);
-  return [ptr, srv, txt, ...addresses];
+  return dedupe(typedServices(service).flatMap((typed) => {
+    const { ptr, srv, txt, addresses } = serviceRecords(typed);
+    return [ptr, srv, txt, ...addresses];
+  }));
 }
 
 /** A PTR question is answered with SRV, TXT and A in the additional section
@@ -296,9 +305,15 @@ export function answersFor(
   service: ServiceInfo,
 ): { answers: ResourceRecord[]; additionals: ResourceRecord[] } {
   if (message.response) return { answers: [], additionals: [] };
-  const { serviceName, instance, ptr, srv, txt, addresses } = serviceRecords(service);
   const answers: ResourceRecord[] = [];
   const additionals: ResourceRecord[] = [];
+  for (const typed of typedServices(service)) answerAs(message, typed, answers, additionals);
+  const deduped = dedupe(answers);
+  return { answers: deduped, additionals: dedupe(additionals, deduped) };
+}
+
+function answerAs(message: DnsMessage, service: ServiceInfo, answers: ResourceRecord[], additionals: ResourceRecord[]): void {
+  const { serviceName, instance, ptr, srv, txt, addresses } = serviceRecords(service);
 
   for (const question of message.questions) {
     const name = question.name.toLowerCase();
@@ -319,14 +334,11 @@ export function answersFor(
       answers.push(...addresses);
     }
   }
-
-  const deduped = dedupe(answers);
-  return { answers: deduped, additionals: dedupe(additionals, deduped) };
 }
 
 
 /** No dots, no control characters, at most 63 bytes of UTF-8. */
-export function dnsLabel(text: string, fallback = "Dotbox"): string {
+export function dnsLabel(text: string, fallback = "FluffyBot"): string {
   let label = text
     // oxlint-disable-next-line no-control-regex -- control characters are not valid in a DNS label
     .replace(/[\u0000-\u001f\u007f]/g, "")
@@ -354,7 +366,7 @@ export function clampBytes(text: string, limit: number): string {
 /** Not `<hostname>.local`: on macOS mDNSResponder owns and defends that name. */
 export function defaultHostName(machine = hostname()): string {
   const digest = createHash("sha256").update(machine).digest("hex").slice(0, 8);
-  return `openmausbot-${digest}.local`;
+  return `fluffybot-${digest}.local`;
 }
 
 export function advertisableAddresses(): string[] {

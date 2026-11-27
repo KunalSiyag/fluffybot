@@ -23,6 +23,9 @@ vi.mock("react", async (original) => ({
     fixture.effects.push(effect);
   },
 }));
+// The row is drawn only in a build with a default Admin to sign in to (organisationSignIn); FluffyBot itself ships with none.
+const ADMIN = "https://admin.example.test";
+vi.mock("@/lib/onboarding", async (original) => ({ ...(await original<typeof import("@/lib/onboarding")>()), DEFAULT_ADMIN_ORIGIN: "https://admin.example.test" }));
 import { OrganisationRow } from "./OrganisationRow";
 
 type Node = ReactElement<{ children?: ReactNode; disabled?: boolean; onClick?: () => void }>;
@@ -68,7 +71,7 @@ async function mount(state: ManagedDesktopState = { status: "signed-out" }) {
 
 const connecting: ManagedDesktopState = {
   status: "connecting",
-  enrollment: { userCode: "ABCDE-FGHIJ", verificationUri: "https://admin.openmausbot.com/enroll?code=ABCDE-FGHIJ", expiresAt: Date.now() + 60_000 },
+  enrollment: { userCode: "ABCDE-FGHIJ", verificationUri: `${ADMIN}/enroll?code=ABCDE-FGHIJ`, expiresAt: Date.now() + 60_000 },
 };
 const connected: ManagedDesktopState = {
   status: "connected",
@@ -114,7 +117,7 @@ describe("organisation sign-in row in the welcome flow", () => {
     expect(render().html).toBe("");
     await mount();
     const html = render().html;
-    expect(html).toContain("Using Dotbox at work?");
+    expect(html).toContain("Using FluffyBot at work?");
     expect(html).toContain("Sign in with your organization.");
     expect(html).toContain("Other Admin address");
     expect(bridge.begin).not.toHaveBeenCalled();
@@ -128,12 +131,12 @@ describe("organisation sign-in row in the welcome flow", () => {
     signIn.props.onClick!();
     signIn.props.onClick!();
     await flush();
-    expect(bridge.begin).toHaveBeenCalledExactlyOnceWith({ portalOrigin: "https://admin.openmausbot.com" });
+    expect(bridge.begin).toHaveBeenCalledExactlyOnceWith({ portalOrigin: ADMIN });
 
     let html = render().html;
     expect(html).toContain("Finish in your browser");
     expect(html).toContain("ABCDE-FGHIJ");
-    expect(html).not.toContain("Using Dotbox at work?");
+    expect(html).not.toContain("Using FluffyBot at work?");
     expect(onConnected).not.toHaveBeenCalled();
 
     push(connected);
@@ -152,7 +155,7 @@ describe("organisation sign-in row in the welcome flow", () => {
     button("Cancel sign-in")!.props.onClick!();
     await flush();
     expect(bridge.cancelEnrollment).toHaveBeenCalledOnce();
-    expect(render().html).toContain("Using Dotbox at work?");
+    expect(render().html).toContain("Using FluffyBot at work?");
   });
 
   it("sends another Admin address to Settings instead of asking here", async () => {

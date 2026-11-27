@@ -1,6 +1,6 @@
 // The renderer's JSON request helper. A Cloud home that went to sleep is never woken by a background poll
 // (src/lib/cloud-power.ts), and a page out of sight sends none at all.
-import { asleepAnswer, BACKGROUND_HEADER, cloudAsleep, markCloudAsleep, markCloudAwake, pageHidden, pageShown } from "../lib/cloud-power";
+import { asleepAnswer, BACKGROUND_HEADERS, cloudAsleep, markCloudAsleep, markCloudAwake, pageHidden, pageShown } from "../lib/cloud-power";
 import { lacksAdminScope } from "../lib/admin-scope";
 import { noteRefusedRequest } from "../lib/session-ended";
 
@@ -31,7 +31,7 @@ export async function api<T = any>(path: string, init?: ApiInit): Promise<T> {
     markCloudAwake();
   }
   const sent = new Headers(headers ?? { "content-type": "application/json" });
-  if (background) sent.set(BACKGROUND_HEADER, "1");
+  if (background) for (const [name, value] of Object.entries(BACKGROUND_HEADERS)) sent.set(name, value);
   const res = await fetch(path, {
     ...rest,
     headers: sent,

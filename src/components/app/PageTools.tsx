@@ -9,7 +9,7 @@ import { useCopyFeedback } from "@/lib/copy-text";
 import { t } from "@/lib/i18n";
 import { addPointedChip } from "@/lib/pointed-chips";
 import type { AppDocument, AppPayload } from "../../../shared/app";
-import { pointMessage, readPointEvent } from "../../../shared/app-frame/point";
+import { pointMessages, readPointEvent } from "../../../shared/app-frame/point";
 import type { PublishedPageCard } from "../../../shared/published-page";
 import { publishAppPage, unpublishPage } from "./app-api";
 import { AppFrame, type AppFrameHandle } from "./AppFrame";
@@ -83,7 +83,10 @@ export function usePagePoint(args: { frame(): HTMLIFrameElement | null | undefin
   on.current = pointing;
   const latest = useRef(args);
   latest.current = args;
-  const say = useCallback((next: boolean) => latest.current.frame()?.contentWindow?.postMessage(pointMessage(next), "*"), []);
+  const say = useCallback((next: boolean) => {
+    const frame = latest.current.frame()?.contentWindow;
+    for (const message of pointMessages(next)) frame?.postMessage(message, "*");
+  }, []);
   const set = useCallback((next: boolean) => {
     on.current = next;
     setPointing(next);
@@ -105,7 +108,7 @@ export function usePagePoint(args: { frame(): HTMLIFrameElement | null | undefin
       if (event.key !== "Escape" || !on.current) return;
       on.current = false;
       setPointing(false);
-      latest.current.frame()?.contentWindow?.postMessage(pointMessage(false), "*");
+      say(false);
     };
     window.addEventListener("message", onMessage);
     window.addEventListener("keydown", onKey);
@@ -113,7 +116,7 @@ export function usePagePoint(args: { frame(): HTMLIFrameElement | null | undefin
       window.removeEventListener("message", onMessage);
       window.removeEventListener("keydown", onKey);
     };
-  }, []);
+  }, [say]);
   return { pointing, toggle: () => set(!on.current), stop: () => { if (on.current) set(false); } };
 }
 
@@ -194,7 +197,7 @@ export function PageNotes({ version, point, share, className }: Pick<PageToolsPr
     rows.push(
       <div key="refused" role="alert" className="flex items-center gap-2 rounded-2xl bg-inset px-3 py-2 text-[13px] text-ink-secondary">
         <span dir="auto" className="min-w-0 flex-1">{state.text}</span>
-        {state.card?.upgrade && window.ogb?.cloudAccount && !window.ogb.remoteClient?.active && (
+        {state.card?.upgrade && window.fluffybot?.cloudAccount && !window.fluffybot.remoteClient?.active && (
           <button type="button" className={ASK_PRIMARY_BUTTON} onClick={() => dispatch({ type: "openCloudAdd", source: "app_pages" })}>{t("chat.page.morePages")}</button>
         )}
       </div>,

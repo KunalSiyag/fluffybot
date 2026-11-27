@@ -79,7 +79,7 @@ vi.mock("@/lib/updater", async (importOriginal) => ({
   useUpdaterState: () => fixture.updater,
 }));
 
-const desktop = { ogb: { environments: {}, organization: {}, cloudAccount: {} } };
+const desktop = { fluffybot: { environments: {}, organization: {}, cloudAccount: {} } };
 
 beforeEach(() => {
   vi.clearAllMocks();
@@ -221,10 +221,10 @@ describe("Settings in Simple mode", () => {
   });
 
   it("names this app and its version on Updates, then product updates, the welcome tour and diagnostics", () => {
-    vi.stubGlobal("window", { ogb: { ...desktop.ogb, updater: { check: vi.fn(), install: vi.fn(), onState: vi.fn() } } });
+    vi.stubGlobal("window", { fluffybot: { ...desktop.fluffybot, updater: { check: vi.fn(), install: vi.fn(), onState: vi.fn() } } });
     fixture.updater = { status: "idle" };
     const html = open("updates");
-    expect(html).toMatch(/>Dotbox [^<]+<\/div>/);
+    expect(html).toMatch(/>FluffyBot [^<]+<\/div>/);
     for (const shown of ["Check for updates", "MARKER:updatesConsent;", "Replay welcome tour", "Diagnostics"]) expect(placement(html, shown), shown).toBe("shown");
   });
 
@@ -233,7 +233,7 @@ describe("Settings in Simple mode", () => {
     const onSelect = vi.fn();
     fixture.serverUpdate = { phase: "up-to-date", pending: false, label: "Up to date", item: { key: "update", label: "Up to date", subtitle: "v1.2.3", icon: null, disabled: false, onSelect } };
     const html = open("updates");
-    expect(html).toMatch(/>Dotbox [^<]+<\/div>/);
+    expect(html).toMatch(/>FluffyBot [^<]+<\/div>/);
     expect(html).toContain("Up to date v1.2.3");
     expect(placement(html, "Check for updates")).toBe("shown");
   });
@@ -289,7 +289,7 @@ describe("Settings in Simple mode", () => {
   });
 
   it("keeps a paired remote client's reduced set: General for appearance, and Computer with your devices and Connect from elsewhere", () => {
-    vi.stubGlobal("window", { ogb: { ...desktop.ogb, remoteClient: { active: true } } });
+    vi.stubGlobal("window", { fluffybot: { ...desktop.fluffybot, remoteClient: { active: true } } });
     fixture.section = "desktopWorkspaces";
     const html = render();
     expect(pages(html)).toEqual(["general", "computer"]);

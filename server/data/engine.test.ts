@@ -1,4 +1,4 @@
-// Loaded the way the packaged app loads it: from a tree outside node_modules named by OMB_DUCKDB_DIR.
+// Loaded the way the packaged app loads it: from a tree outside node_modules named by FLUFFYBOT_DUCKDB_DIR.
 import { cpSync, existsSync, mkdirSync, mkdtempSync, realpathSync, writeFileSync } from "node:fs";
 import { rm } from "node:fs/promises";
 import { createRequire } from "node:module";
@@ -11,7 +11,7 @@ import { DATA_LIMITS, DATA_RESULTS_SCHEMA } from "../../shared/data-surface.ts";
 import { CLOSE_DRAIN_MS, EXTENSION_INSTALL_TIMEOUT_MS, Lane, closeNames, createDataEngine, dataEngine, drainLanes, duckdbDirectory, instanceSettings, levenshtein, likePattern, loadExtensions, type DataEngineOptions } from "./engine.ts";
 import { DataFailure, type BotDatabase, type DataEngine } from "./types.ts";
 
-const root = mkdtempSync(join(tmpdir(), "omb-data-engine-"));
+const root = mkdtempSync(join(tmpdir(), "fluffybot-data-engine-"));
 const outOfTree = join(root, "duckdb-resources");
 const nodeApi = realpathSync(join(process.cwd(), "node_modules", "@duckdb", "node-api"));
 const bindings = realpathSync(join(nodeApi, "..", "node-bindings"));
@@ -27,7 +27,7 @@ function engine(overrides: Partial<DataEngineOptions> = {}): DataEngine {
   const created = createDataEngine({
     botFolder: (botId) => join(root, "bots", botId),
     dataDir: join(root, "data"),
-    env: { ...process.env, OMB_DUCKDB_DIR: outOfTree, OMB_RESOURCES_PATH: undefined },
+    env: { ...process.env, FLUFFYBOT_DUCKDB_DIR: outOfTree, FLUFFYBOT_RESOURCES_PATH: undefined },
     ...overrides,
   });
   engines.push(created);
@@ -73,12 +73,12 @@ describe("closing", () => {
 });
 
 describe("loading the binding", () => {
-  it("prefers OMB_DUCKDB_DIR, then a staged resources tree, then node_modules", () => {
+  it("prefers FLUFFYBOT_DUCKDB_DIR, then a staged resources tree, then node_modules", () => {
     const staged = join(root, "resources");
     mkdirSync(join(staged, "duckdb"), { recursive: true });
-    expect(duckdbDirectory({ OMB_DUCKDB_DIR: "/x", OMB_RESOURCES_PATH: staged })).toBe("/x");
-    expect(duckdbDirectory({ OMB_RESOURCES_PATH: staged })).toBe(join(staged, "duckdb"));
-    expect(duckdbDirectory({ OMB_RESOURCES_PATH: join(root, "nowhere") })).toBeNull();
+    expect(duckdbDirectory({ FLUFFYBOT_DUCKDB_DIR: "/x", FLUFFYBOT_RESOURCES_PATH: staged })).toBe("/x");
+    expect(duckdbDirectory({ FLUFFYBOT_RESOURCES_PATH: staged })).toBe(join(staged, "duckdb"));
+    expect(duckdbDirectory({ FLUFFYBOT_RESOURCES_PATH: join(root, "nowhere") })).toBeNull();
     expect(duckdbDirectory({})).toBeNull();
   });
 
@@ -94,10 +94,10 @@ describe("loading the binding", () => {
 
   it("names the directory and an action when the binding is missing, in one line, without throwing", async () => {
     const missing = join(root, "no-binding-here");
-    const e = engine({ env: { ...process.env, OMB_DUCKDB_DIR: missing } });
+    const e = engine({ env: { ...process.env, FLUFFYBOT_DUCKDB_DIR: missing } });
     const reason = e.unavailable();
     expect(reason).toContain(missing);
-    expect(reason).toMatch(/OMB_DUCKDB_DIR/);
+    expect(reason).toMatch(/FLUFFYBOT_DUCKDB_DIR/);
     expect(reason).not.toContain("\n");
     const error = await failure(e.forBot("x"));
     expect(error.error.code).toBe("engine_unavailable");
@@ -129,11 +129,11 @@ describe("instance settings", () => {
     expect(settings.autoinstall_known_extensions).toBe("false");
     expect(settings.autoload_known_extensions).toBe("true");
     expect(settings.preserve_insertion_order).toBe("false");
-    expect(instanceSettings("/b", "/d", "v1", { OMB_DUCKDB_MEMORY_LIMIT: "3GB", OMB_DUCKDB_MAX_TEMP_SIZE: "1GB" })).toMatchObject({ memory_limit: "3GB", max_temp_directory_size: "1GB" });
+    expect(instanceSettings("/b", "/d", "v1", { FLUFFYBOT_DUCKDB_MEMORY_LIMIT: "3GB", FLUFFYBOT_DUCKDB_MAX_TEMP_SIZE: "1GB" })).toMatchObject({ memory_limit: "3GB", max_temp_directory_size: "1GB" });
   });
 
   it("applies them to the opened database", async () => {
-    const e = engine({ env: { ...process.env, OMB_DUCKDB_DIR: outOfTree, OMB_DUCKDB_MEMORY_LIMIT: "300MiB" } });
+    const e = engine({ env: { ...process.env, FLUFFYBOT_DUCKDB_DIR: outOfTree, FLUFFYBOT_DUCKDB_MEMORY_LIMIT: "300MiB" } });
     const db = await e.forBot("settings");
     const names = ["memory_limit", "threads", "temp_directory", "extension_directory", "allow_persistent_secrets", "preserve_insertion_order", "autoinstall_known_extensions", "autoload_known_extensions"];
     const result = await db.run(`SELECT ${names.map((name) => `current_setting('${name}')`).join(", ")}`, bot);
@@ -396,9 +396,9 @@ describe("a bot's database", () => {
     await db.run("UPDATE counted SET replacement = 9", panel);
     expect((await db.stats("counted")).columns[0]).toMatchObject({ min: "9", max: "9", approxUnique: 1 });
     await db.materialise("SELECT 1 AS before", "cached", bot);
-    await db.stats("omb_results.cached");
+    await db.stats("fluffybot_results.cached");
     await db.materialise("SELECT 2 AS after", "cached", bot);
-    expect((await db.stats("omb_results.cached")).columns[0]).toMatchObject({ name: "after", min: "2", max: "2" });
+    expect((await db.stats("fluffybot_results.cached")).columns[0]).toMatchObject({ name: "after", min: "2", max: "2" });
   });
 
   it("bins numbers and dates into twenty equal widths and counts the top text values", async () => {
@@ -567,6 +567,30 @@ describe("cancellation", () => {
 });
 
 describe("lifecycle", () => {
+  it("moves the result tables an earlier version kept in omb_results, and still reads them under their old names", async () => {
+    const folder = join(root, "bots", "earlier");
+    mkdirSync(folder, { recursive: true });
+    const duck = createRequire(join(outOfTree, "package.json"))("@duckdb/node-api") as typeof import("@duckdb/node-api");
+    const earlier = await duck.DuckDBInstance.create(join(folder, "data.duckdb"));
+    const connection = await earlier.connect();
+    await connection.run("CREATE SCHEMA omb_results; CREATE TABLE omb_results.q_1 AS SELECT range AS n FROM range(3); CREATE VIEW recent AS SELECT * FROM omb_results.q_1 WHERE n > 0");
+    connection.closeSync();
+    earlier.closeSync();
+
+    const db = await engine().forBot("earlier");
+    expect((await db.run(`SELECT count(*) FROM ${DATA_RESULTS_SCHEMA}.q_1`, bot)).rows).toEqual([["3"]]);
+    expect((await db.run("SELECT count(*) FROM omb_results.q_1", panel)).rows).toEqual([["3"]]);
+    expect((await db.run("SELECT count(*) FROM recent", panel)).rows).toEqual([["2"]]);
+    const kinds = await db.run("SELECT table_schema, table_type FROM information_schema.tables WHERE table_name = 'q_1' ORDER BY table_schema", panel);
+    expect(kinds.rows).toEqual([[DATA_RESULTS_SCHEMA, "BASE TABLE"], ["omb_results", "VIEW"]]);
+    expect((await db.listTables()).map((table) => table.name)).toEqual(["recent"]);
+
+    await db.materialise("SELECT 7 AS n", "q_1", bot);
+    expect((await db.run("SELECT n FROM omb_results.q_1", panel)).rows).toEqual([[7]]);
+    await db.dropResult("q_1");
+    expect((await failure(db.run("SELECT * FROM omb_results.q_1", panel))).error.code).toBe("table_not_found");
+  });
+
   it("closes an idle database and reopens it on the next use with its data intact", async () => {
     const e = engine({ idleMs: 250 });
     const db = await e.forBot("idle");

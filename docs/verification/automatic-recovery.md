@@ -16,7 +16,7 @@ Only its structured synthetic `authentication_failed` API-error frame followed
 by an error result with no new cost qualifies. The driver waits for its process
 tree to stop before reporting that refusal. Recovery skips
 other models on the same engine instance, since they share the failed sign-in.
-OMB tries the backup in the same thread with the canonical conversation.
+FluffyBot tries the backup in the same thread with the canonical conversation.
 The thread keeps the backup selection; bot defaults and sibling threads do not
 change. A visible activity line explains the switch.
 
@@ -74,7 +74,7 @@ to five). There is no switch; the card says when a backup is used.
 pnpm exec vitest run src/components/bot-panel/BackupAis.dom.test.ts src/components/BotSettingsDialog.simple.test.ts src/components/bot-settings/ModelSection.test.ts
 ```
 
-The pictures come from `control-omb ui launch --engine codex` (fake Claude and
+The pictures come from `control-fluffybot ui launch --engine codex` (fake Claude and
 fake Codex in a disposable home): adding Codex in Simple saved
 `fallback: [{ instanceId: "codex", model: "gpt-fake-default" }]` on the bot and
 left `automaticRecovery` at `{ enabled: false }`.
@@ -89,3 +89,43 @@ left `automaticRecovery` at `{ enabled: false }`.
 
 Advanced shows the same list under Model, with words that no longer depend on
 the switch: ![Advanced Model section](evidence/simple-backup-models/after-advanced-model.png)
+
+## Turn recovery
+
+A turn whose provider refuses a request tries one remedy of each kind, at most
+once per turn, and says in the chat what it did in one notice row (the row's
+`tool.recovery` names the kind; the phone shows it as a card):
+
+- **A model the provider no longer serves** (404/400 naming the model): the live
+  model list is read again and the turn moves to the nearest model in it, else
+  its default. Only a list the provider just sent counts. The thread and bot
+  keep their saved model until the person taps Keep.
+- **Any other 400/422** from a Chat Completions provider, except a refused key:
+  the same request goes once more without optional settings (stream options,
+  reasoning, sampling, routing, strict tool schemas, echoed provider data). If
+  it works, later turns on that endpoint and model start that way for 14 days
+  (`request-quirks.json`, hashed keys only).
+- **A refused tool schema or tool count**: the named tool is left out, or the
+  tools are trimmed to the count, and the notice names what was left out.
+- **A conversation past the context window**: older messages and long tool
+  output are left out once (the existing size-limit resend).
+- **An ACP engine that failed or exited before its prompt was sent**: started
+  once more on a fresh process, which resumes its session.
+- **A refused key, a usage limit, out of credits or signed out**: the existing
+  takeover moves the person's request to a backup when the bot's "Fall back to
+  another model when this one fails" is on (default); off, nothing moves and
+  the failure names the one action that fixes it.
+
+A refused request ran nothing upstream, and tool calls already run in the turn
+stay done, so only the refused request goes again. A stopped turn, a request
+whose answer had begun streaming, or a failure after the prompt reached an ACP
+engine is never retried.
+
+```sh
+pnpm exec vitest run server/drivers/chat-recovery.test.ts server/turn-recovery.e2e.test.ts server/automatic-recovery.e2e.test.ts server/drivers/acp/acp.test.ts server/host/limit-takeover.test.ts
+```
+
+`server/turn-recovery.e2e.test.ts` launches `launchVerificationServer` with two
+loopback providers: a model retired after it was chosen recovers and the saved
+model stays until Keep; a refused key carries on with the bot's backup; a bot
+with fallback off stays put and fails with the Settings → API keys action.

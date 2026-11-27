@@ -1,4 +1,4 @@
-// Must stay the server's first import: on a Cloud home the secret pipe is read and closed before any other module loads,
+// Must be imported before any module that can start a process: on a Cloud home the secret pipe is read and closed first,
 // so no process the server starts can inherit it.
 import { takeCloudSecrets } from "./cloud-secrets.ts";
 

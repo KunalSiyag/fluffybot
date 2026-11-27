@@ -1,6 +1,6 @@
-# Dotbox phone
+# FluffyBot phone
 
-The Dotbox app for iPhone and Android: your bots, their chats and their cloud computers, built natively in Expo. It runs in Expo Go (SDK 58) with no development build.
+The FluffyBot app for iPhone and Android: your bots, their chats and their cloud computers, built natively in Expo. It runs in Expo Go (SDK 58) with no development build.
 
 ## Run
 
@@ -12,28 +12,31 @@ npx expo start
 
 Scan the QR code with the iPhone Camera app, or from Expo Go on Android. This folder is outside the root pnpm workspace and keeps its own `package-lock.json`.
 
-To use the app with no laptop running, open it from your Dotbox server instead: the Dotbox image serves it to Expo Go at `exps://<your deployment's address>` (docs/dotbox/DEPLOY.md, step 5).
+On a real iPhone, Expo Go opens the project only when it and Expo's tools on your computer are signed in to the same Expo account: run `npx expo login` here once, and sign in to Expo Go from its account icon.
+
+To use the app with no laptop running, open it from your FluffyBot server instead: the FluffyBot image serves it to Expo Go at `exps://<your deployment's address>`, for the Expo account the FluffyBot was started for (docs/fluffybot/DEPLOY.md, step 5).
 
 Checks:
 
 ```sh
 npx tsc --noEmit
 node --experimental-strip-types scripts/test-computer.mts
+node --experimental-strip-types --test scripts/test-map.mts scripts/test-links.mts scripts/test-storage.mts scripts/test-discovery.mts
 node --experimental-strip-types scripts/gen-novnc.mts --check
 ```
 
-`npm run gen:mascot` rebuilds `src/mascot-data.generated.ts` from the desktop's mascot bodies and faces; `scripts/gen-novnc.mts` rebuilds the bundled noVNC viewer.
+Fluffy is drawn once, in `shared/fluffy.ts` at the repository root; `node --experimental-strip-types scripts/gen-fluffy.mjs` (run there) rebuilds this app's copy, `src/mascot/fluffy.generated.ts`, and the logo files. `scripts/gen-novnc.mts` rebuilds the bundled noVNC viewer.
 
 ## Sign in once
 
-Paste your GMI API key. When Expo Go loaded the app from your Dotbox server, the app signs in to that server; otherwise it asks GMI's agents API for the `dotbox` deployment's current endpoint, and if neither finds it, it asks for the address once. It redeems the key there for a session, and keeps the session and key in the device keychain (`expo-secure-store`). When a redeploy moves the endpoint or the session is revoked, the app finds the server again and signs back in by itself. A pairing code or QR from the desktop app works too; that sign-in cannot recover by itself and may be client-only.
+Paste your GMI API key once. When Expo Go loaded the app from your own FluffyBot, the app signs in there. Otherwise it finds the FluffyBot running in your GMI account, or starts one there when you have none (`src/gmi-fluffybot.generated.ts`, a copy of `shared/gmi-fluffybot.ts`); GMI bills your account while it runs. It redeems the key for a session, and keeps the session and key in the device keychain (`expo-secure-store`). When a redeploy moves the address or the session ends, the app finds your FluffyBot again and signs back in by itself. When your FluffyBot is no longer running, the sign-in screen offers **Start my FluffyBot** with the saved key, so there is nothing to type. A pairing code or QR from the desktop app works too; that sign-in cannot recover by itself and may be client-only.
 
 ## Screens
 
-- **Inbox:** your Chief of Staff on top when you have one, then every bot and group chat by latest activity, with mascots, previews, unread dots and working state; search and pull to refresh. **+** makes a bot (colour, body, name, or a preset) or a group chat; touch and hold a row to pin, hide or delete; the apps button opens connected apps.
-- **Group chats:** several bots in one conversation. Pick who answers (everyone, only @mentioned bots, Dotbox picks, or a lead bot), @mention bots to bring them in (a bot that mentions another hands over, one hop), turn on **Team goal** to let a lead bot assign turns until the goal is done, pause a bot, and edit members and shared instructions.
+- **Inbox:** your Chief of Staff on top when you have one, then every bot and group chat by latest activity, with each bot's Fluffy, previews, unread dots and working state; search and pull to refresh. **+** makes a bot (colour, name, its instructions, or a preset) or a group chat; touch and hold a row to pin, hide or delete; the apps button opens connected apps.
+- **Group chats:** several bots in one conversation. Pick who answers (everyone, only @mentioned bots, FluffyBot picks, or a lead bot), @mention bots to bring them in (a bot that mentions another hands over, one hop), turn on **Team goal** to let a lead bot assign turns until the goal is done, pause a bot, and edit members and shared instructions.
 - **Chat:** Markdown replies with copyable code, live typing as the bot writes, its thinking (collapsible "Thought for 6s"), tool steps grouped as "Worked for 12s · 4 steps" with spinners while they run, a working line with timer and current step, approval and question cards, Stop, and photo, camera and file attachments.
-- **Bot page:** edit name, title and description; Library; Computer with its live state; Routines; Permissions; Model (any signed-in engine, with effort, for this chat or the bot); Chief of Staff; Add to Slack when the server offers it; the bot's chats and New chat; notifications; share a chat as Markdown; pin and delete (Dot, the built-in bot, can only be hidden).
+- **Bot page:** edit name, role and description; Instructions (what the bot follows in every chat, which it also updates itself when you correct it, shown in the chat with an Undo); Library; Computer with its live state; Routines; Permissions; Model (any signed-in engine, with effort, for this chat or the bot); Chief of Staff; Add to Slack when the server offers it; the bot's chats and New chat; notifications; share a chat as Markdown; pin and delete (Fluffy, the built-in bot, can only be hidden).
 - **Computer:** the bot's cloud desktop in a bundled noVNC viewer whose socket is a native WebSocket carrying this phone's session, so no web page or second sign-in is involved. View-only by default; **Take control** pauses the bot until **Give back**. Wake, set up, snapshots and sleep.
 - **Library:** images and files from the conversation, with download and share, and recently changed paths.
 - **AI providers:** sign in to Claude, Codex, Kimi and other plans (device codes, Claude's paste-code, browser sign-ins), install engines on the server, and add, test or remove API keys (Anthropic, OpenAI, GMI, xAI, OpenRouter and more).
@@ -51,7 +54,7 @@ All calls send `Authorization: Bearer <token>`; JSON calls send `content-type: a
 
 | Purpose | Endpoint |
 | --- | --- |
-| Find the server | `GET https://api.gmi-serving.com/v1/agents/deployments/dotbox/tasks` with the GMI key |
+| Find or start the FluffyBot | `GET https://api.gmi-serving.com/v1/agents/tasks` with the GMI key, then `POST …/deployments` and `POST …/deployments/:slug/tasks` when there is none |
 | Sign in | `POST /api/auth/gmi {key}`, then `POST /api/auth/pair {code, label, attemptId}` |
 | Who is signed in | `GET /api/auth/session`, `GET /api/config` (admin) |
 | Bots and chats | `GET /api/bots?messages=50`, `POST /api/bots/:id/tasks/:threadId?messages=50`, `POST /api/bots/:id/tasks {select}`, `DELETE /api/bots/:id/tasks/:threadId` |

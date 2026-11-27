@@ -4,13 +4,13 @@ import { usePlaceLook } from "@/lib/place-look";
 import { useStore } from "@/state/store";
 import { PlaceMark } from "./PlacesRail";
 
-type WorkspaceState = Awaited<ReturnType<NonNullable<NonNullable<typeof window.ogb>["workspaces"]>["state"]>>;
+type WorkspaceState = Awaited<ReturnType<NonNullable<NonNullable<typeof window.fluffybot>["workspaces"]>["state"]>>;
 
 /** The place this window shows, as main tells this page: null in a browser, on a remote client, or until main answers. */
 export function useWindowPlace(): WorkspaceState | null {
   const [place, setPlace] = useState<WorkspaceState | null>(null);
   useEffect(() => {
-    const workspaces = window.ogb?.remoteClient?.active ? undefined : window.ogb?.workspaces;
+    const workspaces = window.fluffybot?.remoteClient?.active ? undefined : window.fluffybot?.workspaces;
     if (!workspaces) return;
     let alive = true;
     const read = () => void workspaces.state().then((next) => { if (alive) setPlace(next); }).catch(() => {});

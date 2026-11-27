@@ -5,24 +5,37 @@ import { AppState as NativeAppState } from "react-native";
 import EventSource from "react-native-sse";
 import {
   ApiError,
-  findServer,
   jsonInit,
   loadAuthSession,
   loadBots,
   loadOlderMessages,
   loadThreadPage,
+  normalizeServerInput,
   openThread,
   readGroup,
   pairWithCode,
   pairWithGmiKey,
+  servingOrigin,
   signOutSession,
   type AuthSession,
 } from "./api";
+import { FluffyBotSetupError, ensureFluffyBot, type FluffyBotStep } from "./gmi-fluffybot.generated";
 import { applyRuntime, EMPTY_LIVE, settleStoredText, type LiveThread } from "./live";
-import { SESSION_STORAGE_KEY, type Bot, type Group, type Message, type PairResponse, type RealtimeFrame, type Session } from "./types";
+import { adoptLegacyStorage, forgetStored, PLAIN_NAMES, SECURE_NAMES, storageKey, takeStored, type KeyStore } from "./stored-keys";
+import type { Bot, Group, Message, PairResponse, RealtimeFrame, Session } from "./types";
 
-const SECURE_SESSION_KEY = "dotbox.session";
-const SECURE_GMI_KEY = "dotbox.gmi-key";
+const SECURE_SESSION_KEY = storageKey(SECURE_NAMES.session);
+const SECURE_GMI_KEY = storageKey(SECURE_NAMES.gmiKey);
+const secureStore: KeyStore = {
+  get: (key) => SecureStore.getItemAsync(key),
+  set: (key, value) => SecureStore.setItemAsync(key, value),
+  remove: (key) => SecureStore.deleteItemAsync(key),
+};
+const plainStore: KeyStore = {
+  get: (key) => AsyncStorage.getItem(key),
+  set: (key, value) => AsyncStorage.setItem(key, value),
+  remove: (key) => AsyncStorage.removeItem(key),
+};
 const PREVIEW_LIMIT = 50;
 
 export interface ThreadState {
@@ -38,6 +51,8 @@ export interface AppState {
   recovering: boolean;
   session: Session | null;
   signInNotice: string;
+  /** A GMI key is saved on this phone, so signing in again needs no typing. */
+  hasSavedKey: boolean;
   auth: AuthSession | null;
   profile: { name: string; email: string } | null;
   bots: Bot[];
@@ -56,6 +71,7 @@ let state: AppState = {
   recovering: false,
   session: null,
   signInNotice: "",
+  hasSavedKey: false,
   auth: null,
   profile: null,
   bots: [],
@@ -111,6 +127,15 @@ export function useGroup(groupId: string | undefined): Group | undefined {
 
 export function useSession(): Session | null {
   return useApp((current) => current.session);
+}
+
+let visibleBotsMemo: { bots: Bot[]; visible: Bot[] } = { bots: [], visible: [] };
+
+export function visibleBots(current: AppState): Bot[] {
+  if (visibleBotsMemo.bots !== current.bots) {
+    visibleBotsMemo = { bots: current.bots, visible: current.bots.filter((bot) => !bot.hidden) };
+  }
+  return visibleBotsMemo.visible;
 }
 
 export function isAdmin(current: AppState): boolean {
@@ -171,8 +196,8 @@ export function visibleMessages(thread: ThreadState): Message[] {
 
 async function persistSession(session: Session | null, gmiKey?: string | null) {
   if (session) await SecureStore.setItemAsync(SECURE_SESSION_KEY, JSON.stringify(session));
-  else await SecureStore.deleteItemAsync(SECURE_SESSION_KEY);
-  if (gmiKey === null) await SecureStore.deleteItemAsync(SECURE_GMI_KEY);
+  else await forgetStored(secureStore, SECURE_NAMES.session);
+  if (gmiKey === null) await forgetStored(secureStore, SECURE_NAMES.gmiKey);
   else if (gmiKey) await SecureStore.setItemAsync(SECURE_GMI_KEY, gmiKey);
 }
 
@@ -185,7 +210,7 @@ function parseSession(value: string | null): Session | null {
         origin: parsed.origin,
         token: parsed.token,
         serverName: typeof parsed.serverName === "string" ? parsed.serverName : parsed.origin,
-        sessionLabel: typeof parsed.sessionLabel === "string" ? parsed.sessionLabel : "Dotbox phone",
+        sessionLabel: typeof parsed.sessionLabel === "string" ? parsed.sessionLabel : "FluffyBot phone",
       };
     }
   } catch {
@@ -209,6 +234,7 @@ async function adopt(session: Session, gmiKey?: string | null) {
     ...current,
     session,
     signInNotice: "",
+    hasSavedKey: gmiKey === undefined ? current.hasSavedKey : Boolean(gmiKey),
     bots: current.session?.origin === session.origin ? current.bots : [],
     groups: current.session?.origin === session.origin ? current.groups : [],
     threads: current.session?.origin === session.origin ? current.threads : {},
@@ -242,15 +268,17 @@ async function afterSignIn() {
 
 export async function restoreSession() {
   try {
+    await adoptLegacyStorage(secureStore, plainStore);
     let stored = parseSession(await SecureStore.getItemAsync(SECURE_SESSION_KEY));
     if (!stored) {
-      const legacy = parseSession(await AsyncStorage.getItem(SESSION_STORAGE_KEY));
-      if (legacy) {
-        stored = legacy;
-        await persistSession(legacy);
+      const unsecured = parseSession(await takeStored(plainStore, PLAIN_NAMES.unsecuredSession));
+      if (unsecured) {
+        stored = unsecured;
+        await persistSession(unsecured);
       }
-      await AsyncStorage.removeItem(SESSION_STORAGE_KEY);
     }
+    const hasSavedKey = Boolean(await SecureStore.getItemAsync(SECURE_GMI_KEY));
+    setState((current) => ({ ...current, hasSavedKey }));
     if (stored) {
       setState((current) => ({ ...current, session: stored }));
       void afterSignIn();
@@ -260,12 +288,45 @@ export async function restoreSession() {
   }
 }
 
-export async function signInWithGmiKey(key: string, address?: string) {
+/** The server Expo Go loaded this app from is tried first: when it takes the key, it is this account's FluffyBot. */
+async function pairAtServingOrigin(key: string): Promise<{ origin: string; result: PairResponse } | null> {
+  const origin = servingOrigin();
+  if (!origin) return null;
+  try {
+    return { origin, result: await pairWithGmiKey(origin, key) };
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * One sign-in for everything: finds the FluffyBot in the key's GMI account, or starts one there, and opens it. The key
+ * stays in the phone's secure store, so the app reopens the FluffyBot by itself from then on.
+ */
+export async function signInWithGmiKey(key: string, address?: string, onStep?: (step: FluffyBotStep) => void) {
   const trimmed = key.trim();
   if (!trimmed) throw new Error("Paste your GMI API key.");
-  const origin = await findServer(trimmed, address);
-  const result = await pairWithGmiKey(origin, trimmed);
-  await adopt(sessionFrom(origin, result), trimmed);
+  if (address?.trim()) {
+    const origin = normalizeServerInput(address).origin;
+    await adopt(sessionFrom(origin, await pairWithGmiKey(origin, trimmed)), trimmed);
+    return;
+  }
+  const served = await pairAtServingOrigin(trimmed);
+  if (served) {
+    await adopt(sessionFrom(served.origin, served.result), trimmed);
+    return;
+  }
+  const { origin } = await ensureFluffyBot(trimmed, { create: true, ...(onStep ? { onStep } : {}) });
+  await adopt(sessionFrom(origin, await pairWithGmiKey(origin, trimmed)), trimmed);
+}
+
+export async function signInWithSavedKey(onStep?: (step: FluffyBotStep) => void) {
+  const key = await SecureStore.getItemAsync(SECURE_GMI_KEY);
+  if (!key) {
+    setState((current) => ({ ...current, hasSavedKey: false }));
+    throw new Error("Paste your GMI API key.");
+  }
+  await signInWithGmiKey(key, undefined, onStep);
 }
 
 export async function signInWithCode(origin: string, code: string) {
@@ -287,7 +348,7 @@ export function recover(): Promise<void> {
         if (session) await forget("This phone was signed out. Sign in again to continue.");
         return;
       }
-      const origin = await findServer(key);
+      const { origin } = await ensureFluffyBot(key);
       if (session && origin !== session.origin) {
         const moved = { ...session, origin };
         try {
@@ -301,8 +362,14 @@ export function recover(): Promise<void> {
       const result = await pairWithGmiKey(origin, key);
       await adopt(sessionFrom(origin, result), key);
     } catch (cause) {
-      if (cause instanceof ApiError && (cause.status === 401 || cause.status === 403)) {
-        await forget("Your GMI key no longer opens this server. Sign in again.");
+      if (cause instanceof FluffyBotSetupError && cause.code === "no-fluffybot") {
+        const key = await SecureStore.getItemAsync(SECURE_GMI_KEY);
+        const served = key ? await pairAtServingOrigin(key) : null;
+        // Starting a FluffyBot costs money, so the person presses the button; the saved key means no typing.
+        if (served) await adopt(sessionFrom(served.origin, served.result), key);
+        else await forget("Your FluffyBot is not running in your GMI account.", { keepKey: true });
+      } else if ((cause instanceof FluffyBotSetupError && cause.code === "bad-key") || (cause instanceof ApiError && (cause.status === 401 || cause.status === 403))) {
+        await forget("Your GMI key no longer opens your FluffyBot. Sign in with a new key.");
       }
     } finally {
       setState((current) => ({ ...current, recovering: false }));
@@ -312,13 +379,14 @@ export function recover(): Promise<void> {
   return recovering;
 }
 
-async function forget(notice: string) {
+async function forget(notice: string, options: { keepKey?: boolean } = {}) {
   stopRealtime();
-  await persistSession(null, null);
+  await persistSession(null, options.keepKey ? undefined : null);
   setState((current) => ({
     ...current,
     session: null,
     signInNotice: notice,
+    hasSavedKey: options.keepKey ? current.hasSavedKey : false,
     auth: null,
     profile: null,
     bots: [],

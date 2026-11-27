@@ -1,4 +1,4 @@
-// MausBot connector protocol v1: what the connector on an own server and the MausBot Cloud Admin say to each other.
+// FluffyBot connector protocol v1: what the connector on an own server and the FluffyBot Cloud Admin say to each other.
 // The Admin side copies this file as it is: it imports nothing.
 //
 // The connector only ever calls out. It enrols once over HTTPS with a one-time code, then holds one WebSocket to the
@@ -24,9 +24,10 @@ export const HEARTBEAT_INTERVAL_MS = 30_000;
 /** An `update` rolls back when the new home does not report its new image within this. */
 export const UPDATE_HEALTH_WINDOW_MS = 10 * 60_000;
 
-/** The only images a home may run, and the only ones the connector may become: our registry, pinned by digest. */
-export const HOME_IMAGE = /^ghcr\.io\/milind-soni\/openmausbot-cloud-home@sha256:[0-9a-f]{64}$/;
-export const CONNECTOR_IMAGE = /^ghcr\.io\/milind-soni\/mausbot-connector@sha256:[0-9a-f]{64}$/;
+const pinnedImage = (repository: string) => new RegExp(`^${repository.replaceAll(".", "\\.")}@sha256:[0-9a-f]{64}$`);
+/** The only images a home may run, and the only ones the connector may become: the upstream's registry, pinned by digest. */
+export const HOME_IMAGE = pinnedImage("ghcr.io/milind-soni/openmausbot-cloud-home");
+export const CONNECTOR_IMAGE = pinnedImage("ghcr.io/milind-soni/mausbot-connector");
 
 export interface ConnectorIdentity {
   version: string;
@@ -60,7 +61,7 @@ export type CheckId = "arch" | "docker" | "rootless" | "apparmor" | "profiles" |
 export interface HostCheck {
   id: CheckId;
   ok: boolean;
-  /** A warning still lets MausBot run. */
+  /** A warning still lets FluffyBot run. */
   warning?: boolean;
   fix?: string;
 }
@@ -196,18 +197,18 @@ const JOB_ID = /^[A-Za-z0-9_-]{1,64}$/;
 const BACKUP_ID = /^[a-z0-9][a-z0-9-]{0,62}$/;
 const OPAQUE_ID = /^[A-Za-z0-9_-]{1,128}$/;
 const TOKEN = /^[A-Za-z0-9_.~-]{32,512}$/;
-const ENV_NAME = /^OMB_[A-Z0-9_]{1,60}$/;
+const ENV_NAME = /^FLUFFYBOT_[A-Z0-9_]{1,60}$/;
 // oxlint-disable-next-line no-control-regex
 const ENV_VALUE = /^[^\0\r\n]{0,8192}$/;
 const MAX_ENV = 64;
 
 /** The home's boot contract: without these the home refuses to start. */
-export const REQUIRED_HOME_ENV = ["OMB_CLOUD_ROLE", "OMB_CLOUD_MACHINE_ID", "OMB_CLOUD_ADMIN_URL", "OMB_PUBLIC_URL", "OMB_CLOUD_BOOTSTRAP_SECRET"] as const;
+export const REQUIRED_HOME_ENV = ["FLUFFYBOT_CLOUD_ROLE", "FLUFFYBOT_CLOUD_MACHINE_ID", "FLUFFYBOT_CLOUD_ADMIN_URL", "FLUFFYBOT_PUBLIC_URL", "FLUFFYBOT_CLOUD_BOOTSTRAP_SECRET"] as const;
 
 /** Settings the image owns, or that make sense only on Fly; a home on an own server never takes them from outside. */
 export const REFUSED_HOME_ENV = new Set([
-  "OMB_CLOUD_EDGE_HOLD", "OMB_CLOUD_EDGE_BIN", "OMB_CLOUD_EDGE_CONFIG", "OMB_CLOUD_HARDEN",
-  "OMB_DATA_DIR", "OMB_STATIC_DIR", "OMB_DUCKDB_DIR", "OMB_PORT", "OMB_WEBHOOK_PORT", "OMB_CLOUD_SECRETS_FD",
+  "FLUFFYBOT_CLOUD_EDGE_HOLD", "FLUFFYBOT_CLOUD_EDGE_BIN", "FLUFFYBOT_CLOUD_EDGE_CONFIG", "FLUFFYBOT_CLOUD_HARDEN",
+  "FLUFFYBOT_DATA_DIR", "FLUFFYBOT_STATIC_DIR", "FLUFFYBOT_DUCKDB_DIR", "FLUFFYBOT_PORT", "FLUFFYBOT_WEBHOOK_PORT", "FLUFFYBOT_CLOUD_SECRETS_FD",
 ]);
 
 export type Checked<T> = { ok: true; value: T } | { ok: false; message: string };
@@ -233,20 +234,27 @@ function httpsOrigin(value: string): boolean {
   }
 }
 
-/** The home's environment: names are `OMB_*` and never one the image owns; values are one line. Never echoes a value. */
-export function checkHomeEnv(env: unknown): Checked<Record<string, string>> {
+/** A setting's name as this side calls it, or undefined when it is none of the home's settings. */
+export type CurrentEnvName = (name: string) => string | undefined;
+
+/** The home's environment: names are `FLUFFYBOT_*` (as `currentName` reads them) and never one the image owns; values are
+ * one line. The value keeps the names as sent, which are the ones the image reads. Never echoes a value. */
+export function checkHomeEnv(env: unknown, currentName: CurrentEnvName = (name) => name): Checked<Record<string, string>> {
   if (!plainObject(env)) return { ok: false, message: "env must be an object of names and values" };
   const entries = Object.entries(env);
   if (entries.length > MAX_ENV) return { ok: false, message: `env has more than ${MAX_ENV} names` };
+  const named: Record<string, unknown> = {};
   for (const [name, value] of entries) {
-    if (!ENV_NAME.test(name)) return { ok: false, message: `env name ${JSON.stringify(name.slice(0, 64))} is not an OMB_ setting` };
-    if (REFUSED_HOME_ENV.has(name)) return { ok: false, message: `env name ${name} is the image's own setting` };
+    const current = currentName(name);
+    if (current === undefined || !ENV_NAME.test(current)) return { ok: false, message: `env name ${JSON.stringify(name.slice(0, 64))} is not a FLUFFYBOT_ setting` };
+    if (REFUSED_HOME_ENV.has(current)) return { ok: false, message: `env name ${name} is the image's own setting` };
     if (typeof value !== "string" || !ENV_VALUE.test(value)) return { ok: false, message: `env value of ${name} must be one line of at most 8192 characters` };
+    if (!(current in named) || current === name) named[current] = value;
   }
-  for (const name of REQUIRED_HOME_ENV) if (typeof env[name] !== "string" || !env[name]) return { ok: false, message: `env must set ${name}` };
-  if (env.OMB_CLOUD_ROLE !== "home" && env.OMB_CLOUD_ROLE !== "team") return { ok: false, message: 'OMB_CLOUD_ROLE must be "home" or "team"' };
-  if (!httpsOrigin(env.OMB_PUBLIC_URL as string)) return { ok: false, message: "OMB_PUBLIC_URL must be an https origin" };
-  if (!httpsOrigin(env.OMB_CLOUD_ADMIN_URL as string)) return { ok: false, message: "OMB_CLOUD_ADMIN_URL must be an https origin" };
+  for (const name of REQUIRED_HOME_ENV) if (typeof named[name] !== "string" || !named[name]) return { ok: false, message: `env must set ${name}` };
+  if (named.FLUFFYBOT_CLOUD_ROLE !== "home" && named.FLUFFYBOT_CLOUD_ROLE !== "team") return { ok: false, message: 'FLUFFYBOT_CLOUD_ROLE must be "home" or "team"' };
+  if (!httpsOrigin(named.FLUFFYBOT_PUBLIC_URL as string)) return { ok: false, message: "FLUFFYBOT_PUBLIC_URL must be an https origin" };
+  if (!httpsOrigin(named.FLUFFYBOT_CLOUD_ADMIN_URL as string)) return { ok: false, message: "FLUFFYBOT_CLOUD_ADMIN_URL must be an https origin" };
   return { ok: true, value: Object.fromEntries(entries) as Record<string, string> };
 }
 
@@ -265,7 +273,7 @@ export function isLoopbackHost(hostname: string): boolean {
 }
 
 /** A whole Admin → connector message: a job with a valid id, a known type and exactly that type's arguments. */
-export function checkJob(message: unknown): { ok: true; job: Job } | { ok: false; id: string | null; code: "invalid_job" | "unknown_job" | "invalid_args"; message: string } {
+export function checkJob(message: unknown, currentName?: CurrentEnvName): { ok: true; job: Job } | { ok: false; id: string | null; code: "invalid_job" | "unknown_job" | "invalid_args"; message: string } {
   if (!plainObject(message)) return { ok: false, id: null, code: "invalid_job", message: "a job is a JSON object" };
   const id = typeof message.id === "string" && JOB_ID.test(message.id) ? message.id : null;
   if (!id) return { ok: false, id: null, code: "invalid_job", message: "a job needs an id of 1 to 64 letters, digits, - or _" };
@@ -275,18 +283,18 @@ export function checkJob(message: unknown): { ok: true; job: Job } | { ok: false
   const type = message.type as JobType;
   const args = message.args === undefined ? {} : message.args;
   if (!plainObject(args)) return { ok: false, id, code: "invalid_args", message: "args must be an object" };
-  const checked = checkArgs(type, args);
+  const checked = checkArgs(type, args, currentName);
   if (!checked.ok) return { ok: false, id, code: "invalid_args", message: checked.message };
   return { ok: true, job: { id, type, args: checked.value } as Job };
 }
 
-function checkArgs(type: JobType, args: Record<string, unknown>): Checked<JobArgs[JobType]> {
+function checkArgs(type: JobType, args: Record<string, unknown>, currentName?: CurrentEnvName): Checked<JobArgs[JobType]> {
   switch (type) {
     case "start": {
       const extra = only(args, ["image", "env"]);
       if (extra) return { ok: false, message: extra };
       if (typeof args.image !== "string" || !HOME_IMAGE.test(args.image)) return { ok: false, message: "image must be ghcr.io/milind-soni/openmausbot-cloud-home@sha256:<digest>" };
-      const env = checkHomeEnv(args.env);
+      const env = checkHomeEnv(args.env, currentName);
       return env.ok ? { ok: true, value: { image: args.image, env: env.value } } : env;
     }
     case "update": {
@@ -331,5 +339,5 @@ export function checkEnrollResponse(value: unknown): Checked<EnrollResponse> {
 export function checkEnrollCode(value: unknown): Checked<string> {
   return typeof value === "string" && /^[A-Za-z0-9][A-Za-z0-9-]{5,127}$/.test(value)
     ? { ok: true, value }
-    : { ok: false, message: "the code is the one-time code MausBot shows next to the install command" };
+    : { ok: false, message: "the code is the one-time code FluffyBot shows next to the install command" };
 }

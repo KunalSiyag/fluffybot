@@ -250,7 +250,7 @@ export function ciOutputs({ checks }, oses) {
   };
 }
 
-/** The outputs for a static job that does the Linux work itself (on a Boat VM, `OMB_CI_LINUX_IN_STATIC`): the Linux
+/** The outputs for a static job that does the Linux work itself (on a Boat VM, `FLUFFYBOT_CI_LINUX_IN_STATIC`): the Linux
  * vitest entries, behavior evals and the Linux packaged server smoke become `linux_lanes`
  * (scripts/ci-linux-lanes.mjs), and the jobs left with nothing to run drop out of the selection. */
 export function moveLinuxIntoStatic(outputs) {
@@ -386,7 +386,7 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
       console.warn(`CI scope: using main's checks because the push diff or its CI is unavailable: ${error.message}`);
     }
   }
-  const linuxInStatic = process.env.OMB_CI_LINUX_IN_STATIC === "true";
+  const linuxInStatic = process.env.FLUFFYBOT_CI_LINUX_IN_STATIC === "true";
   const outputs = linuxInStatic ? moveLinuxIntoStatic(ciOutputs(scope, vitestOs)) : ciOutputs(scope, vitestOs);
   console.log(`CI scope: ${scope.areas.join(", ")} -> ${outputs.jobs.join(", ") || "static checks only"}`);
   if (linuxInStatic) {

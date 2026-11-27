@@ -1,7 +1,7 @@
-# OpenMausBot MCP server
+# FluffyBot MCP server
 
-The OpenMausBot desktop app includes a local stdio MCP server. It lets another MCP client coordinate your
-OpenMausBot team while the desktop app and its harness are running.
+The FluffyBot desktop app includes a local stdio MCP server. It lets another MCP client coordinate your
+FluffyBot team while the desktop app and its harness are running.
 
 ## What it can do
 
@@ -14,15 +14,15 @@ OpenMausBot team while the desktop app and its harness are running.
 The v1 server intentionally cannot approve requests, remember permission grants, delete data, import teams,
 change credentials, or control computer/VM lifecycle. Those actions stay in the human-facing app.
 
-## From the openmausbot command
+## From the fluffybot command
 
-With the `openmausbot` npm package installed, the MCP client can run it
+With the `fluffybot` command installed ([Terminal setup](cli-onboarding.md#install)), the MCP client can run it
 directly; it serves the same tools:
 
 ```json
 {
   "mcpServers": {
-    "openmausbot": { "command": "openmausbot", "args": ["mcp"], "env": { "OMB_PORT": "8799" } }
+    "fluffybot": { "command": "fluffybot", "args": ["mcp"], "env": { "FLUFFYBOT_PORT": "8799" } }
   }
 }
 ```
@@ -32,14 +32,14 @@ The same operations are also commands of their own, for scripts and CI:
 
 ## From a source checkout
 
-Start OpenMausBot, then configure the MCP client to run:
+Start FluffyBot, then configure the MCP client to run:
 
 ```json
 {
   "mcpServers": {
-    "openmausbot": {
+    "fluffybot": {
       "command": "pnpm",
-      "args": ["--dir", "/absolute/path/to/OpenMausBot", "mcp"]
+      "args": ["--dir", "/absolute/path/to/fluffybot", "mcp"]
     }
   }
 }
@@ -52,8 +52,8 @@ loopback without one. A hosted or shared server with service loopback trust
 session for almost every tool, reads included. To authorize an external MCP
 client:
 
-1. In OpenMausBot, open **Settings → Phone → Set up a phone** and reveal the
-   one-time pairing code.
+1. In FluffyBot, open **Settings → Remote access** and show a one-time pairing
+   code.
 2. Exchange it locally (remove spaces from the displayed code):
 
    ```sh
@@ -69,17 +69,17 @@ client:
    ```json
    "env": {
      "ELECTRON_RUN_AS_NODE": "1",
-     "OMB_PORT": "8799",
-     "OPENMAUSBOT_TOKEN": "omb_sess_..."
+     "FLUFFYBOT_PORT": "8799",
+     "FLUFFYBOT_TOKEN": "fluffybot_sess_..."
    }
    ```
 
-The paired client appears with phones under **Settings → Phone** and can be
+The paired client appears with the other devices under **Settings → Remote access** and can be
 revoked there. Do not share the token or commit it to a repository.
 
 ## From the installed desktop app
 
-Release builds bundle `server/mcp-server.js` and can run it with Electron's embedded Node runtime, so users do
+Packaged builds bundle `server/mcp-server.js` and can run it with Electron's embedded Node runtime, so users do
 not need Node.js or pnpm installed.
 
 macOS example:
@@ -87,34 +87,34 @@ macOS example:
 ```json
 {
   "mcpServers": {
-    "openmausbot": {
-      "command": "/Applications/OpenMausBot.app/Contents/MacOS/OpenMausBot",
-      "args": ["/Applications/OpenMausBot.app/Contents/Resources/server/mcp-server.js"],
+    "fluffybot": {
+      "command": "/Applications/FluffyBot.app/Contents/MacOS/FluffyBot",
+      "args": ["/Applications/FluffyBot.app/Contents/Resources/server/mcp-server.js"],
       "env": { "ELECTRON_RUN_AS_NODE": "1" }
     }
   }
 }
 ```
 
-On Windows, use the installed `OpenMausBot.exe` as `command`, the adjacent
+On Windows, use the installed `FluffyBot.exe` as `command`, the adjacent
 `resources\\server\\mcp-server.js` as the argument, and the same `ELECTRON_RUN_AS_NODE=1` environment value.
-The usual per-user install is under `%LOCALAPPDATA%\\Programs\\OpenMausBot`.
+The usual per-user install is under `%LOCALAPPDATA%\\Programs\\fluffybot`.
 
-On Ubuntu `.deb` installs, the executable is normally `/opt/OpenMausBot/openmausbot` and the script is
-`/opt/OpenMausBot/resources/server/mcp-server.js`. Use the same environment value.
+On Linux, FluffyBot is an AppImage, which has no fixed path to `mcp-server.js`: use the `fluffybot` command or a
+source checkout there.
 
 ## Connection discovery
 
-With no configuration, the MCP process probes OpenMausBot's three desktop ports (`8799`, `18799`, and `28799`)
-and accepts only a health response that identifies itself as OpenMausBot. This handles the desktop's normal
+With no configuration, the MCP process probes FluffyBot's three desktop ports (`8799`, `18799`, and `28799`)
+and accepts only a health response that identifies itself as FluffyBot. This handles the desktop's normal
 fallback when another local process already owns port 8799.
 
-Set `OMB_PORT` to force one local port, or `OPENMAUSBOT_URL` to use an explicit HTTP(S) origin. Cleartext remote
+Set `FLUFFYBOT_PORT` to force one local port, or `FLUFFYBOT_URL` to use an explicit HTTP(S) origin. Cleartext remote
 HTTP is rejected unless `ALLOW_INSECURE_HTTP=true`; HTTPS should be used outside loopback. An optional
-`OPENMAUSBOT_TOKEN` is sent as a bearer token for authenticated reverse proxies. When a token is set, an
-explicit `OPENMAUSBOT_URL` or `OMB_PORT` is required so the credential is never sent while probing unrelated
-local ports. `OPENMAUSBOT_MCP_TIMEOUT_MS` can set an HTTP timeout between 1,000 and 120,000 milliseconds.
-In packaged builds, `OPENMAUSBOT_TOKEN` is required for mutating tools as
+`FLUFFYBOT_TOKEN` is sent as a bearer token for authenticated reverse proxies. When a token is set, an
+explicit `FLUFFYBOT_URL` or `FLUFFYBOT_PORT` is required so the credential is never sent while probing unrelated
+local ports. `FLUFFYBOT_MCP_TIMEOUT_MS` can set an HTTP timeout between 1,000 and 120,000 milliseconds.
+In packaged builds, `FLUFFYBOT_TOKEN` is required for mutating tools as
 described above; it is not a generic reverse-proxy secret.
 
 ## Tools

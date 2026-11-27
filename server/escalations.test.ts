@@ -17,7 +17,7 @@ import {
   type EscalationBot,
 } from "./escalations.ts";
 
-const FENCE = /^\[.+ from Dotbox — not from the person\. .+\]$/;
+const FENCE = /^\[.+ from FluffyBot — not from the person\. .+\]$/;
 
 const bot = (over: Partial<EscalationBot> = {}): EscalationBot => ({
   id: "b-mira",

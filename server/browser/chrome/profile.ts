@@ -2,7 +2,9 @@ import { createHash, randomBytes } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 
-/** Every Chrome-related file OMB keeps lives under `<data dir>/browser`. */
+import { LEGACY_BROWSER_PROFILE_RECORDS } from "../../../shared/legacy-names.ts";
+
+/** Every Chrome-related file FluffyBot keeps lives under `<data dir>/browser`. */
 export function browserRoot(dataDir: string): string {
   return join(dataDir, "browser");
 }
@@ -62,10 +64,17 @@ export interface ProfileRecord {
   migratedFrom?: string;
 }
 
-const RECORD_FILE = "omb-profile.json";
+const RECORD_FILE = "fluffybot-profile.json";
 
 export function readProfileRecord(dir: string): ProfileRecord | null {
-  const record = readJson(join(dir, RECORD_FILE)) as ProfileRecord | null;
+  const path = join(dir, RECORD_FILE);
+  if (!existsSync(path)) {
+    const earlier = LEGACY_BROWSER_PROFILE_RECORDS.map((name) => join(dir, name)).find((candidate) => existsSync(candidate));
+    if (earlier) {
+      try { renameSync(earlier, path); } catch {}
+    }
+  }
+  const record = readJson(path) as ProfileRecord | null;
   return record && typeof record.key === "string" ? record : null;
 }
 

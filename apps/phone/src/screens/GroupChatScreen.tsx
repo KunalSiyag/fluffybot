@@ -1,12 +1,13 @@
 import { useFocusEffect } from "@react-navigation/native";
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { ActivityIndicator, FlatList, Keyboard, KeyboardAvoidingView, Platform, Pressable, StyleSheet, Text, View } from "react-native";
+import { ActivityIndicator, FlatList, Keyboard, Platform, Pressable, StyleSheet, Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { completeGroupSetup, sendGroupMessage, stopGroup } from "../api";
 import { Button, CircleButton, tap } from "../components/Buttons";
 import { GroupAvatar } from "../components/GroupAvatar";
 import { EmptyState } from "../components/List";
 import { Screen } from "../components/Screen";
+import { KeyboardAvoid } from "../components/KeyboardAvoid";
 import { WorkingLine } from "../chat/ChatRows";
 import { Composer } from "../chat/Composer";
 import { renderChatItem } from "../chat/renderItem";
@@ -22,7 +23,7 @@ export function responderHint(group: Group, members: Bot[]): string {
     case "everyone": return "Everyone answers, one at a time";
     case "mentions": return "Type @ to bring a bot in";
     case "member": return `${members.find((bot) => bot.id === responder.botId)?.name ?? "The lead"} answers`;
-    case "auto": return "Dotbox picks who answers";
+    case "auto": return "FluffyBot picks who answers";
     default: return "Message the group";
   }
 }
@@ -137,11 +138,11 @@ export function GroupChatScreen({ navigation, route }: ScreenProps<"GroupChat">)
           {admin ? (
             <Button label="Start chatting" primary loading={settingUp} onPress={() => void finishSetup()} />
           ) : (
-            <Text style={styles.muted}>Finish its setup in Dotbox on your computer.</Text>
+            <Text style={styles.muted}>Finish its setup in FluffyBot on your computer.</Text>
           )}
         </View>
       )}
-      <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === "ios" ? "padding" : undefined}>
+      <KeyboardAvoid>
         <FlatList
           inverted
           data={data}
@@ -195,17 +196,17 @@ export function GroupChatScreen({ navigation, route }: ScreenProps<"GroupChat">)
             onStop={() => stopGroup(session, group.id, threadId)}
           />
         </View>
-      </KeyboardAvoidingView>
+      </KeyboardAvoid>
     </Screen>
   );
 }
 
 const groupChatStyles = StyleSheet.create({
   header: { flexDirection: "row", alignItems: "center", gap: 10, paddingHorizontal: 16, paddingTop: 4, paddingBottom: 10 },
-  pill: { flex: 1, minWidth: 0, flexDirection: "row", alignItems: "center", gap: 10, backgroundColor: colors.raised, borderRadius: 26, paddingVertical: 7, paddingLeft: 8, paddingRight: 16, borderWidth: 1, borderColor: "#ffffff14" },
+  pill: { flex: 1, minWidth: 0, flexDirection: "row", alignItems: "center", gap: 10, backgroundColor: colors.raised, borderRadius: 26, paddingVertical: 7, paddingLeft: 8, paddingRight: 16, borderWidth: 1, borderColor: colors.edge },
   pillText: { color: colors.text, fontSize: 16.5, fontWeight: "500" },
   pillSub: { color: colors.muted, fontSize: 12.5 },
-  banner: { marginHorizontal: 16, marginBottom: 6, padding: 12, borderRadius: 14, backgroundColor: "#3a1f22" },
+  banner: { marginHorizontal: 16, marginBottom: 6, padding: 12, borderRadius: 14, backgroundColor: colors.dangerSoft },
   bannerText: { color: colors.text, fontSize: 14, lineHeight: 19 },
   setup: { marginHorizontal: 16, marginBottom: 8, padding: 14, borderRadius: 18, backgroundColor: colors.surface, gap: 10 },
   setupText: { color: colors.secondary, fontSize: 15, lineHeight: 21 },

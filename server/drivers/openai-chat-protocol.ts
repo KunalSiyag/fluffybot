@@ -3,11 +3,15 @@ export interface ChatToolCall {
   id: string;
   type: "function";
   function: { name: string; arguments: string };
+  /** Provider data the call must carry back unchanged: Gemini's thought signature is
+   * `extra_content.google.thought_signature`, and Gemini 3 and later refuse the next request without it. */
+  extra_content?: Record<string, unknown>;
 }
 
 /** Calls one model reply may carry (its index bound). */
 const MAX_REPLY_TOOL_CALLS = 32;
 const MAX_ARGUMENT_CHARS = 256_000;
+const MAX_EXTRA_CONTENT_CHARS = 256_000;
 
 export class ChatProtocolError extends Error {}
 
@@ -37,6 +41,7 @@ export class ChatReasoningDetails {
 export class ChatToolCalls {
   private calls = new Map<number, ChatToolCall>();
   private argumentChars = 0;
+  private extraChars = 0;
 
   add(value: unknown, streaming: boolean): void {
     if (value === undefined || value === null) return;
@@ -66,7 +71,12 @@ export class ChatToolCalls {
           if (field === "arguments") this.argumentChars += fn[field].length;
         }
       }
-      if (call.function.name.length > 64 || this.argumentChars > MAX_ARGUMENT_CHARS) {
+      const extra = omitted(delta.extra_content) ? undefined : object(delta.extra_content);
+      if (extra) {
+        this.extraChars += JSON.stringify(extra).length;
+        call.extra_content = { ...call.extra_content, ...extra };
+      }
+      if (call.function.name.length > 64 || this.argumentChars > MAX_ARGUMENT_CHARS || this.extraChars > MAX_EXTRA_CONTENT_CHARS) {
         throw new ChatProtocolError("provider tool calls exceeded the size limit");
       }
       this.calls.set(Number(index), call);

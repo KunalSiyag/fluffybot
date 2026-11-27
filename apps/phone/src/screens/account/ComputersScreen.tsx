@@ -177,7 +177,7 @@ export function ComputersScreen({ navigation }: ScreenProps<"Computers">) {
             <InlineError text={error || inventory.error || (data && !data.available ? data.problem ?? "Cloud computers could not be listed right now." : "")} />
           </Section>
         )}
-        {teamComputers > 0 && <Note>{`Shared team computers: ${teamComputers}. Manage them in Dotbox on your computer.`}</Note>}
+        {teamComputers > 0 && <Note>{`Shared team computers: ${teamComputers}. Manage them in FluffyBot on your computer.`}</Note>}
       </SettingsScroll>
     </Screen>
   );

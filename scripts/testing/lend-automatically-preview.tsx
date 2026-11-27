@@ -8,7 +8,7 @@ import { markSimpleModePromptSeen } from "../../src/lib/simple-mode-prompt";
 import { applySkin, type SkinId } from "../../src/lib/skins";
 import "../../src/styles.css";
 
-// Served only by scripts/verify-lend-automatically.ts: the real app's Settings → MausBot Cloud, against the disposable
+// Served only by scripts/verify-lend-automatically.ts: the real app's Settings → FluffyBot Cloud, against the disposable
 // fake-engine server. ?page=local is this computer's own page, its desktop bridge's verified Cloud sign-in answered
 // here (a Pro plan, My Cloud ready); ?page=cloud is My Cloud's own page in the desktop window, the fixture server's
 // config read as a Cloud home's. ?skin= picks the skin.
@@ -20,7 +20,7 @@ markSimpleModePromptSeen();
 setAdvancedMode(true);
 applySkin((params.get("skin") ?? "midnight") as SkinId);
 
-const ORIGIN = "https://omb-u-fixture.fly.dev";
+const ORIGIN = "https://fluffybot-u-fixture.fly.dev";
 const account = {
   status: "connected", account: { id: "acct_fixture", email: "you@example.test" }, deviceId: "device-fixture",
   entitlement: { plan: "pro", tier: "pro", status: "active", expiresAt: Date.now() + 30 * 86_400_000, version: 3 },
@@ -33,7 +33,7 @@ const cloudAccount = {
   signOut: signedIn, openDashboard: signedIn, offer: async () => null, connectHome: signedIn, connectHomeForPhone: signedIn,
 };
 let openSettings: ((section?: string) => void) | null = null;
-Object.assign(window, { ogb: {
+Object.assign(window, { fluffybot: {
   platform: "darwin",
   app: { version: "0.1.130", ownPage: page === "local" },
   getCapabilities: async () => ({ host: { platform: "darwin", label: "macOS", session: "unknown", packaged: true }, windowChrome: "mac-inset",

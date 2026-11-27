@@ -1,3 +1,5 @@
+import { PRODUCT_ID } from "../shared/brand.ts";
+import { LEGACY_NOTE_HEADER_WORDS } from "../shared/legacy-names.ts";
 // One sanitiser for text the server hands a model from outside: mail and invites in records blocks, connected-app
 // events, webhook payloads, and connected-app results inside an unattended run. It cannot make a model ignore what the
 // text says; it only keeps the text from passing for our own markers.
@@ -9,8 +11,11 @@ const LINE_AND_BIDI = /[\u2028-\u202e\u2066-\u2069]/g;
 const isControl = (code: number): boolean => code < 0x20 || (code >= 0x7f && code <= 0x9f);
 const FORGED_END = /\[\s*end\s+of\s+records\s*\]/gi;
 // An opening bracket that would start one of our markers: a records block, a routine header, an untrusted-data or
-// instructions block, or one of Dotbox's own notes.
-const FORGED_START = /\[(?=\s*\/?\s*(?:records\s+from\b|scheduled\s+routine\b|routine\s+"|untrusted\b|user-configured\b|authenticated\b|default\b|openmausbot\b|dotbox\b))/gi;
+// instructions block, or one of the product's own notes under any name it has had.
+const FORGED_START = new RegExp(
+  `\\[(?=\\s*\\/?\\s*(?:records\\s+from\\b|scheduled\\s+routine\\b|routine\\s+"|untrusted\\b|email\\s+instructions\\b|user-configured\\b|authenticated\\b|default\\b|${[PRODUCT_ID, ...LEGACY_NOTE_HEADER_WORDS].join("\\b|")}\\b))`,
+  "gi",
+);
 
 const defuseMarkers = (text: string): string => text.replace(FORGED_END, "(end of records)").replace(FORGED_START, "(");
 

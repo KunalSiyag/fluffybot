@@ -4,7 +4,7 @@ description: Configure project-key access, scoped permissions, and headless deve
 icon: KeyRound
 ---
 
-The simplest open-source setup is for each installation owner to create a Composio project and paste that project's key into Dotbox. This avoids operating a shared credential broker and keeps usage attached to the user's own Composio account.
+The simplest setup is for each installation owner to create a Composio project and paste that project's key into FluffyBot. This avoids operating a shared credential broker and keeps usage attached to the user's own Composio account.
 
 ## Least-privilege scoped key
 
@@ -24,8 +24,8 @@ Set the key on the harness process:
 COMPOSIO_API_KEY=ak_your_project_key pnpm dev:server
 ```
 
-Dotbox creates a stable random Composio user identifier and reuses the returned Session. It does not store raw Gmail, Slack, GitHub, or other provider tokens.
+FluffyBot creates a stable random Composio user identifier and reuses the returned Session. It does not store raw Gmail, Slack, GitHub, or other provider tokens.
 
 ## Managed broker
 
-The repository also contains a Cloudflare Worker broker for managed deployments. It returns the same account-aware inventory shape while keeping broker credentials out of the renderer. Use it only when you intentionally operate a hosted connection service; it is not required for ordinary self-hosting.
+The repository also contains a Cloudflare Worker broker for managed deployments. It returns the same account-aware inventory shape while keeping broker credentials out of the renderer. It lives in `cloudflare/composio-broker`, and the desktop app uses it only when `FLUFFYBOT_COMPOSIO_BROKER_URL` names it. Use it only when you intentionally operate a hosted connection service; it is not required for ordinary self-hosting.

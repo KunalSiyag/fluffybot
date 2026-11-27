@@ -35,7 +35,7 @@ const json = (value: unknown, status = 200) => new Response(JSON.stringify(value
 
 type Call = { url: string; init: RequestInit };
 function harness(answer: (call: Call) => Response | Promise<Response>, start = 1_800_000_000_000) {
-  const dataDir = mkdtempSync(join(tmpdir(), "omb-cursor-"));
+  const dataDir = mkdtempSync(join(tmpdir(), "fluffybot-cursor-"));
   dirs.push(dataDir);
   const calls: Call[] = [];
   let clock = start;
@@ -156,7 +156,7 @@ describe("Cursor template import", () => {
     expect(header(blob!, "authorization")).toBeNull();
     expect(blob!.init.redirect).toBe("error");
     expect(x).toMatchObject({
-      format: "openmaus.grok/1",
+      format: "fluffybot.grok/1",
       name: "Overheard",
       description: card.description,
       instructions: recipe.profile.description,

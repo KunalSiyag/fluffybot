@@ -1,13 +1,21 @@
 import { execFileSync } from "node:child_process";
 import { createHash, randomUUID } from "node:crypto";
-import { existsSync, linkSync, mkdirSync, readdirSync, readFileSync, readlinkSync, renameSync, unlinkSync, writeFileSync } from "node:fs";
+import { existsSync, linkSync, lstatSync, mkdirSync, readdirSync, readFileSync, readlinkSync, renameSync, symlinkSync, unlinkSync, writeFileSync } from "node:fs";
 import { hostname, uptime } from "node:os";
-import { join } from "node:path";
+import { basename, dirname, join, resolve } from "node:path";
+import { ENV_PREFIX } from "./brand.generated.mjs";
+import { LEGACY_ENV_PREFIXES, LEGACY_SERVER_CHILD_FOLDERS, LEGACY_SERVER_LEASE_NAMES } from "./legacy-names.generated.mjs";
 
-const LEASE_NAME = "openmausbot-server.lease";
-const DELEGATED_CHILD_DIR = ".openmausbot-server-child";
+const LEASE_NAME = "fluffybot-server.lease";
+/** An older build checks for, and holds, the folder only under its own lease's name, so the lease is taken under every one. */
+const LEASE_NAMES = [LEASE_NAME, ...LEGACY_SERVER_LEASE_NAMES];
+const DELEGATED_CHILD_DIR = ".fluffybot-server-child";
+const DELEGATED_CHILD_DIRS = [DELEGATED_CHILD_DIR, ...LEGACY_SERVER_CHILD_FOLDERS];
 // Internal parent-to-child capability, obtained only from utilityServerLeaseEnvironment(); never public configuration.
-const CHILD_LEASE_ENV = "OPENMAUSBOT_INTERNAL_DATA_DIR_LEASE";
+const CHILD_LEASE_ENV = `${ENV_PREFIX}INTERNAL_DATA_DIR_LEASE`;
+const CHILD_LEASE_ENVS = [CHILD_LEASE_ENV, ...LEGACY_ENV_PREFIXES.map((prefix) => `${prefix}INTERNAL_DATA_DIR_LEASE`)];
+/** Inside a moved data folder: the folders it was moved from, so the server rebases the absolute paths its files hold. */
+const MOVE_RECORD = "moved-from.json";
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
 const MAX_PID = 0x7fffffff;
 const MAX_BOOT_ID = 128;
@@ -146,7 +154,7 @@ function sameMachine(record) {
 }
 
 function otherMachineAdvice(path) {
-  return ` If Dotbox is not running on another computer or container that shares this folder, quit Dotbox, delete ${JSON.stringify(path)} and start again.`;
+  return ` If FluffyBot is not running on another computer or container that shares this folder, quit FluffyBot, delete ${JSON.stringify(path)} and start again.`;
 }
 
 function isLeaseOwner(value) {
@@ -180,7 +188,7 @@ function parseRecord(path, invalidMessage, validate) {
     raw = readFileSync(path, "utf8");
   } catch (error) {
     if (error?.code === "ENOENT") return null;
-    throw leaseError("Dotbox cannot read the data-directory lease; refusing to start to protect its state.", error);
+    throw leaseError("FluffyBot cannot read the data-directory lease; refusing to start to protect its state.", error);
   }
   let record;
   try {
@@ -195,7 +203,7 @@ function parseRecord(path, invalidMessage, validate) {
 function readOwner(path) {
   return parseRecord(
     path,
-    "The Dotbox data-directory lease is invalid; refusing to start to protect its state.",
+    "The FluffyBot data-directory lease is invalid; refusing to start to protect its state.",
     isLeaseOwner,
   );
 }
@@ -203,7 +211,7 @@ function readOwner(path) {
 function readReaper(path, targetToken) {
   return parseRecord(
     path,
-    "The Dotbox stale-lease recovery record is invalid; refusing to start to protect its state.",
+    "The FluffyBot stale-lease recovery record is invalid; refusing to start to protect its state.",
     (value) => isReaperOwner(value, targetToken),
   );
 }
@@ -216,7 +224,7 @@ function processIsAlive(pid) {
     if (error?.code === "ESRCH") return false;
     // EPERM means the pid exists but this account cannot signal it.
     if (error?.code === "EPERM") return true;
-    throw leaseError("Dotbox could not verify the data-directory lease owner; refusing to start.", error);
+    throw leaseError("FluffyBot could not verify the data-directory lease owner; refusing to start.", error);
   }
 }
 
@@ -322,7 +330,7 @@ function publishRecord(path, record, prepareMessage, acquireMessage) {
       throw leaseError(acquireMessage, error);
     }
   } finally {
-    unlinkExact(candidatePath, "Dotbox could not remove its lease candidate.");
+    unlinkExact(candidatePath, "FluffyBot could not remove its lease candidate.");
   }
 }
 
@@ -349,21 +357,21 @@ function claimReaperAuthority(leasePath, expected) {
     if (publishRecord(
       reaperPath,
       candidate,
-      "Dotbox could not prepare stale-lease recovery.",
-      "Dotbox could not safely recover the stale data-directory lease.",
+      "FluffyBot could not prepare stale-lease recovery.",
+      "FluffyBot could not safely recover the stale data-directory lease.",
     )) return true;
 
     const current = readReaper(reaperPath, expected.token);
     if (!current) continue;
     if (!sameMachine(current)) {
       throw leaseError(
-        `A stale Dotbox data-directory lease is being recovered on another machine. Recovery record: ${JSON.stringify(reaperPath)}.`,
+        `A stale FluffyBot data-directory lease is being recovered on another machine. Recovery record: ${JSON.stringify(reaperPath)}.`,
       );
     }
     if (ownerIsAlive(current)) return false;
     reaperPath = successorReaperPath(leasePath, expected.token, current.token);
   }
-  throw leaseError("Dotbox could not recover the stale data-directory lease after repeated interrupted attempts.");
+  throw leaseError("FluffyBot could not recover the stale data-directory lease after repeated interrupted attempts.");
 }
 
 function retireDeadOwner(leasePath, expected) {
@@ -372,54 +380,128 @@ function retireDeadOwner(leasePath, expected) {
   if (!current || current.token !== expected.token) return true;
   if (!sameMachine(current)) {
     throw leaseError(
-      `The stale Dotbox data-directory lease changed ownership to another machine. Lease record: ${JSON.stringify(leasePath)}.`,
+      `The stale FluffyBot data-directory lease changed ownership to another machine. Lease record: ${JSON.stringify(leasePath)}.`,
     );
   }
   if (ownerIsAlive(current)) return false;
-  unlinkExact(leasePath, "Dotbox could not retire the stale data-directory lease.");
+  unlinkExact(leasePath, "FluffyBot could not retire the stale data-directory lease.");
   return true;
 }
 
 function validateDataDir(dataDir) {
   if (typeof dataDir !== "string" || dataDir.trim().length === 0 || /[\r\n\0]/.test(dataDir)) {
-    throw leaseError("Dotbox cannot lease an invalid data directory.");
+    throw leaseError("FluffyBot cannot lease an invalid data directory.");
   }
   return dataDir;
 }
 
-function prepareDataDir(dataDir, legacyDataDir) {
-  validateDataDir(dataDir);
-  if (legacyDataDir !== undefined) {
-    validateDataDir(legacyDataDir);
-    // Before acquiring: creating the new directory first would turn the one-time legacy rename into a no-op.
-    if (!existsSync(dataDir) && existsSync(legacyDataDir)) {
-      try {
-        renameSync(legacyDataDir, dataDir);
-      } catch {
-      }
-    }
-  }
+function entryExists(path) {
   try {
-    mkdirSync(dataDir, { recursive: true, mode: 0o700 });
+    lstatSync(path);
+    return true;
   } catch (error) {
-    throw leaseError("Dotbox cannot create its data directory.", error);
+    return error?.code !== "ENOENT";
   }
-  return join(dataDir, LEASE_NAME);
+}
+
+/** A link to `target` at `at`: relative between siblings, so the pair can be moved together; a junction on Windows. */
+function linkFolder(target, at) {
+  if (process.platform === "win32") symlinkSync(resolve(target), at, "junction");
+  else symlinkSync(dirname(resolve(target)) === dirname(resolve(at)) ? basename(target) : resolve(target), at);
+}
+
+function recordMove(from) {
+  const file = join(from, MOVE_RECORD);
+  let moves = [];
+  try {
+    const value = JSON.parse(readFileSync(file, "utf8"));
+    if (Array.isArray(value?.moves)) moves = value.moves;
+  } catch {
+  }
+  const temporary = `${file}.${process.pid}.tmp`;
+  writeFileSync(temporary, `${JSON.stringify({ moves: [...moves, { from: resolve(from), pathsRewritten: false }] }, null, 2)}\n`, { mode: 0o600 });
+  renameSync(temporary, file);
+}
+
+/** Every lease record a running app of any age keeps in `dataDir`, its delegated server's included. */
+function leaseRecordPaths(dataDir) {
+  return [
+    ...LEASE_NAMES.map((name) => ({ path: join(dataDir, name), child: false })),
+    ...DELEGATED_CHILD_DIRS.flatMap((dir) => LEASE_NAMES.map((name) => ({ path: join(dataDir, dir, name), child: true }))),
+  ];
 }
 
 function assertNoLiveDelegatedChild(dataDir) {
-  const childLeasePath = join(dataDir, DELEGATED_CHILD_DIR, LEASE_NAME);
-  const child = readOwner(childLeasePath);
-  if (!child) return;
-  if (!sameMachine(child)) {
-    throw leaseError(
-      `This Dotbox data directory still has a delegated server on another machine. Delegated server lease: ${JSON.stringify(childLeasePath)}.${otherMachineAdvice(childLeasePath)}`,
-    );
+  for (const { path: childLeasePath } of leaseRecordPaths(dataDir).filter((record) => record.child)) {
+    const child = readOwner(childLeasePath);
+    if (!child) continue;
+    if (!sameMachine(child)) {
+      throw leaseError(
+        `This FluffyBot data directory still has a delegated server on another machine. Delegated server lease: ${JSON.stringify(childLeasePath)}.${otherMachineAdvice(childLeasePath)}`,
+      );
+    }
+    if (ownerIsAlive(child)) {
+      throw leaseError(
+        `FluffyBot's previous server process ${child.pid} is still shutting down. Try again shortly.`,
+      );
+    }
   }
-  if (ownerIsAlive(child)) {
-    throw leaseError(
-      `Dotbox's previous server process ${child.pid} is still shutting down. Try again shortly.`,
-    );
+}
+
+/** A folder an app of any age still runs on is never moved from under it. */
+function assertNotInUse(dataDir) {
+  for (const { path } of leaseRecordPaths(dataDir)) {
+    const owner = readOwner(path);
+    if (!owner) continue;
+    if (!sameMachine(owner)) {
+      throw leaseError(
+        `${dataDir} is in use on another machine, so FluffyBot cannot move it to its new name. Lease record: ${JSON.stringify(path)}.${otherMachineAdvice(path)}`,
+      );
+    }
+    if (ownerIsAlive(owner)) {
+      throw leaseError(
+        `An earlier version of FluffyBot is still using ${dataDir} (process ${owner.pid}). Quit it, then start FluffyBot again.`,
+      );
+    }
+  }
+}
+
+/**
+ * Moves the first of `legacyDataDirs` that exists to `dataDir` when `dataDir` does not exist, and leaves a link at the
+ * old path, so paths older chats, engine sessions and other programs hold still open. If the folder cannot be renamed,
+ * `dataDir` becomes a link to it instead: the server never starts on an empty folder while the data is elsewhere.
+ */
+function moveLegacyDataDir(dataDir, legacyDataDirs) {
+  if (entryExists(dataDir)) return;
+  const from = legacyDataDirs.find((dir) => existsSync(dir));
+  if (from === undefined) return;
+  assertNotInUse(from);
+  try {
+    recordMove(from);
+    renameSync(from, dataDir);
+  } catch (error) {
+    try {
+      linkFolder(from, dataDir);
+      return;
+    } catch {
+      throw leaseError(`FluffyBot could not move its data folder ${from} to ${dataDir}.`, error);
+    }
+  }
+  try {
+    linkFolder(dataDir, from);
+  } catch {
+  }
+}
+
+function prepareDataDir(dataDir, legacyDataDirs = []) {
+  validateDataDir(dataDir);
+  for (const legacyDataDir of legacyDataDirs) validateDataDir(legacyDataDir);
+  // Before acquiring: creating the new directory first would turn the one-time move into a no-op.
+  moveLegacyDataDir(dataDir, legacyDataDirs);
+  try {
+    mkdirSync(dataDir, { recursive: true, mode: 0o700 });
+  } catch (error) {
+    throw leaseError("FluffyBot cannot create its data directory.", error);
   }
 }
 
@@ -436,15 +518,15 @@ function parseCapability(value) {
 }
 
 function consumeChildCapability(environment) {
-  const value = environment[CHILD_LEASE_ENV];
+  const value = CHILD_LEASE_ENVS.map((name) => environment[name]).find((entry) => entry !== undefined);
   if (value === undefined) return null;
   try {
-    delete environment[CHILD_LEASE_ENV];
+    for (const name of CHILD_LEASE_ENVS) delete environment[name];
   } catch (error) {
-    throw leaseError("Dotbox could not consume its private desktop lease delegation.", error);
+    throw leaseError("FluffyBot could not consume its private desktop lease delegation.", error);
   }
-  if (environment[CHILD_LEASE_ENV] !== undefined) {
-    throw leaseError("Dotbox could not consume its private desktop lease delegation.");
+  if (CHILD_LEASE_ENVS.some((name) => environment[name] !== undefined)) {
+    throw leaseError("FluffyBot could not consume its private desktop lease delegation.");
   }
   return value;
 }
@@ -452,7 +534,7 @@ function consumeChildCapability(environment) {
 function validateChildDelegation(dataDir, encoded) {
   validateDataDir(dataDir);
   const capability = parseCapability(encoded);
-  const invalid = () => leaseError("The Dotbox desktop lease delegation is invalid; refusing to start to protect its state.");
+  const invalid = () => leaseError("The FluffyBot desktop lease delegation is invalid; refusing to start to protect its state.");
   if (!capability) throw invalid();
   const parentLeasePath = join(dataDir, LEASE_NAME);
   const matchesLiveParent = (owner) => Boolean(owner
@@ -467,7 +549,7 @@ function validateChildDelegation(dataDir, encoded) {
   // The parent capability may serve a fallback port, but only one live utility server holds this subordinate lease.
   const childLease = acquireDataDirLeaseInternal(
     join(dataDir, DELEGATED_CHILD_DIR),
-    { guardDelegatedChild: false },
+    { guardDelegatedChild: false, leaseNames: [LEASE_NAME] },
   );
   if (!matchesLiveParent(readOwner(parentLeasePath))) {
     childLease.release();
@@ -480,8 +562,42 @@ function validateChildDelegation(dataDir, encoded) {
   });
 }
 
+function claimLease(leasePath, candidatePath) {
+  for (;;) {
+    try {
+      linkSync(candidatePath, leasePath);
+      return;
+    } catch (error) {
+      if (error?.code !== "EEXIST") {
+        throw leaseError("FluffyBot cannot acquire its data-directory lease.", error);
+      }
+    }
+
+    const current = readOwner(leasePath);
+    if (!current) continue;
+    if (!sameMachine(current)) {
+      throw leaseError(
+        `This FluffyBot data directory is already owned by a process on another machine. Lease record: ${JSON.stringify(leasePath)}.${otherMachineAdvice(leasePath)}`,
+      );
+    }
+    if (ownerIsAlive(current)) {
+      throw leaseError(
+        `FluffyBot is already using this data directory (process ${current.pid}). Close the other instance first. If no FluffyBot is running, delete this lease record and start again: ${JSON.stringify(leasePath)}.`,
+      );
+    }
+    if (!retireDeadOwner(leasePath, current)) {
+      throw leaseError("A stale FluffyBot data-directory lease is already being recovered; try again shortly.");
+    }
+  }
+}
+
+function sameOwner(record, owner) {
+  return Boolean(record && record.pid === owner.pid && record.host === owner.host && record.token === owner.token);
+}
+
 function acquireDataDirLeaseInternal(dataDir, options = {}) {
-  const leasePath = prepareDataDir(dataDir, options.legacyDataDir);
+  prepareDataDir(dataDir, options.legacyDataDirs);
+  const leasePaths = (options.leaseNames ?? LEASE_NAMES).map((name) => join(dataDir, name));
   if (options.guardDelegatedChild !== false) assertNoLiveDelegatedChild(dataDir);
   const owner = {
     version: 1,
@@ -493,47 +609,31 @@ function acquireDataDirLeaseInternal(dataDir, options = {}) {
     uptime: uptimeMs(),
     ...processIdentity(),
   };
-  const candidatePath = `${leasePath}.candidate-${owner.pid}-${owner.token}`;
+  const candidatePath = `${leasePaths[0]}.candidate-${owner.pid}-${owner.token}`;
   try {
     writeFileSync(candidatePath, `${JSON.stringify(owner)}\n`, { flag: "wx", mode: 0o600, flush: true });
   } catch (error) {
-    throw leaseError("Dotbox cannot prepare its data-directory lease.", error);
+    throw leaseError("FluffyBot cannot prepare its data-directory lease.", error);
   }
 
-  let acquired = false;
+  const claimed = [];
   try {
-    for (;;) {
+    for (const leasePath of leasePaths) {
+      claimLease(leasePath, candidatePath);
+      claimed.push(leasePath);
+    }
+  } catch (error) {
+    for (const leasePath of claimed.reverse()) {
       try {
-        linkSync(candidatePath, leasePath);
-        acquired = true;
-        break;
-      } catch (error) {
-        if (error?.code !== "EEXIST") {
-          throw leaseError("Dotbox cannot acquire its data-directory lease.", error);
-        }
-      }
-
-      const current = readOwner(leasePath);
-      if (!current) continue;
-      if (!sameMachine(current)) {
-        throw leaseError(
-          `This Dotbox data directory is already owned by a process on another machine. Lease record: ${JSON.stringify(leasePath)}.${otherMachineAdvice(leasePath)}`,
-        );
-      }
-      if (ownerIsAlive(current)) {
-        throw leaseError(
-          `Dotbox is already using this data directory (process ${current.pid}). Close the other instance first. If no Dotbox is running, delete this lease record and start again: ${JSON.stringify(leasePath)}.`,
-        );
-      }
-      if (!retireDeadOwner(leasePath, current)) {
-        throw leaseError("A stale Dotbox data-directory lease is already being recovered; try again shortly.");
+        if (sameOwner(readOwner(leasePath), owner)) unlinkSync(leasePath);
+      } catch {
       }
     }
+    throw error;
   } finally {
-    unlinkExact(candidatePath, "Dotbox could not remove its lease candidate.");
+    unlinkExact(candidatePath, "FluffyBot could not remove its lease candidate.");
   }
 
-  if (!acquired) throw leaseError("Dotbox could not acquire its data-directory lease.");
   let released = false;
   return Object.freeze({
     ownerPid: owner.pid,
@@ -541,20 +641,26 @@ function acquireDataDirLeaseInternal(dataDir, options = {}) {
     release() {
       if (released) return false;
       if (options.guardDelegatedChild !== false) assertNoLiveDelegatedChild(dataDir);
-      const current = readOwner(leasePath);
-      if (!current || current.pid !== owner.pid || current.host !== owner.host || current.token !== owner.token) {
-        throw leaseError("Dotbox will not release a data-directory lease owned by another process.");
+      const [leasePath, ...olderNames] = leasePaths;
+      if (!sameOwner(readOwner(leasePath), owner)) {
+        throw leaseError("FluffyBot will not release a data-directory lease owned by another process.");
+      }
+      for (const olderName of olderNames) {
+        try {
+          if (sameOwner(readOwner(olderName), owner)) unlinkSync(olderName);
+        } catch {
+        }
       }
       try {
         unlinkSync(leasePath);
       } catch (error) {
-        throw leaseError("Dotbox could not release its data-directory lease.", error);
+        throw leaseError("FluffyBot could not release its data-directory lease.", error);
       }
       released = true;
       return true;
     },
     utilityServerLeaseEnvironment() {
-      if (released) throw leaseError("Dotbox cannot delegate a released data-directory lease.");
+      if (released) throw leaseError("FluffyBot cannot delegate a released data-directory lease.");
       return Object.freeze({ [CHILD_LEASE_ENV]: capabilityFor(owner) });
     },
   });
@@ -578,18 +684,17 @@ export function clearRecordsFromOtherMachines(dataDir) {
     entries = readdirSync(dataDir);
   } catch (error) {
     if (error?.code === "ENOENT") return [];
-    throw leaseError("Dotbox cannot read its data directory.", error);
+    throw leaseError("FluffyBot cannot read its data directory.", error);
   }
   const paths = [
-    join(dataDir, LEASE_NAME),
-    join(dataDir, DELEGATED_CHILD_DIR, LEASE_NAME),
-    ...entries.filter((name) => name.startsWith(`${LEASE_NAME}.reap-`)).map((name) => join(dataDir, name)),
+    ...leaseRecordPaths(dataDir).map((record) => record.path),
+    ...entries.filter((name) => LEASE_NAMES.some((lease) => name.startsWith(`${lease}.reap-`))).map((name) => join(dataDir, name)),
   ];
   const cleared = [];
   for (const path of paths) {
     const record = readOwner(path);
     if (!record || sameMachine(record)) continue;
-    unlinkExact(path, "Dotbox could not remove the data-directory record another machine left.");
+    unlinkExact(path, "FluffyBot could not remove the data-directory record another machine left.");
     cleared.push({ path, host: record.host, pid: record.pid });
   }
   return cleared;

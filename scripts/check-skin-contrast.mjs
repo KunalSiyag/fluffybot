@@ -192,12 +192,8 @@ const PAIRS = [
 ];
 
 const skins = parseSkins(css);
-// Midnight faithfully keeps two upstream contrast gaps. They may improve, but
-// must not get worse; every other below-target pair is a regression.
-const BASELINE_FLOORS = new Map([
-  ["midnight|--color-accent-ink|--color-accent", 3.65],
-  ["midnight|--color-danger-ink|--color-danger", 3.10],
-]);
+// A pair a skin is known to miss, as "skin|fg|bg" to the ratio it must not fall below. Empty: every skin clears every pair.
+const BASELINE_FLOORS = new Map();
 const BASELINE_DRIFT = 0.01;
 
 let failed = false;
@@ -236,7 +232,7 @@ for (const [id, tokens] of skins) {
     const floor = BASELINE_FLOORS.get(`${id.replace(/ \(phone\)$/, "")}|${fg}|${bg}`);
     if (floor === undefined || ratio < floor - BASELINE_DRIFT) skinFailed = true;
   }
-  console.log(`${skinFailed ? "✗" : "~"} ${id}${skinFailed ? "" : " (known upstream gaps)"}`);
+  console.log(`${skinFailed ? "✗" : "~"} ${id}${skinFailed ? "" : " (known gaps)"}`);
   for (const { fg, bg, ratio, min } of problems) {
     const floor = BASELINE_FLOORS.get(`${id.replace(/ \(phone\)$/, "")}|${fg}|${bg}`);
     const baseline = floor === undefined ? "" : `; baseline ${floor.toFixed(2)}:1`;
@@ -283,7 +279,7 @@ for (const skinId of ["daylight", "pop"]) {
   if (!bubbleFailed) console.log(`✓ ${skinId} bubble — editor, controls and paired fills above 4.5:1`);
 }
 
-// MausBot Cloud's night card paints its own sky in every skin: an indigo dusk in the light scheme, a deep night in the
+// FluffyBot Cloud's night card paints its own sky in every skin: an indigo dusk in the light scheme, a deep night in the
 // dark one. Its text sits between the sky's first two stops; the close button's glyph also lands on the far stop.
 const night = [...css.matchAll(/:root\s*\{([^}]*)\}/g)].map(([, body]) => declarations(body)).find(tokens => tokens["--cloud-night-from"]);
 if (!night) {

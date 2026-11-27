@@ -1,13 +1,14 @@
 // Extraction through Cloud's included relay (POST <relay>/v1/extract) and the OpenRouter LLM fallback (a chat model
 // asked for strict JSON). Error bodies are never read into a message: they can echo the request.
 import { refusal, RELAY_SEAM_HEADER } from "../decider/jev.ts";
+import { withLegacyHeaders } from "../../shared/product-headers.ts";
 import { openrouterEndpoint } from "../decider/openrouter.ts";
 import { isLoopback } from "../provider-key-check.ts";
 import { EXTRACT_PATH, parseExtractResponse, parseExtractValues } from "./contract.ts";
 import type { ExtractBackendRequest, ExtractBackendResult, FieldSchema, FieldSpec } from "./types.ts";
 
 /** A chat model that follows a JSON schema; the decider's own OpenRouter model is used instead when it is a chat model. */
-export const OPENROUTER_EXTRACT_MODEL = "google/gemini-2.5-flash";
+export const OPENROUTER_EXTRACT_MODEL = "google/gemini-3.5-flash-lite";
 const MAX_TOKENS_PER_FIELD = 120;
 const MAX_TOKENS_FLOOR = 200;
 
@@ -55,7 +56,7 @@ export async function extractWithRelay(request: ExtractBackendRequest): Promise<
   const url = relayExtractEndpoint(request.baseUrl);
   if (!url) return { ok: false, reason: "misconfigured" };
   // The seam goes in the header, as on /v1/systemone, and in the body.
-  const answered = await post(request, url, { [RELAY_SEAM_HEADER]: request.seam }, { seam: request.seam, fields: request.fields, input: request.input });
+  const answered = await post(request, url, withLegacyHeaders({ [RELAY_SEAM_HEADER]: request.seam }), { seam: request.seam, fields: request.fields, input: request.input });
   if (!answered.ok || !("body" in answered)) return answered as ExtractBackendResult;
   const parsed = parseExtractResponse(answered.body, request.fields);
   return parsed ? { ok: true, ...parsed } : { ok: false, reason: "malformed" };
@@ -104,7 +105,7 @@ export function openrouterExtractBody(request: Pick<ExtractBackendRequest, "fiel
 export async function extractWithOpenRouter(request: ExtractBackendRequest): Promise<ExtractBackendResult> {
   const url = openrouterEndpoint(request.baseUrl);
   if (!url) return { ok: false, reason: "misconfigured" };
-  const answered = await post(request, url, { "x-openrouter-title": "Dotbox" }, openrouterExtractBody(request));
+  const answered = await post(request, url, { "x-openrouter-title": "FluffyBot" }, openrouterExtractBody(request));
   if (!answered.ok || !("body" in answered)) return answered as ExtractBackendResult;
   const body = answered.body;
   try {

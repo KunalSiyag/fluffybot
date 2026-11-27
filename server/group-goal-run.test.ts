@@ -41,6 +41,12 @@ describe("group goal runs", () => {
     });
   });
 
+  it("reads a decision a coordinator wrapped in the tag an earlier version taught it", () => {
+    const parsed = parseGroupGoalDecision('Done.\n<openmaus-goal>{"status":"completed","detail":"Shipped"}</openmaus-goal>');
+    expect(parsed).toEqual({ visibleText: "Done.", decision: { status: "completed", detail: "Shipped" } });
+    expect(GROUP_GOAL_CONTROL_OPEN).toBe("<fluffybot-goal>");
+  });
+
   it("fails closed on incomplete or malformed decisions", () => {
     expect(parseGroupGoalDecision("ordinary reply")).toEqual({ visibleText: "ordinary reply", decision: null });
     expect(parseGroupGoalDecision(

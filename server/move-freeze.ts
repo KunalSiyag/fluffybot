@@ -1,11 +1,12 @@
 // This computer's copy once the person's bots moved to their own Cloud: one marker, moved.json in the data folder. A
 // frozen server admits no turns, runs no schedules, app events or memory upkeep, and answers every change but the
 // move's own with one sentence. Nothing in the workspace is edited, so lifting the marker leaves this computer exactly
-// as it was. A Cloud that ended, started only so its owner can take their things home (OMB_CLOUD_EXPORT_ONLY=1), runs
+// as it was. A Cloud that ended, started only so its owner can take their things home (FLUFFYBOT_CLOUD_EXPORT_ONLY=1), runs
 // frozen the same way and is never lifted.
 import { existsSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 
+import { LEGACY_SERVER_CHILD_FOLDERS, LEGACY_SERVER_LEASE_NAMES } from "../shared/legacy-names.ts";
 import type { AppTriggerManager } from "./app-triggers.ts";
 import { writeFileAtomic } from "./atomic.ts";
 import type { CalendarCallManager } from "./calendar-calls.ts";
@@ -32,8 +33,8 @@ const READS = new Set(["GET", "HEAD", "OPTIONS"]);
 /** What a frozen copy keeps once its workspace is deleted: the marker, this server's identity, Files, downloaded tools
  * and caches, and its own runtime files. Everything else, credentials included, is the person's workspace. */
 const DEVICE_STATE = new Set(["moved.json", "environment-id", "sync", "tools", "cache", ".cache", "tmp", ".tmp", "dist-native", "tunnel-runtime",
-  ".openmausbot-server-child", "openmausbot-server.lease"]);
-const kept = (name: string) => DEVICE_STATE.has(name) || name.startsWith("openmausbot-server.lease.");
+  ".fluffybot-server-child", "fluffybot-server.lease", ...LEGACY_SERVER_CHILD_FOLDERS, ...LEGACY_SERVER_LEASE_NAMES]);
+const kept = (name: string) => DEVICE_STATE.has(name) || ["fluffybot-server.lease", ...LEGACY_SERVER_LEASE_NAMES].some((lease) => name.startsWith(`${lease}.`));
 
 export type MoveFreeze = ReturnType<typeof createMoveFreeze>;
 

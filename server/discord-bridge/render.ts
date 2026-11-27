@@ -1,4 +1,4 @@
-// How Dotbox looks in Discord. Pure functions that return discord.js message payloads, so the look is testable and lives
+// How FluffyBot looks in Discord. Pure functions that return discord.js message payloads, so the look is testable and lives
 // in one place: one accent, four states, short lines, and buttons only where a person must decide.
 import { ActionRowBuilder, AttachmentBuilder, ButtonBuilder, ButtonStyle, EmbedBuilder, type MessageCreateOptions } from "discord.js";
 
@@ -6,7 +6,7 @@ import type { Outcome, PendingCard, Picture, Progress } from "./relay.ts";
 import type { ComputerMode } from "./state.ts";
 
 export const BRAND = {
-  name: "Dotbox",
+  name: "FluffyBot",
   accent: 0x5b6cff,
   waiting: 0xf5a524,
   done: 0x2fbf71,
@@ -73,7 +73,7 @@ export function cardMessage(card: PendingCard, key: (index: number) => string): 
     : card.kind === "question"
       ? card.options.slice(0, 20).map((option) => ({ threadId: card.threadId, requestId: card.requestId, behavior: "answer" as const, message: option, label: option }))
       : [];
-  if (card.kind === "review") embed.setFooter({ text: "Open Dotbox to review this one." });
+  if (card.kind === "review") embed.setFooter({ text: "Open FluffyBot to review this one." });
   else if (card.kind === "question" && !actions.length) embed.setFooter({ text: "Reply in this thread to answer." });
 
   const rows: ActionRowBuilder<ButtonBuilder>[] = [];
@@ -91,21 +91,21 @@ export function answeredCard(original: EmbedBuilder | { toJSON(): object }, labe
   return { embeds: [embed], components: [] };
 }
 
-/** At most this many Discord messages for one reply; the rest stays in Dotbox. */
+/** At most this many Discord messages for one reply; the rest stays in FluffyBot. */
 export const MAX_CHUNKS = 10;
 
 /** The fence a continued chunk reopens: three backticks and a short language tag, never the whole opening line. */
 const reopenFence = (line: string) => `\`\`\`${/^```([\w+#.-]{0,16})/.exec(line)?.[1] ?? ""}`;
 
 /** Splits a reply into Discord-sized messages on paragraph, line, then word boundaries, keeping code fences balanced.
- * Every pass consumes text, so no input can make it loop; very long replies end with a pointer to Dotbox. */
+ * Every pass consumes text, so no input can make it loop; very long replies end with a pointer to FluffyBot. */
 export function chunkText(text: string, max = MAX_CONTENT): string[] {
   const chunks: string[] = [];
   let rest = text.trim();
   let openFence: string | null = null;
   while (rest.length) {
     if (chunks.length === MAX_CHUNKS - 1 && rest.length > max) {
-      chunks.push(`${openFence ? `${openFence}\n…\n\`\`\`\n` : ""}…the rest is too long for Discord. Open this conversation in Dotbox to read all of it.`);
+      chunks.push(`${openFence ? `${openFence}\n…\n\`\`\`\n` : ""}…the rest is too long for Discord. Open this conversation in FluffyBot to read all of it.`);
       break;
     }
     const prefix = openFence ? `${openFence}\n` : "";

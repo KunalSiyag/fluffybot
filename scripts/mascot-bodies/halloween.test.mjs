@@ -38,7 +38,7 @@ describe("Halloween catalog", () => {
     expect(after === before, "shared/halloween-bodies.ts was hand-edited or the generator is non-deterministic").toBe(true);
   }, 120_000);
 
-  it("uses ids that never collide with the gradient catalog", () => {
+  it("uses ids that never collide with the mascot's looks", () => {
     expect(new Set(HALLOWEEN_BODY_IDS).size).toBe(HALLOWEEN_BODY_IDS.length);
     for (const id of HALLOWEEN_BODY_IDS) {
       expect(MASCOT_BODY_IDS).not.toContain(id);

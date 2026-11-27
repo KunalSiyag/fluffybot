@@ -3,6 +3,7 @@ import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { MascotAvatar } from "./Avatar";
 import { UNREAD_NOTICE_MS, useUnreadNotice } from "./unread-notice";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -10,7 +11,7 @@ import { UNREAD_NOTICE_MS, useUnreadNotice } from "./unread-notice";
 let noticing: boolean | undefined;
 function Row({ unread }: { unread: boolean }) {
   noticing = useUnreadNotice(unread);
-  return null;
+  return createElement(MascotAvatar, { color: "green", state: unread ? "notifying" : "idle", size: 42, animated: noticing });
 }
 
 let host: HTMLDivElement;
@@ -42,6 +43,20 @@ describe("an unread bot's notice", () => {
     show(true);
     wait(60_000);
     expect(noticing).toBe(false);
+  });
+
+  it("moves the row's mascot and shows its badge for the notice, then leaves it alert and still", () => {
+    const mascot = () => host.querySelector("svg")!;
+    show(false);
+    expect(mascot().hasAttribute("data-live")).toBe(false);
+    show(true);
+    expect(mascot().getAttribute("data-mood")).toBe("alert");
+    expect(mascot().hasAttribute("data-live")).toBe(true);
+    expect(mascot().querySelector(".fluffy-badge")).not.toBeNull();
+    wait(UNREAD_NOTICE_MS);
+    expect(mascot().getAttribute("data-mood")).toBe("alert");
+    expect(mascot().hasAttribute("data-live")).toBe(false);
+    expect(mascot().querySelector(".fluffy-badge")).toBeNull();
   });
 
   it("holds still for a bot that was already unread when its row appeared", () => {

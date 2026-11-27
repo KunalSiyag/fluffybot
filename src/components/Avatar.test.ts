@@ -4,51 +4,76 @@ import { describe, expect, it } from "vitest";
 
 import {
   BotAvatar,
-  MausAvatar,
+  MascotAvatar,
   resolveBotAvatarOutcome,
   type BotAvatarProps,
-  type MausAvatarProps,
+  type MascotAvatarProps,
 } from "./Avatar";
-import { MASCOT_BODIES } from "../../shared/mascot-bodies";
+import { FluffyAvatar, type FluffyAvatarProps } from "./FluffyAvatar";
+import { FLUFFY_LOOKS, fluffyTones } from "../../shared/fluffy";
 
-const render = (props: Partial<MausAvatarProps>) =>
-  renderToStaticMarkup(createElement(MausAvatar, { color: "green", animated: false, ...props }));
+const render = (props: Partial<MascotAvatarProps>) =>
+  renderToStaticMarkup(createElement(MascotAvatar, { color: "green", animated: false, ...props }));
 
 const renderBot = (bot: Partial<BotAvatarProps["bot"]>) =>
   renderToStaticMarkup(
     createElement(BotAvatar, { bot: { color: "green", ...bot }, animated: false }),
   );
 
-describe("MausAvatar body", () => {
-  it("wears the cursor when no body is given", () => {
-    expect(render({})).toContain(MASCOT_BODIES.cursor.fit);
+const fluffy = (props: FluffyAvatarProps) =>
+  renderToStaticMarkup(createElement(FluffyAvatar, { color: "green", animated: false, ...props }));
+
+const outlines = (markup: string) => [...markup.matchAll(/ d="([^"]+)"/g)].map((match) => match[1]);
+
+describe("MascotAvatar look", () => {
+  it("is Fluffy when no body is given", () => {
+    expect(outlines(render({}))).toEqual(outlines(fluffy({ look: FLUFFY_LOOKS.cursor })));
   });
 
-  it("wears the body it is given", () => {
-    const markup = render({ bodyId: "star" });
-    expect(markup).toContain(MASCOT_BODIES.star.fit);
+  it("wears the look of the body it is given", () => {
+    const star = outlines(render({ bodyId: "star" }));
+    expect(star).toEqual(outlines(fluffy({ look: FLUFFY_LOOKS.star })));
+    expect(star).not.toEqual(outlines(render({})));
   });
 
-  it("falls back to the cursor for an unknown body", () => {
+  it("falls back to Fluffy for an unknown body", () => {
     // SAFETY: "hexagram" is deliberately not a MascotBodyId, to exercise the runtime fallback for persisted or streamed
     // data.
-    expect(render({ bodyId: "hexagram" as MausAvatarProps["bodyId"] })).toContain(
-      MASCOT_BODIES.cursor.fit,
-    );
+    expect(outlines(render({ bodyId: "hexagram" as MascotAvatarProps["bodyId"] }))).toEqual(outlines(render({})));
   });
 
-  it("paints the body with the per-bot gradient, never a flat black fill", () => {
+  it("paints the tile in the bot's own colour", () => {
+    const [from, to] = fluffyTones("green").tile;
     const markup = render({ bodyId: "circle" });
-    expect(markup).not.toContain('fill="#000000"');
-    expect(markup).not.toContain("{{GRADIENT}}");
-    expect(markup).toContain("url(#");
+    expect(markup).toContain(`stop-color="${from}"`);
+    expect(markup).toContain(`stop-color="${to}"`);
+    expect(render({ bodyId: "circle", color: "chrome" })).not.toContain(`stop-color="${from}"`);
+  });
+
+  it("poses for the state it is in", () => {
+    expect(render({ state: "thinking" })).toContain('data-mood="thinking"');
+    expect(render({ state: "notifying" })).toContain('data-mood="alert"');
+    expect(render({})).toContain('data-mood="idle"');
   });
 });
 
-describe("mascot facial feature colors", () => {
-  it.each(["white", "black"] as const)("uses %s for both eyes and mouth on every body type", (mascotFaceColor) => {
+describe("mascot face colour", () => {
+  const fur = (coat: "snow" | "night") => `stop-color="${fluffyTones("green", coat).furStops[1]}"`;
+
+  it("gives the puppy its night coat for black, and its snow coat otherwise", () => {
+    for (const mascotBody of ["cursor", "star"] as const) {
+      expect(renderBot({ mascotBody, mascotFaceColor: "black" })).toContain(fur("night"));
+      expect(renderBot({ mascotBody, mascotFaceColor: "black" })).not.toContain(fur("snow"));
+      for (const mascotFaceColor of ["white", null, undefined] as const) {
+        expect(renderBot({ mascotBody, mascotFaceColor })).toContain(fur("snow"));
+        expect(renderBot({ mascotBody, mascotFaceColor })).not.toContain(fur("night"));
+      }
+    }
+  });
+
+  it.each(["white", "black"] as const)("uses %s for both eyes and mouth on a Halloween body", (mascotFaceColor) => {
     const ink = mascotFaceColor === "white" ? "#ffffff" : "#000000";
-    for (const mascotBody of ["cursor", "star", "pumpkin", "vampire"] as const) {
+    for (const mascotBody of ["pumpkin", "vampire"] as const) {
       for (const color of ["green", "chrome"] as const) {
         const markup = renderBot({ color, mascotBody, mascotFaceColor });
         expect(markup).toContain(`fill="${ink}"`);
@@ -58,10 +83,9 @@ describe("mascot facial feature colors", () => {
     }
   });
 
-  it("keeps default inks when an override is reset or comes from an older profile", () => {
-    expect(renderBot({ color: "chrome", mascotFaceColor: null })).toContain('stroke="#1E2833"');
+  it("keeps a Halloween body's own ink when an override is reset or comes from an older profile", () => {
     expect(renderBot({ mascotBody: "pumpkin" })).toContain('stroke="#0d0a10"');
-    expect(renderBot({})).toContain('stroke="#ffffff"');
+    expect(renderBot({ mascotBody: "pumpkin", mascotFaceColor: null })).toContain('stroke="#0d0a10"');
   });
 
   it("does not paint features over an uploaded image", () => {

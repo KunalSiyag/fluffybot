@@ -1,8 +1,8 @@
-// Speaks the subset of Boat's v1 API that server/boat.ts uses (docs/dotbox/boat-contract.md) and runs it on GMI Agentbox
-// sandboxes (docs/dotbox/agentbox-api.md), so the server needs only OMB_BOAT_API pointed here and this adapter's token.
+// Speaks the subset of Boat's v1 API that server/boat.ts uses (docs/fluffybot/boat-contract.md) and runs it on GMI Agentbox
+// sandboxes (docs/fluffybot/agentbox-api.md), so the server needs only FLUFFYBOT_BOAT_API pointed here and this adapter's token.
 //
-// Identity lives in Agentbox itself: every sandbox is launched with metadata {dotbox:"1", boat_id, boat_name}, so a
-// restarted adapter rebuilds its map from a metadata-filtered list. Boat's create takes no name and the server names the
+// Identity lives in Agentbox itself: every sandbox is launched with metadata {fluffybot:"1", boat_id, boat_name}, so a
+// restarted adapter rebuilds its map from a metadata-filtered list; a computer marked under an earlier name counts too. Boat's create takes no name and the server names the
 // computer with a PATCH right after, so the Agentbox launch waits for that PATCH; until then the computer only exists here.
 //
 // With snapshots on, a computer's disk outlives GMI's pause retention: it is snapshotted before it sleeps and shortly
@@ -26,6 +26,9 @@ import {
 } from "./client.ts";
 import { AGENTD_SOURCE, AGENTD_VERSION } from "./agentd.ts";
 import { ChannelLost, openAgentChannel, webSocketShell, type AgentChannel, type ShellConnect } from "./shell-channel.ts";
+import { withLegacySandboxCommand } from "../sandbox-commands.ts";
+import { PRODUCT_ID } from "../../shared/brand.ts";
+import { LEGACY_SANDBOX_MARKS, LEGACY_SANDBOX_TEMPLATES } from "../../shared/legacy-names.ts";
 
 const BOAT_ID_ALPHABET = "23456789abcdefghjkmnpqrstuvwxyz";
 const BOAT_ID = /^bx_[23456789abcdefghjkmnpqrstuvwxyz]{8}$/;
@@ -40,9 +43,14 @@ const SNAPSHOT_LIST_TTL_MS = 30_000;
 const SNAPSHOT_DELETE_RETRY_MS = 30_000;
 const SNAPSHOT_DELETE_ATTEMPTS = 10;
 const CHANNEL_RETRY_MS = 60_000;
+const STOPGAP_AGENT_MS = 5 * 60_000;
 /** Bigger files are slow through a PTY (about 1 MB/s), so they go over the data-plane HTTP API. */
 const CHANNEL_READ_MAX_BYTES = 1024 * 1024;
-const AGENTD_PATH = `/tmp/dotbox-agentd-${AGENTD_VERSION}.cjs`;
+const AGENTD_PATH = `/tmp/fluffybot-agentd-${AGENTD_VERSION}.cjs`;
+/** The metadata key (value "1") a bot's computer is launched and snapshotted with, then every key that has marked one. */
+const MARK = PRODUCT_ID;
+const MARKS: readonly string[] = [MARK, ...LEGACY_SANDBOX_MARKS];
+const isMarked = (metadata: Record<string, string>) => MARKS.some((mark) => metadata[mark] === "1");
 
 type SnapshotCalls = Required<Pick<AdapterOptions["client"], "createSnapshot" | "getSnapshot" | "listSnapshots" | "deleteSnapshot">>;
 
@@ -283,9 +291,30 @@ export function createAdapter(options: AdapterOptions) {
   const channelJobs = new Map<string, Promise<void>>();
   const channelRetryAt = new Map<string, number>();
   let agentInfo: Promise<AgentboxAgent> | null = null;
+  let stopgapUntil = 0;
 
+  /**
+   * The agent or Template computers launch from. While the configured one is missing or still building, one under an
+   * earlier name serves, and the configured one is looked up again a few minutes later.
+   */
   const agent = () => {
-    agentInfo ??= client.getAgent(options.agent).catch((error) => {
+    if (agentInfo && stopgapUntil && now() > stopgapUntil) agentInfo = null;
+    agentInfo ??= (async () => {
+      stopgapUntil = 0;
+      try {
+        return await client.getAgent(options.agent);
+      } catch (error) {
+        if (!(error instanceof AgentboxError) || (error.status !== 404 && error.status !== 409)) throw error;
+        for (const name of LEGACY_SANDBOX_TEMPLATES.filter((legacy) => legacy !== options.agent)) {
+          const stopgap = await client.getAgent(name).catch(() => null);
+          if (!stopgap) continue;
+          stopgapUntil = now() + STOPGAP_AGENT_MS;
+          log(`${options.agent} is ${error.status === 404 ? "missing" : "not ready"}; computers launch from ${name} meanwhile`);
+          return stopgap;
+        }
+        throw error;
+      }
+    })().catch((error) => {
       agentInfo = null;
       throw error;
     });
@@ -304,7 +333,7 @@ export function createAdapter(options: AdapterOptions) {
 
   function adopt(sandbox: AgentboxSandbox): { boxId: string; name: string } | null {
     const metadata = metadataOf(sandbox);
-    if (metadata.dotbox !== "1" || !BOAT_ID.test(metadata.boat_id ?? "")) return null;
+    if (!isMarked(metadata) || !BOAT_ID.test(metadata.boat_id ?? "")) return null;
     const boxId = metadata.boat_id;
     if (deleted.has(boxId)) return null;
     const name = metadata.boat_name ?? "";
@@ -319,9 +348,11 @@ export function createAdapter(options: AdapterOptions) {
     if (cached) return cached;
     const inFlight = launching.get(boxId);
     if (inFlight) return inFlight.catch(() => null);
-    const page = await client.listSandboxes({ metadata: { dotbox: "1", boat_id: boxId }, pageSize: 5 });
-    for (const sandbox of page.items) {
-      if (adopt(sandbox)?.boxId === boxId) return known.get(boxId) ?? null;
+    for (const mark of MARKS) {
+      const page = await client.listSandboxes({ metadata: { [mark]: "1", boat_id: boxId }, pageSize: 5 });
+      for (const sandbox of page.items) {
+        if (adopt(sandbox)?.boxId === boxId) return known.get(boxId) ?? null;
+      }
     }
     return null;
   }
@@ -347,7 +378,7 @@ export function createAdapter(options: AdapterOptions) {
     const started = now();
     const job = (async () => {
       try {
-        const result = await runToCompletion(taskId, command, { maxMs: 120_000 });
+        const result = await runToCompletion(taskId, withLegacySandboxCommand(command), { maxMs: 120_000 });
         log(`resume command on ${boxId} finished: ${result.status} exit=${result.exit_code ?? "?"}`);
       } catch (error) {
         log(`resume command on ${boxId} failed: ${error instanceof Error ? error.message : "error"}`);
@@ -415,8 +446,8 @@ export function createAdapter(options: AdapterOptions) {
   async function launch(boxId: string, name: string): Promise<Known> {
     const info = options.snapshotId && options.idc ? null : await agent();
     const idcName = options.idc ?? (typeof info?.idc === "string" ? info.idc : undefined);
-    if (!options.snapshotId && !idcName) throw new HttpError(502, "agentbox_config", "the Agentbox agent has no data center; set DOTBOX_AGENTBOX_IDC");
-    const { taskId } = await client.launch(options.agent, {
+    if (!options.snapshotId && !idcName) throw new HttpError(502, "agentbox_config", "the Agentbox agent has no data center; set FLUFFYBOT_AGENTBOX_IDC");
+    const { taskId } = await client.launch(info?.slug || options.agent, {
       idcName,
       instanceType: options.snapshotId ? undefined : (options.instanceType ?? "gmi.sandbox.small"),
       templateId: typeof info?.id === "string" ? info.id : undefined,
@@ -425,7 +456,7 @@ export function createAdapter(options: AdapterOptions) {
       autoPause: options.autoPause,
       secure: options.secure,
       displayName: name,
-      metadata: { dotbox: "1", boat_id: boxId, boat_name: name },
+      metadata: { [MARK]: "1", boat_id: boxId, boat_name: name },
     });
     const entry = { taskId, name };
     remember(known, boxId, entry);
@@ -447,7 +478,7 @@ export function createAdapter(options: AdapterOptions) {
     const items: AgentboxSnapshot[] = [];
     for (let page = 1; page <= 100; page += 1) {
       const listed = await snapshotCalls.listSnapshots({ page, pageSize: 100 });
-      items.push(...listed.items.filter((snapshot) => snapshot.metadata.dotbox === "1" && BOAT_ID.test(snapshot.metadata.boat_id ?? "")));
+      items.push(...listed.items.filter((snapshot) => isMarked(snapshot.metadata) && BOAT_ID.test(snapshot.metadata.boat_id ?? "")));
       if (!listed.items.length || page * listed.page_size >= listed.total) break;
     }
     items.sort((a, b) => b.createdAt.localeCompare(a.createdAt));
@@ -492,8 +523,8 @@ export function createAdapter(options: AdapterOptions) {
     if (!calls) throw new Error("snapshots are off");
     let snapshot = await calls.createSnapshot(
       entry.taskId,
-      { dotbox: "1", boat_id: boxId, boat_name: entry.name },
-      `dotbox-snapshot-${randomBytes(12).toString("hex")}`,
+      { [MARK]: "1", boat_id: boxId, boat_name: entry.name },
+      `fluffybot-snapshot-${randomBytes(12).toString("hex")}`,
     );
     snapshotList = null;
     const deadline = now() + snapshotWaitMs;
@@ -544,8 +575,8 @@ export function createAdapter(options: AdapterOptions) {
         autoPause: options.autoPause,
         secure: options.secure,
         displayName: name,
-        metadata: { dotbox: "1", boat_id: boxId, boat_name: name },
-        idempotencyKey: `dotbox-restore-${boxId}-${randomBytes(6).toString("hex")}`,
+        metadata: { [MARK]: "1", boat_id: boxId, boat_name: name },
+        idempotencyKey: `fluffybot-restore-${boxId}-${randomBytes(6).toString("hex")}`,
       });
       const entry = { taskId, name };
       remember(known, boxId, entry);
@@ -561,9 +592,12 @@ export function createAdapter(options: AdapterOptions) {
    * a lifetime takes none. */
   async function sweep(): Promise<void> {
     if (!snapshotCalls) return;
-    for (let page = 1; page <= 100; page += 1) {
-      const listed = await client.listSandboxes({ metadata: { dotbox: "1" }, status: ["running"], page, pageSize: 100 });
+    const seen = new Set<string>();
+    for (const mark of MARKS) for (let page = 1; page <= 100; page += 1) {
+      const listed = await client.listSandboxes({ metadata: { [mark]: "1" }, status: ["running"], page, pageSize: 100 });
       for (const item of listed.items) {
+        if (seen.has(item.id)) continue;
+        seen.add(item.id);
         const identity = adopt(item);
         if (!identity || sleepJobs.has(identity.boxId) || sandboxStatus(item) !== "running") continue;
         const detail = await client.getSandbox(item.id);
@@ -583,8 +617,8 @@ export function createAdapter(options: AdapterOptions) {
 
   async function liveBoatIds(): Promise<Set<string>> {
     const live = new Set<string>();
-    for (let page = 1; page <= 100; page += 1) {
-      const listed = await client.listSandboxes({ metadata: { dotbox: "1" }, page, pageSize: 100 });
+    for (const mark of MARKS) for (let page = 1; page <= 100; page += 1) {
+      const listed = await client.listSandboxes({ metadata: { [mark]: "1" }, page, pageSize: 100 });
       for (const item of listed.items) {
         if (boatStateFor(sandboxStatus(item)) !== null) live.add(metadataOf(item).boat_id ?? "");
       }
@@ -727,23 +761,40 @@ export function createAdapter(options: AdapterOptions) {
 
   // ---- routes ----
 
+  /** Computers marked only under an earlier name: none is launched any more, so they are few and listed whole. */
+  async function legacyMarked(): Promise<AgentboxSandbox[]> {
+    const items: AgentboxSandbox[] = [];
+    const seen = new Set<string>();
+    for (const mark of MARKS.slice(1)) for (let page = 1; page <= 100; page += 1) {
+      const listed = await client.listSandboxes({ metadata: { [mark]: "1" }, page, pageSize: 100 });
+      for (const item of listed.items) {
+        if (metadataOf(item)[MARK] === "1" || seen.has(item.id)) continue;
+        seen.add(item.id);
+        items.push(item);
+      }
+      if (!listed.items.length || page * listed.page_size >= listed.total) break;
+    }
+    return items;
+  }
+
   async function listRoute(url: URL, res: ServerResponse) {
     const limit = Math.max(1, Math.min(100, Number(url.searchParams.get("limit")) || 50));
     const cursor = url.searchParams.get("cursor");
     const page = cursor ? Number(cursor) : 1;
     if (!Number.isInteger(page) || page < 1 || page > 10_000) throw new HttpError(400, "invalid_cursor", "invalid cursor");
-    const listed = await client.listSandboxes({ metadata: { dotbox: "1" }, page, pageSize: limit });
+    const listed = await client.listSandboxes({ metadata: { [MARK]: "1" }, page, pageSize: limit });
+    const more = listed.items.length > 0 && page * listed.page_size < listed.total;
+    const items = more ? listed.items : [...listed.items, ...(await legacyMarked())];
     const sandboxes = [];
-    for (const sandbox of listed.items) {
+    for (const sandbox of items) {
       const identity = adopt(sandbox);
       if (!identity) continue;
       if (boatStateFor(sandboxStatus(sandbox)) === null) continue;
       sandboxes.push(boatSandbox(identity.boxId, identity.name, sandbox));
     }
-    const more = listed.items.length > 0 && page * listed.page_size < listed.total;
     if (!more && snapshotCalls) {
       const live = page === 1
-        ? new Set(listed.items.filter((item) => boatStateFor(sandboxStatus(item)) !== null).map((item) => metadataOf(item).boat_id ?? ""))
+        ? new Set(items.filter((item) => boatStateFor(sandboxStatus(item)) !== null).map((item) => metadataOf(item).boat_id ?? ""))
         : await liveBoatIds();
       const listedIds = new Set<string>();
       for (const snapshot of await allSnapshots()) {
@@ -816,7 +867,7 @@ export function createAdapter(options: AdapterOptions) {
         // Agentbox v1 metadata is fixed at launch, so only the launch name can stand.
         throw new HttpError(409, "rename_unsupported", "Agentbox sandboxes cannot be renamed after launch");
       }
-      await client.updateMetadata(entry.taskId, { dotbox: "1", boat_id: boxId, boat_name: name });
+      await client.updateMetadata(entry.taskId, { [MARK]: "1", boat_id: boxId, boat_name: name });
       entry.name = name;
       remember(known, boxId, entry);
     }

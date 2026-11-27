@@ -1,15 +1,19 @@
-// The phc_ token is a write-only public key, safe to ship in the client.
 // posthog-js loads on demand: a static import would put ~240 kB into the startup bundle.
 import type { CaptureResult, PostHog } from "posthog-js";
 import { appVersion } from "@/lib/app-links";
 import { readAdvancedMode } from "@/lib/interface-mode";
 
-const TOKEN = "phc_m2hP39w8y2gLPvHgDvSXAu6xcZ3agjf4ruL56rGcMZEe";
+/** The PostHog project events go to: a phc_ token is a write-only public key, safe to ship in the client. FluffyBot has no
+ * project of its own, so a build names one in VITE_FLUFFYBOT_POSTHOG_TOKEN; without one analytics are off for everyone. */
+function projectToken(): string {
+  const token: unknown = import.meta.env?.VITE_FLUFFYBOT_POSTHOG_TOKEN;
+  return typeof token === "string" ? token.trim() : "";
+}
 
 // Read before init(): an opted-out install must never call posthog.init(), so no request leaves the machine.
-const OPT_OUT_KEY = "omb-analytics-opt-out";
+const OPT_OUT_KEY = "fluffybot-analytics-opt-out";
 // The desktop app's own page is served on whichever of its ports was free, and each port has its own storage.
-const desktopSwitch = () => globalThis.window?.ogb?.desktopAnalytics;
+const desktopSwitch = () => globalThis.window?.fluffybot?.desktopAnalytics;
 
 let client: PostHog | undefined;
 let loading: Promise<void> | undefined;
@@ -19,6 +23,7 @@ let pending: Array<(ph: PostHog) => void> = [];
 let choice: boolean | undefined;
 
 export function analyticsEnabled(): boolean {
+  if (!projectToken()) return false;
   if (choice !== undefined) return choice;
   const desktop = desktopSwitch()?.enabled();
   if (typeof desktop === "boolean") return desktop;
@@ -88,7 +93,7 @@ function start(posthog: PostHog) {
     pending = [];
     return;
   }
-  posthog.init(TOKEN, {
+  posthog.init(projectToken(), {
     api_host: "https://us.i.posthog.com",
     autocapture: false, // never capture clicked-element text (conversation leak)
     capture_pageview: false,
@@ -112,8 +117,8 @@ function start(posthog: PostHog) {
   client = posthog;
   posthog.register({ app_version: appVersion(), surface: analyticsSurface() });
   const platform = pagePlatform();
-  if (!localStorage.getItem("omb-installed")) {
-    localStorage.setItem("omb-installed", new Date().toISOString());
+  if (!localStorage.getItem("fluffybot-installed")) {
+    localStorage.setItem("fluffybot-installed", new Date().toISOString());
     posthog.capture("app_first_open", { platform });
   }
   posthog.capture("app_opened", { platform });
@@ -125,7 +130,7 @@ function pagePlatform() {
   return navigator.userAgent.includes("Electron") ? "desktop" : "browser";
 }
 
-const ACTIVE_DAY_KEY = "omb-analytics-active-day";
+const ACTIVE_DAY_KEY = "fluffybot-analytics-active-day";
 const ACTIVE_CHECK_MS = 10 * 60_000;
 
 function localDay(now = new Date()): string {
@@ -188,7 +193,7 @@ export function withoutLocation(event: CaptureResult | null): CaptureResult | nu
 }
 
 export function analyticsSurface(): "local" | "server" {
-  return globalThis.window?.ogb?.environments ? "local" : "server";
+  return globalThis.window?.fluffybot?.environments ? "local" : "server";
 }
 
 function whenReady(call: (ph: PostHog) => void) {
@@ -201,7 +206,7 @@ export function track(event: string, props?: Record<string, unknown>) {
   whenReady((ph) => ph.capture(event, props));
 }
 
-const GATE_KEY = "omb-email-gate";
+const GATE_KEY = "fluffybot-email-gate";
 export function emailGateDone(): boolean {
   return Boolean(localStorage.getItem(GATE_KEY));
 }

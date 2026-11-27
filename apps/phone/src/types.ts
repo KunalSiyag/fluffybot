@@ -1,5 +1,3 @@
-export const SESSION_STORAGE_KEY = "dotbox.session.v1";
-
 export interface Session {
   origin: string;
   token: string;
@@ -32,8 +30,11 @@ export interface Bot {
   threadId: string;
   mainThreadId?: string;
   name: string;
+  /** A short role shown next to the name. */
   title: string;
   description?: string;
+  /** The bot's instructions: in its context on every turn, and refined by the bot itself as it learns. */
+  soul?: string;
   color: string;
   mascotBody?: string | null;
   mascotFaceColor?: string | null;
@@ -45,6 +46,7 @@ export interface Bot {
   busy?: boolean;
   activity?: BotActivity;
   notifications?: boolean;
+  fallbackOnFailure?: boolean;
   pinned?: boolean;
   hidden?: boolean;
   chiefOfStaff?: boolean;
@@ -123,7 +125,16 @@ export interface OptionCard {
   tool?: string;
   allowKey?: string;
   fixedOptions?: boolean;
+  /** The change applied without waiting for an answer. */
   autoApplied?: boolean;
+  undone?: boolean;
+  /** A change a bot made to a profile (shared/profile-request.ts); `undo` is present while it can be undone. */
+  profileRequest?: {
+    targetName?: string;
+    reason?: string;
+    changes?: { name?: string; title?: string; description?: string; soul?: string };
+    undo?: { appliedRevision: string };
+  };
 }
 
 export type MessageAttachment =
@@ -135,9 +146,15 @@ export type StepActivity = "write" | "edit" | "command" | "web" | "read" | "fetc
 
 export interface LiveStep { activity: StepActivity; target: string; detail?: string }
 
+export interface TurnRecovery {
+  kind: "model" | "safe-request" | "tools" | "context" | "restart";
+  keep?: { instanceId: string; model: string };
+}
+
 export interface ToolCall {
   name: string;
   ok?: boolean;
+  recovery?: TurnRecovery;
   spoken?: string;
   summary?: string;
   input?: string;
@@ -170,6 +187,54 @@ export interface Message {
   channelMode?: "chat" | "goal";
   queueId?: string;
   goalRun?: GoalRun;
+  connector?: ConnectorCardData;
+  secret?: SecretCardData;
+  signIn?: SignInCardData;
+}
+
+/** A Composio app, or ("mcp") an MCP server, the bot needs signed in. */
+export interface ConnectorCardData {
+  source?: "composio" | "mcp";
+  slug: string;
+  label: string;
+  description: string;
+  status: "required" | "authorizing" | "connected" | "failed";
+  error?: string;
+  dismissed?: boolean;
+  superseded?: boolean;
+  resumed?: boolean;
+  stopped?: boolean;
+}
+
+/** A key the bot asks for; target "customSecret" is one the bot named, saved only for it. */
+export interface SecretCardData {
+  target: string;
+  label: string;
+  description: string;
+  placeholder: string;
+  helpUrl: string;
+  reason?: string;
+  provided?: boolean;
+  dismissed?: boolean;
+  superseded?: boolean;
+  resumed?: boolean;
+  stopped?: boolean;
+  error?: string;
+}
+
+/** The bot asks the person to sign in to a site in the place it works. */
+export interface SignInCardData {
+  url: string;
+  site: string;
+  reason?: string;
+  place: string;
+  done?: boolean;
+  answeredInChat?: boolean;
+  cancelled?: boolean;
+  superseded?: boolean;
+  resumed?: boolean;
+  stopped?: boolean;
+  error?: string;
 }
 
 export interface GoalRun {

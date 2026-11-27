@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import { afterEach, describe, expect, it } from "vitest";
 
-import { APP_POINT_SOURCE, POINT_ENDED_METHOD, POINT_LIMITS, POINTED_METHOD, pointedLabel, pointMessage, readPointEvent } from "./point.ts";
+import { APP_POINT_SOURCE, POINT_ENDED_METHOD, POINT_LIMITS, POINTED_METHOD, pointedLabel, pointMessage, pointMessages, readPointEvent } from "./point.ts";
 
 const frame = { name: "the page's window" };
 const pick = (params: Record<string, unknown>) => ({ jsonrpc: "2.0", method: POINTED_METHOD, params });
@@ -14,6 +14,21 @@ describe("readPointEvent", () => {
     expect(readPointEvent({ source: null, data: pick(PART) }, frame)).toBeNull();
     expect(readPointEvent({ source: frame, data: pick(PART) }, null)).toBeNull();
     expect(readPointEvent({ source: frame, data: { jsonrpc: "2.0", method: POINT_ENDED_METHOD, params: {} } }, frame)).toEqual({ kind: "ended" });
+  });
+
+  it("takes a pick and its end from a frame an older server made, which names them the old way", () => {
+    for (const name of ["dotbox", "mausbot"]) {
+      expect(readPointEvent({ source: frame, data: { jsonrpc: "2.0", method: `${name}/pointed`, params: PART } }, frame)).toEqual({ kind: "pointed", part: PART });
+      expect(readPointEvent({ source: frame, data: { jsonrpc: "2.0", method: `${name}/point-ended`, params: {} } }, frame)).toEqual({ kind: "ended" });
+      expect(readPointEvent({ source: { name: "another window" }, data: { jsonrpc: "2.0", method: `${name}/pointed`, params: PART } }, frame)).toBeNull();
+    }
+    expect(readPointEvent({ source: frame, data: { jsonrpc: "2.0", method: "other/pointed", params: PART } }, frame)).toBeNull();
+  });
+
+  it("asks for point mode under the current name first, then every older one", () => {
+    expect(pointMessages(true).map((message) => message.method)).toEqual(["fluffybot/point", "dotbox/point", "mausbot/point"]);
+    expect(pointMessages(true)[0]).toEqual(pointMessage(true));
+    expect(pointMessages(false).every((message) => message.params.on === false)).toBe(true);
   });
 
   it("drops a malformed pick and clips what the page says", () => {
@@ -75,7 +90,7 @@ describe("the page's point script", () => {
     say(pointMessage(true));
     expect(document.documentElement.style.cursor).toBe("crosshair");
     pro.dispatchEvent(new PointerEvent("pointermove", { bubbles: true }));
-    expect(document.querySelector("[data-mausbot-point]")).not.toBeNull();
+    expect(document.querySelector("[data-fluffybot-point]")).not.toBeNull();
     const event = new MouseEvent("click", { bubbles: true, cancelable: true });
     pro.dispatchEvent(event);
     expect(event.defaultPrevented).toBe(true);
@@ -83,6 +98,17 @@ describe("the page's point script", () => {
     expect(document.documentElement.style.cursor).toBe("");
     click(pro);
     expect(posted).toHaveLength(1);
+  });
+
+  it("turns on for a host that asks the old way, and answers under the current name", () => {
+    const { say } = boot();
+    say({ jsonrpc: "2.0", method: "mausbot/point", params: { on: true } });
+    expect(document.documentElement.style.cursor).toBe("crosshair");
+    for (const message of pointMessages(false)) say(message);
+    expect(document.documentElement.style.cursor).toBe("");
+    for (const message of pointMessages(true)) say(message);
+    click(document.querySelectorAll("button")[1]!);
+    expect(posted).toEqual([pick({ tag: "button", role: "button", text: "Choose Pro", selector: "#plans > div[data-name=\"Pro\"] > button", html: "<button>Choose Pro</button>" })]);
   });
 
   it("names a keyed part by its key, and Escape ends point mode with word to the parent", () => {

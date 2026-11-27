@@ -10,19 +10,19 @@ if [ "$(podman info --format '{{.Host.Security.Rootless}}')" != true ]; then
 fi
 systemctl --user enable --now podman.socket >/dev/null
 if [ ! -f .env ]; then
-    data_root="$HOME/openmausbot/data"
+    data_root="$HOME/fluffybot/data"
     mkdir -p "$data_root"
     chmod 700 "$data_root"
     umask 077
     cat > .env <<EOF
-COMPOSE_PROJECT_NAME=openmausbot-podman
-OMB_DATA_ROOT=$data_root
+COMPOSE_PROJECT_NAME=fluffybot-podman
+FLUFFYBOT_DATA_ROOT=$data_root
 PODMAN_SOCKET=/run/user/$(id -u)/podman/podman.sock
-OMB_PORT=8799
-OMB_WEBHOOK_PORT=8800
-OMB_HTTP_PORT=8080
-OMB_PUBLIC_URL=http://localhost:8080
-OMB_HTTPS_HOST=https-disabled.invalid
+FLUFFYBOT_PORT=8799
+FLUFFYBOT_WEBHOOK_PORT=8800
+FLUFFYBOT_HTTP_PORT=8080
+FLUFFYBOT_PUBLIC_URL=http://localhost:8080
+FLUFFYBOT_HTTPS_HOST=https-disabled.invalid
 ENGINES=
 EOF
 fi

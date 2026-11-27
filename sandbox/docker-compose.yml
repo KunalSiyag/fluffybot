@@ -1,9 +1,9 @@
-# Local test of the Dotbox sandbox. Live view: http://127.0.0.1:6080/ (localhost only).
+# Local test of the FluffyBot sandbox. Live view: http://127.0.0.1:6080/ (localhost only).
 services:
-  dotbox-sandbox:
+  fluffybot-sandbox:
     build: .
-    image: dotbox-sandbox:dev
-    container_name: dotbox-sandbox
+    image: fluffybot-sandbox:dev
+    container_name: fluffybot-sandbox
     shm_size: "1gb"
     ports:
       - "127.0.0.1:6080:6080"
@@ -11,5 +11,5 @@ services:
       SCREEN_GEOMETRY: "${SCREEN_GEOMETRY:-1440x900x24}"
       VNC_PASSWORD: "${VNC_PASSWORD:-}"
       VNC_VIEW_ONLY: "${VNC_VIEW_ONLY:-0}"
-      DOTBOX_CHROME_SANDBOX: "${DOTBOX_CHROME_SANDBOX:-auto}"
+      FLUFFYBOT_CHROME_SANDBOX: "${FLUFFYBOT_CHROME_SANDBOX:-auto}"
     restart: unless-stopped

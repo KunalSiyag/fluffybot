@@ -146,8 +146,8 @@ export function attachUpdaterWindow(mainWindow) {
 
 /** `signals` (quietSignals): what tells a quiet moment; without them a downloaded update installs only on Restart or quit. */
 export function startUpdater(signals = null) {
-  // electron-builder.yml publishes to the upstream repository: Dotbox installs its updates only once told to.
-  if (!app.isPackaged || process.env.DOTBOX_AUTO_UPDATE !== "1") {
+  // electron-builder.yml publishes to the upstream repository: FluffyBot installs its updates only once told to.
+  if (!app.isPackaged || process.env.FLUFFYBOT_AUTO_UPDATE !== "1") {
     updaterCoordinator = null;
     setState({ status: "idle" });
     return;

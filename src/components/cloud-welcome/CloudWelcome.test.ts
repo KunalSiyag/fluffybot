@@ -37,7 +37,7 @@ import { CloudWelcome, sentHere } from "./CloudWelcome";
 import { CLOUD_SETUP_MOVE_SKIPPED, CLOUD_WELCOME_DONE, CLOUD_WELCOME_SHOWN as SHOWN, welcomeStepHint } from "@/lib/cloud-setup";
 import { resetCloudWelcome, useCloudWelcome } from "@/lib/cloud-welcome";
 
-const CLOUD = { name: "Studio Cloud", origin: "https://omb-u-1a2b3c4d5e6f.fly.dev" };
+const CLOUD = { name: "Studio Cloud", origin: "https://fluffybot-u-1a2b3c4d5e6f.fly.dev" };
 const quiet: CloudSendNotice = { ready: true, bots: [], updatedBots: [], skills: 0, logins: 0, onePassword: false, settings: 0, signature: "", dismissed: false, running: false, last: null, whole: null };
 const claude = { instanceId: "claude", driverKind: "claudeAgent", displayName: "Claude", access: "subscription", authentication: { method: "paste-code" }, snapshot: { state: "available", authenticated: false }, models: { default: "", options: [] } };
 const codex = { ...claude, instanceId: "codex", driverKind: "codex", displayName: "Codex" };
@@ -82,11 +82,11 @@ beforeEach(() => {
     if (patch.onboarding) return { ...fixture.state.config, onboarding: { ...fixture.state.config.onboarding, ...patch.onboarding } };
     throw new Error(`unexpected ${path}`);
   });
-  window.ogb = {
+  window.fluffybot = {
     platform: "darwin", cloudPlan: { state: vi.fn() },
     cloudSendPage: { notice: vi.fn().mockResolvedValue(quiet), dismiss: vi.fn(), onNotice: vi.fn(() => () => {}) },
     workspaces: { state: vi.fn().mockResolvedValue({ local: false, name: "Studio Cloud", origin: CLOUD.origin }), menu: vi.fn() },
-  } as unknown as typeof window.ogb;
+  } as unknown as typeof window.fluffybot;
   host = document.createElement("div");
   document.body.append(host);
   root = createRoot(host);
@@ -94,7 +94,7 @@ beforeEach(() => {
 afterEach(() => {
   flushSync(() => root.unmount());
   host.remove();
-  delete window.ogb;
+  delete window.fluffybot;
   vi.unstubAllGlobals();
 });
 
@@ -104,7 +104,7 @@ describe("CloudWelcome", () => {
     render();
     await vi.waitFor(() => expect(text()).toContain("What should Studio Cloud start with?"));
     expect(text()).toContain("Welcome to Studio Cloud");
-    expect(text()).toContain("Bots on your computer come here by themselves from the Dotbox app.");
+    expect(text()).toContain("Bots on your computer come here by themselves from the FluffyBot app.");
     expect(host.querySelector('[data-bring-choice="fresh"]')).not.toBeNull();
     expect(host.querySelector("[data-bring-desktop]"), "this is the desktop app already").toBeNull();
     expect(host.querySelector("[data-bring-update]")).toBeNull();
@@ -119,9 +119,9 @@ describe("CloudWelcome", () => {
 
   it("in an older app that still copies by hand, says to update it to bring the bots here by itself", async () => {
     fixture.state.bots = [fixture.state.bots[0]];
-    window.ogb = { ...window.ogb!, cloudMove: {} } as unknown as typeof window.ogb;
+    window.fluffybot = { ...window.fluffybot!, cloudMove: {} } as unknown as typeof window.fluffybot;
     render();
-    await vi.waitFor(() => expect(host.querySelector("[data-bring-update]")?.textContent).toBe("Update Dotbox to bring your bots here by itself."));
+    await vi.waitFor(() => expect(host.querySelector("[data-bring-update]")?.textContent).toBe("Update FluffyBot to bring your bots here by itself."));
     expect([...host.querySelectorAll("button")].some((node) => node.textContent?.startsWith("Copy"))).toBe(false);
   });
 
@@ -150,7 +150,7 @@ describe("CloudWelcome", () => {
   });
 
   it("outside the desktop app, tells the same from the bots and rooms the Cloud shows", () => {
-    delete window.ogb;
+    delete window.fluffybot;
     fixture.state = { ...fixture.state, bots: [...fixture.state.bots, { id: "b3", threadId: "t3", name: "Rex" }] };
     render();
     expect(text()).toContain("Your bots are already here");
@@ -189,7 +189,7 @@ describe("CloudWelcome", () => {
   });
 
   it("in a desktop app connected to another server as its client, offers no copy from here either", () => {
-    window.ogb = { ...window.ogb!, remoteClient: { active: true } } as unknown as typeof window.ogb;
+    window.fluffybot = { ...window.fluffybot!, remoteClient: { active: true } } as unknown as typeof window.fluffybot;
     fixture.state.bots = [fixture.state.bots[0]];
     render();
     expect(text()).toContain("Open the desktop app to bring your bots from your computer.");
@@ -197,7 +197,7 @@ describe("CloudWelcome", () => {
   });
 
   it("outside the desktop app, starts fresh and says where the copy is", () => {
-    delete window.ogb;
+    delete window.fluffybot;
     fixture.state.bots = [fixture.state.bots[0]];
     render();
     expect(text()).toContain("Welcome to My Cloud");
@@ -284,20 +284,20 @@ describe("CloudWelcome", () => {
     render();
     await vi.waitFor(() => expect(text()).toContain("Welcome to Studio Cloud"));
     const folders = host.querySelector('[data-welcome-files="folders"]')!;
-    expect(folders.textContent).toContain("Bots on Studio Cloud use the files on this computer by themselves while it's awake and Dotbox is open. There's nothing to set up.");
+    expect(folders.textContent).toContain("Bots on Studio Cloud use the files on this computer by themselves while it's awake and FluffyBot is open. There's nothing to set up.");
     expect(folders.querySelector("button")).toBeNull();
   });
 
   it("from a browser, or on a Team Cloud, the folders card says the desktop app shares folders through Files", async () => {
     fixture.state.config.onboarding = { ...EMPTY_ONBOARDING, hintsSeen: [welcomeStepHint("bring"), welcomeStepHint("engine")] };
     const desktopText = "Bots on Studio Cloud can read folders you share from your computer, even when it's off. Share them from the desktop app, under Files.";
-    delete (window.ogb as Record<string, unknown>).cloudPlan;
+    delete (window.fluffybot as Record<string, unknown>).cloudPlan;
     render();
     await vi.waitFor(() => expect(text()).toContain("Welcome to Studio Cloud"));
     expect(host.querySelector('[data-welcome-files="folders"]')?.textContent).toContain(desktopText);
     flushSync(() => root.unmount());
     root = createRoot(host);
-    (window.ogb as Record<string, unknown>).cloudPlan = { state: vi.fn() };
+    (window.fluffybot as Record<string, unknown>).cloudPlan = { state: vi.fn() };
     fixture.state.config.team = { id: "t-acme", name: "Acme" };
     render();
     await vi.waitFor(() => expect(text()).toContain("Welcome to Studio Cloud"));
@@ -341,7 +341,7 @@ describe("CloudWelcome", () => {
     const withSend = (value: CloudSendNotice | null) => {
       const page = { notice: vi.fn().mockResolvedValue(value), dismiss: vi.fn(),
         onNotice: vi.fn((listener: (next: CloudSendNotice) => void) => { pushNotice = listener; return () => {}; }) };
-      window.ogb = { ...window.ogb!, cloudSendPage: page } as unknown as typeof window.ogb;
+      window.fluffybot = { ...window.fluffybot!, cloudSendPage: page } as unknown as typeof window.fluffybot;
       return page;
     };
     const rail = () => host.querySelector('[data-welcome-rail="bring"]')!;

@@ -135,7 +135,7 @@ const handOn = (job: string) => [
   { key: `${job}-L-DONE`, match: [SETTLED, `${job}-JOB`], reply: `${job}-L-DONE: Ledger is done.` },
 ];
 const askWithCard = (job: string) => ({ key: `${job}-B`, match: [`${job}-BRIEF`], timeoutMs: 120_000,
-  steps: [{ server: "ogb", tool: "ask_user", arguments: { question: QUESTION, choices: CHOICES }, capture: { answer: "([\\s\\S]+)" } }],
+  steps: [{ server: "fluffybot", tool: "ask_user", arguments: { question: QUESTION, choices: CHOICES }, capture: { answer: "([\\s\\S]+)" } }],
   reply: `${job}-B: Done with: {{answer}}` });
 
 it("asks Cleo a decision with set answers as a card in Ledger's chat and a copy in her inbox, and a tap there answers Ledger, who carries on", async () => {
@@ -160,7 +160,7 @@ it("asks Cleo a decision with set answers as a card in Ledger's chat and a copy 
   const answered = await team.as(cleo, "POST", `/api/threads/${inbox}/respond`, { requestId: row.card!.requestId, behavior: "answer", message: CHOICES[0] });
   expect(answered.status, JSON.stringify(answered.body)).toBe(200);
   await until(async () => (await messages(work)).some((line) => line.role === "bot" && line.text === `QC1-B: Done with: ${CHOICES[0]}`));
-  expect(told(ledger.id, "QC1-B"), "the envelope offered the card tool for set answers, by the name Claude calls it").toContain("ask it with mcp__ogb__ask_user, not show_widget");
+  expect(told(ledger.id, "QC1-B"), "the envelope offered the card tool for set answers, by the name Claude calls it").toContain("ask it with mcp__fluffybot__ask_user, not show_widget");
   await until(async () => (await messages(inbox)).some((line) => line.text === "QC1-L-DONE: Ledger is done."));
   expect((await messages(work)).find((line) => line.id === row.id)!.card).toMatchObject({ answered: "answer", answeredText: CHOICES[0] });
   expect((await messages(inbox)).find((line) => line.id === copy.id)!.card, "the copy follows").toMatchObject({ answered: "answer" });
@@ -186,7 +186,7 @@ it("takes Cleo's own words in Ledger's chat as the answer to the card Ledger wai
 }, hostTimeout(150_000));
 
 it("turns Ledger's NEEDS INPUT question into the same card with a reply field, in its chat and in Cleo's inbox, and her reply there answers Ledger", async () => {
-  script(scout.id, ...handOn("QC3"), { key: "QC3-L-ASKED", match: ["stopped on a question for", "[Dotbox question from @Ledger", "QC3-JOB"], reply: "QC3-L-ASKED" });
+  script(scout.id, ...handOn("QC3"), { key: "QC3-L-ASKED", match: ["stopped on a question for", "[FluffyBot question from @Ledger", "QC3-JOB"], reply: "QC3-L-ASKED" });
   script(ledger.id,
     { key: "QC3-B2", match: ["QC3-BRIEF", "The person answered"], reply: "QC3-B2: Done, the new footer text is in." },
     { key: "QC3-B", match: ["QC3-BRIEF"], reply: `Checked: the footer text still uses the old template.\nNEEDS INPUT: ${OPEN}` });
@@ -215,7 +215,7 @@ it("turns Ledger's NEEDS INPUT question into the same card with a reply field, i
 }, hostTimeout(150_000));
 
 it("closes the open question as stopped when Cleo stops Ledger's work, in its chat and in her inbox", async () => {
-  script(scout.id, ...handOn("QC4"), { key: "QC4-L-ASKED", match: ["stopped on a question for", "[Dotbox question from @Ledger", "QC4-JOB"], reply: "QC4-L-ASKED" });
+  script(scout.id, ...handOn("QC4"), { key: "QC4-L-ASKED", match: ["stopped on a question for", "[FluffyBot question from @Ledger", "QC4-JOB"], reply: "QC4-L-ASKED" });
   script(ledger.id, { key: "QC4-B", match: ["QC4-BRIEF"], reply: `Checked.\nNEEDS INPUT: ${OPEN}` });
   const sinceQC4 = Date.now();
   await say(scout, inbox, "QC4-JOB: Have Ledger check the welcome text.");

@@ -11,11 +11,11 @@ dist-server
 .DS_Store
 *.tsbuildinfo
 electron/resources/speech-helper
-electron/resources/OpenMausBot Speech.app
+electron/resources/FluffyBot Speech.app
 # stale helper from the removed Teach a skill recorder
-electron/resources/OpenMausBot Recorder.app
+electron/resources/FluffyBot Recorder.app
 release
-.omb-scratch
+.fluffybot-scratch
 .wrangler/
 .dev.vars
 .dev.vars.*
@@ -41,7 +41,7 @@ deploy/podman/.env.*
 !deploy/podman/.env.example
 /.env
 
-# Dotbox
+# FluffyBot
 .env.*
 !.env.example
 !deploy/**/.env.example

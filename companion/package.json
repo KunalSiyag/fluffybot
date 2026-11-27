@@ -1,11 +1,11 @@
 {
-  "name": "@openmausbot/companion",
+  "name": "@fluffybot/companion",
   "version": "0.1.0",
   "private": true,
-  "description": "A sidecar that lets a paired phone reach an unmodified Dotbox harness",
+  "description": "A sidecar that lets a paired phone reach an unmodified FluffyBot harness",
   "type": "module",
   "bin": {
-    "openmausbot-companion": "./src/index.ts"
+    "fluffybot-companion": "./src/index.ts"
   },
   "engines": {
     "node": ">=24"

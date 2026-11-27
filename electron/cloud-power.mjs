@@ -2,9 +2,11 @@
 // app's background work (Files, lending) never calls My Cloud while the Admin says it sleeps, nor after My Cloud
 // answered that it is going to sleep. Without the session's `cloud.power` and without such an answer, nothing here acts.
 
-export const CLOUD_POWER_HEADER = "x-omb-cloud-power";
+import { readProductHeader, withLegacyHeaders } from "./product-headers.generated.mjs";
+
+export const CLOUD_POWER_HEADER = "x-fluffybot-cloud-power";
 /** The home never counts a request with this header as the person using My Cloud. */
-export const BACKGROUND_HEADERS = Object.freeze({ "x-omb-background": "1" });
+export const BACKGROUND_HEADERS = Object.freeze(withLegacyHeaders({ "x-fluffybot-background": "1" }));
 /** Longer than the home's own "going to sleep" state (120 s): a sleep that never came stops holding work back. */
 export const ASLEEP_HOLD_MS = 150_000;
 export const SIGNED_IN_MS = 5_000;
@@ -20,7 +22,8 @@ export class CloudAsleepError extends Error {
 }
 
 /** My Cloud's answer to a held or new background call while it goes to sleep. */
-export const asleepAnswer = response => response?.status === 503 && response.headers?.get?.(CLOUD_POWER_HEADER) === "asleep";
+export const asleepAnswer = response => response?.status === 503 && typeof response.headers?.get === "function" &&
+  readProductHeader(response.headers, CLOUD_POWER_HEADER) === "asleep";
 
 /** `power()`: the Admin's last word (`{ state, since, sleeps }`) or null. `wanted()`: background work waits for My Cloud. */
 export function createCloudPowerGate({ power = () => null, wanted = () => true, now = Date.now, holdMs = ASLEEP_HOLD_MS, setTimer = setTimeout, clearTimer = clearTimeout } = {}) {

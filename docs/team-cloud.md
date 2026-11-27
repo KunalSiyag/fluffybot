@@ -1,7 +1,7 @@
 # Team Clouds: the `team` role and the audience rule
 
 A **Team Cloud** is one Cloud machine several people use: the shared home of a team's bots. The Admin
-(openmaus-cloud, `docs/team-cloud.md` there) makes it, invites people and signs each person's pairing. This page is the
+(the hosted cloud's account service, which is not part of this repository) makes it, invites people and signs each person's pairing. This page is the
 machine's side: what the `team` role changes against a My Cloud ([cloud-pro.md](cloud-pro.md)), and the one rule that
 keeps people apart on it. The bot box ([bot-box.md](bot-box.md)) is what makes that rule hold against a bot with a shell.
 
@@ -66,7 +66,7 @@ keeps people apart on it. The bot box ([bot-box.md](bot-box.md)) is what makes t
 
 ## Rules
 
-The team's rules live on the Admin (openmaus-cloud `docs/team-cloud.md` "Rules"): one document, `{ schema: 1, limits }`, that
+The team's rules live on the Admin: one document, `{ schema: 1, limits }`, that
 only restricts. `server/cloud-team-policy.ts` fetches it at boot, every 5 minutes and when the Admin's signed `POST
 /api/cloud/team/policy-changed` nudges it, signed with the bootstrap secret (`POST /api/cloud/machines/team-policy`), and each
 request reports the fingerprint in force here. A change applies without a restart.
@@ -93,23 +93,23 @@ request reports the fingerprint in force here. A change applies without a restar
 
 ## The role
 
-`OMB_CLOUD_ROLE=team` with `OMB_CLOUD_TEAM_ID` (the Admin's id) and `OMB_CLOUD_TEAM_NAME` (1 to 80 characters), beside
-the usual Cloud home contract (`OMB_CLOUD_MACHINE_ID`, `OMB_CLOUD_ADMIN_URL`, `OMB_CLOUD_BOOTSTRAP_SECRET`,
-`OMB_PUBLIC_URL`). Everything else is a Cloud home: the signed routes (`/api/cloud/pairing`, `/api/cloud/health`,
-`/api/cloud/power`, `/api/cloud/box`), the launcher, the box, the broker, `OMB_CLOUD_EXPORT_ONLY=1`.
+`FLUFFYBOT_CLOUD_ROLE=team` with `FLUFFYBOT_CLOUD_TEAM_ID` (the Admin's id) and `FLUFFYBOT_CLOUD_TEAM_NAME` (1 to 80 characters), beside
+the usual Cloud home contract (`FLUFFYBOT_CLOUD_MACHINE_ID`, `FLUFFYBOT_CLOUD_ADMIN_URL`, `FLUFFYBOT_CLOUD_BOOTSTRAP_SECRET`,
+`FLUFFYBOT_PUBLIC_URL`). Everything else is a Cloud home: the signed routes (`/api/cloud/pairing`, `/api/cloud/health`,
+`/api/cloud/power`, `/api/cloud/box`), the launcher, the box, the broker, `FLUFFYBOT_CLOUD_EXPORT_ONLY=1`.
 
 What the role turns off: the personal settlement (`cloud-owner.ts`: no session is revoked at boot, no owner key, no
 earlier-owner adoption), lending a Mac (nobody's Mac serves a team), the guest confinement of a My Cloud (a member's turn
 runs at the bot's own level inside the box; only what came in from outside, a webhook, runs confined), and the "only the
 owner" card rule (whoever started a conversation, or an Admin, answers its cards, as on a hosted workspace).
 
-`OMB_CLOUD_TEAM_LANGUAGE` (optional, one of the app's locales: `de`, `pt-br`…) is the team's default language, set on
+`FLUFFYBOT_CLOUD_TEAM_LANGUAGE` (optional, one of the app's locales: `de`, `pt-br`…) is the team's default language, set on
 the Admin's Team admin → Settings. It is this server's language while its own settings set none (the app's words and the
 language new bots start in); a value that isn't a locale is ignored, never refused.
 
 ## Team admin: the Admin's signed read
 
-The Admin's Team admin pages (openmaus-cloud docs/team-cloud.md "Team admin") show a team's Super admin and Admins what
+The Admin's Team admin pages show a team's Super admin and Admins what
 this server shares with every bot. It exists only on a Team Cloud.
 
 - `GET /api/cloud/team/admin`, signed like `/api/cloud/health` → `{ v: 1, apps: { available, services: [{ slug, status,
@@ -136,7 +136,7 @@ this server shares with every bot. It exists only on a Team Cloud.
 
 Every app (a Composio toolkit) and MCP server has a scope. `team`, the default and what every connection made before this
 is, is one connection an Admin makes and every turn uses. `person` is one connection per member, made by that member on
-their team page in MausBot Cloud (the Admin's Cloud page calls the routes below as them).
+their team page in the hosted cloud (the Admin's Cloud page calls the routes below as them).
 
 - **Who gets a member's own connection.** Only a turn that acts for them (server/host/acting-person.ts), read from the
   harness's records, and only in a chat that is theirs alone, where nobody else reads what their connection brings back.
@@ -188,7 +188,7 @@ mcp: { <name>: [address] } }`: who has connected each, never with what.
 The Admin signs the usual pairing body with two more fields:
 
 ```json
-{ "label": "OpenMausBot app (Team Cloud)", "ttlSeconds": 300,
+{ "label": "FluffyBot app (Team Cloud)", "ttlSeconds": 300,
   "team": { "id": "<team id>", "name": "Acme" },
   "member": { "email": "mira@example.com", "role": "owner" | "admin" | "member" } }
 ```
@@ -215,7 +215,7 @@ the Admin (404). A session is also kept only across a clean restart.
 /api/cloud/team/member-left` with `{ "email": "<address>" }`, signed with its body like the sleep request (400
 `invalid_member` for a bad address; only on a Team Cloud). The machine then deletes what was that person's alone and
 answers `{ ok, chats, layers, sessions, files, browsers, bots }`: every session and phone of theirs and any open code of
-theirs end at once; their own MausBot is deleted as the app deletes a bot, with its chats and notes (`bots`, its chats
+theirs end at once; their own Fluffy (the helper bot) is deleted as the app deletes a bot, with its chats and notes (`bots`, its chats
 counted in `chats`), and should they join again they get a new one; their private chats with every bot are deleted as
 the app deletes a conversation (messages, notifications, follow-ups, a running turn stopped first), with the uploaded
 files only those chats used and every file they uploaded that nothing uses (a file they took off a message before
@@ -321,7 +321,7 @@ routes.
 **Each Chrome in a box.** On a Team Cloud with the bot box on, the Chrome launcher agent-browser runs starts every
 Chrome inside bubblewrap (`net: "shared"`, as the browser's own gate filters its traffic): the system read-only, private
 `/tmp` (its HOME), the seccomp filter, and of the disk only the profile it was started on (`--user-data-dir`). A file a
-turn uploads is linked into that profile's `omb-uploads/` first. The agent-browser daemon itself stays outside: it
+turn uploads is linked into that profile's `fluffybot-uploads/` first. The agent-browser daemon itself stays outside: it
 holds the session's saved-state key and talks to the server's runtime by its own socket and pid files.
 
 On a My Cloud and on a desktop there is one person: every audience is the team's, every layer is the bot's own folder,
@@ -397,7 +397,7 @@ allow, folders), where it runs, its department, whom it answers to or directs, c
   current member of the team (an older list's address or `@domain` may stay), and the owner is never stored. The bot's
   `visibility` follows in the same write (everyone when everyone may at least view it, else the owner and the people
   added), so every rule of the audience rule above that reads who sees a bot holds unchanged. A new team bot is
-  Everyone · Can chat. A member's own MausBot stays theirs alone, as before.
+  Everyone · Can chat. A member's own Fluffy stays theirs alone, as before.
 - **Before levels.** A bot whose sharing was never set is read from its visibility, exactly as it was: everyone →
   Everyone · Can chat; admins only → Only people added (admins still edit); a list of addresses → those people · Can
   chat. Nothing is rewritten on disk; the first change in the Share dialog stores the sharing. An older app's
@@ -417,7 +417,7 @@ allow, folders), where it runs, its department, whom it answers to or directs, c
   dialog on a team; the conversation's copy and download sit under the ⋯ of its header. Someone who can only view a bot sees "You
   can view Payroll, not chat with it." where the composer would be (and in a room with that bot), opens its main chat
   rather than a new one of their own, and is offered no New conversation. Off a team none of this shows.
-- **Bot access** (its own Settings page, for a team's admins): one row per team bot (each person's own MausBot stays
+- **Bot access** (its own Settings page, for a team's admins): one row per team bot (each person's own Fluffy stays
   out) with its owner, what everyone gets and the faces of those with their own access; a row opens that bot's Share
   dialog. By person lists each User, and opening one shows their bots with the same level menus and Remove. The same
   sharing as the Share dialog, applied at once with Undo.
@@ -433,7 +433,7 @@ allow, folders), where it runs, its department, whom it answers to or directs, c
 ## One inbox per person
 
 Everything addressed to a person reaches one place, their **inbox** (`server/host/person-inbox.ts`): their own private
-chat with their own Chief of Staff, or with their own MausBot while they crowned none (every member gets one). It is the
+chat with their own Chief of Staff, or with their own Fluffy while they crowned none (every member gets one). It is the
 chat that bot opens to for them (`WireTask.inbox`, sent to its person alone): the one their brief was in, else their
 newest own chat with that bot, else a new one, "Inbox". Crowning another Chief moves it. Nothing is turned on: every
 member of a team has one, and off a team none exists.
@@ -553,8 +553,8 @@ person as before, and `message_person` and the inbox do not exist.
   there); an engine that does not then write in place keeps a refreshed token for that process only.
 - **What a bot keeps per bot, not per audience.** Its data sheet, the skills it stages and its own profile are the bot's
   (the team's), whichever chat wrote them; so are a routine's definition and schedule (its runs and results are the
-  conversation's). The Owner's whole-machine export (`OMB_CLOUD_EXPORT_ONLY`, the workspace backup) still carries every
+  conversation's). The Owner's whole-machine export (`FLUFFYBOT_CLOUD_EXPORT_ONLY`, the workspace backup) still carries every
   member's private chats.
-- **Own apps with the team's own Composio project.** A member's own apps always use OpenMausBot's connected-apps
+- **Own apps with the team's own Composio project.** A member's own apps always use FluffyBot's connected-apps
   service, even when the team connected a Composio project key of its own; an app that needs the project's own auth
   config can't be connected by each person.

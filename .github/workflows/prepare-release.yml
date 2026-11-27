@@ -77,10 +77,6 @@ jobs:
             echo "::error::v$VERSION already exists in $GITHUB_REPOSITORY"
             exit 1
           fi
-          if gh release view "v$VERSION" --repo milind-soni/openmausbot-releases > /dev/null 2>&1; then
-            echo "::error::v$VERSION already exists in the legacy updater mirror"
-            exit 1
-          fi
           if git ls-remote --exit-code --heads origin "release/v$VERSION" > /dev/null 2>&1; then
             echo "::error::release/v$VERSION already exists — use its existing PR"
             exit 1
@@ -112,15 +108,15 @@ jobs:
             --base main \
             --head "release/v$VERSION" \
             --title "chore(release): bump version to $VERSION" \
-            --body "Bumps OpenMausBot to \`$VERSION\`. Merging this PR automatically starts the existing release workflow and assembles a draft release from the exact merge commit.")
+            --body "Bumps FluffyBot to \`$VERSION\`, tightens the size ratchets and records the locale source hashes.")
           echo "url=$url" >> "$GITHUB_OUTPUT"
           echo "### Release PR" >> "$GITHUB_STEP_SUMMARY"
           echo "$url" >> "$GITHUB_STEP_SUMMARY"
 
       # GITHUB_TOKEN-created branches do not emit another push/pull_request
       # workflow event. Dispatch CI explicitly so the normal required checks
-      # still gate the release PR.
-      - name: Start CI for the release PR
+      # still gate the version-bump PR.
+      - name: Start CI for the version-bump PR
         env:
           GH_TOKEN: ${{ github.token }}
           VERSION: ${{ steps.version.outputs.next }}

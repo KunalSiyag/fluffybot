@@ -3,10 +3,14 @@
 // The next thing the person does (a click, a key, the window regaining focus) wakes it again, which takes about a second.
 // On every other Cloud, and on a computer's own server, nothing here ever changes state.
 
+import { readProductHeader, withLegacyHeaders } from "../../shared/product-headers.ts";
+
 /** Background requests (polls nobody asked for just now) carry this header, so the home doesn't count them as someone
  * using it (server/cloud-power.ts `countsAsActivity`). */
-export const BACKGROUND_HEADER = "x-omb-background";
-export const CLOUD_POWER_HEADER = "x-omb-cloud-power";
+export const BACKGROUND_HEADER = "x-fluffybot-background";
+/** The same, under each name a home of any age reads it by. */
+export const BACKGROUND_HEADERS: Readonly<Record<string, string>> = withLegacyHeaders({ [BACKGROUND_HEADER]: "1" });
+export const CLOUD_POWER_HEADER = "x-fluffybot-cloud-power";
 const WAKE_PATH = "/api/auth/session";
 
 type Listener = (asleep: boolean) => void;
@@ -71,7 +75,7 @@ export function pageShown(signal?: AbortSignal): Promise<void> {
 
 /** An "asleep" answer from the home (held polls and refused background requests carry it). */
 export function asleepAnswer(response: Pick<Response, "status" | "headers">): boolean {
-  return response.status === 503 && response.headers.get(CLOUD_POWER_HEADER) === "asleep";
+  return response.status === 503 && readProductHeader(response.headers, CLOUD_POWER_HEADER) === "asleep";
 }
 
 /** The event stream's frame for it. */

@@ -232,6 +232,9 @@ export interface ProviderAdapter {
   readonly provider: DriverKind;
   readonly capabilities: {
     sessionModelSwitch: "in-session" | "unsupported";
+    /** Under `startupRecovery`, a turn whose engine process failed before the prompt was sent rejects with
+     * TurnNotStartedError once that process has stopped, so the same turn may start again on a fresh process. */
+    restartsBeforePrompt?: boolean;
     /** The driver mounts integrations.agents. Every *Mcp flag guards one rule: never tell a bot about tools its driver cannot mount. */
     agentsMcp?: boolean;
     /** The driver mounts isolated computer MCP descriptors. */

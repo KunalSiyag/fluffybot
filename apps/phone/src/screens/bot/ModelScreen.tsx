@@ -1,10 +1,12 @@
 import { useFocusEffect } from "@react-navigation/native";
-import { useCallback, useState } from "react";
-import { ActivityIndicator, Alert, Pressable, StyleSheet, Text, View } from "react-native";
+import { useCallback, useRef, useState } from "react";
+import { ActivityIndicator, Alert, Pressable, StyleSheet, Text, TextInput, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { ApiError } from "../../api";
 import { loadProviderInstances, setBotModel, setThreadModel, type EffortLevel, type ModelChoice } from "../../api-providers";
 import { Button, tap } from "../../components/Buttons";
+import { Icon } from "../../components/Icon";
+import { KeyboardAvoid } from "../../components/KeyboardAvoid";
 import { EmptyState, Group, Note, Row, ScreenHeader } from "../../components/List";
 import { engineReady } from "../../components/ProviderStatus";
 import { Screen } from "../../components/Screen";
@@ -51,10 +53,27 @@ function sameChoice(a: ModelChoice | undefined, b: ModelChoice | undefined): boo
   return a?.instanceId === b?.instanceId && a?.model === b?.model && a?.effort === b?.effort;
 }
 
+const folded = (text: string) => text.toLowerCase().replace(/[^a-z0-9\u00c0-\uffff]+/g, "");
+
+/** The query in the model's name, id or provider, without case, spaces or punctuation: "gpt5" finds "GPT-5.5". */
+export function matchesModelQuery(query: string, fields: ReadonlyArray<string | undefined>): boolean {
+  const needle = folded(query);
+  return !needle || fields.some((field) => folded(field ?? "").includes(needle));
+}
+
 function modelOptions(instance: InstanceInfo): Array<{ id: string; label: string }> {
   const options = instance.models.options.filter((option) => !option.orgBlocked);
   if (options.length === 0 && instance.models.default) return [{ id: instance.models.default, label: instance.models.default }];
   return options;
+}
+
+function modelSubtitle(option: { id: string; label: string }, instance: InstanceInfo, inUse: boolean): string | undefined {
+  const notes = [
+    inUse ? "Current" : "",
+    option.id === instance.models.default ? "Default" : "",
+    option.label !== option.id ? option.id : "",
+  ].filter(Boolean);
+  return notes.length ? notes.join(" · ") : undefined;
 }
 
 function pickerEngines(instances: readonly InstanceInfo[], current: string | undefined): InstanceInfo[] {
@@ -113,8 +132,10 @@ export function ModelScreen({ navigation, route }: ScreenProps<"Model">) {
   const session = useSession();
   const clientOnly = useClientOnly();
   const insets = useSafeAreaInsets();
-  const instances = useResource((current) => loadProviderInstances(current), false);
+  const fresh = useRef(false);
+  const instances = useResource((current) => loadProviderInstances(current, fresh.current), false);
   const [draft, setDraft] = useState<ModelChoice | null>(null);
+  const [query, setQuery] = useState("");
   const [scope, setScope] = useState<Scope>("chat");
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
@@ -160,6 +181,24 @@ export function ModelScreen({ navigation, route }: ScreenProps<"Model">) {
   const chosenEngine = list.find((instance) => instance.instanceId === choice?.instanceId);
   const effortLevels = chosenEngine?.capabilities?.effortLevels ?? [];
   const changed = !sameChoice(choice, current) || (scope === "both" && !sameChoice(choice, botDefault));
+  const searching = folded(query) !== "";
+  const holds = (held: ModelChoice | undefined, instance: InstanceInfo, model: string) => held?.instanceId === instance.instanceId && held.model === model;
+  const matching = (instance: InstanceInfo, option: { id: string; label: string }) => matchesModelQuery(query, [option.label, option.id, instance.displayName]);
+  const listed = engines
+    .map((instance) => {
+      const options = modelOptions(instance);
+      const shown = searching
+        ? options.filter((option) => holds(current, instance, option.id) || holds(choice, instance, option.id) || matching(instance, option))
+        : options;
+      return { instance, options: shown, ready: engineReady(instance) };
+    })
+    .filter((entry) => !searching || (entry.ready && entry.options.length > 0));
+  const matches = listed.reduce((count, entry) => count + entry.options.filter((option) => matching(entry.instance, option)).length, 0);
+  const refresh = () => {
+    fresh.current = true;
+    void instances.reload(true);
+    fresh.current = false;
+  };
 
   const choose = (instance: InstanceInfo, model: string) => {
     const levels = instance.capabilities?.effortLevels ?? [];
@@ -201,30 +240,47 @@ export function ModelScreen({ navigation, route }: ScreenProps<"Model">) {
   return (
     <Screen edges={["top", "left", "right"]}>
       <ScreenHeader title="Model" backIcon="close" />
-      <SettingsScroll refreshing={instances.refreshing} onRefresh={() => void instances.reload(true)}>
-        {threadId && (
-          <Segmented<Scope>
-            value={scope}
-            onChange={setScope}
-            options={[
-              { value: "chat", label: "This chat" },
-              { value: "both", label: "Chat + bot default" },
-            ]}
+      {engines.length > 0 && (
+        <View style={modelStyles.search}>
+          <Icon name="search" size={20} color={colors.muted} />
+          <TextInput
+            value={query}
+            onChangeText={setQuery}
+            placeholder="Search models"
+            placeholderTextColor={colors.muted}
+            style={modelStyles.searchInput}
+            accessibilityLabel="Search models"
+            autoCorrect={false}
+            autoCapitalize="none"
+            returnKeyType="search"
+            clearButtonMode="while-editing"
           />
-        )}
+        </View>
+      )}
+      <KeyboardAvoid>
+        <SettingsScroll refreshing={instances.refreshing} onRefresh={refresh}>
+          {threadId && (
+            <Segmented<Scope>
+              value={scope}
+              onChange={setScope}
+              options={[
+                { value: "chat", label: "This chat" },
+                { value: "both", label: "Chat + bot default" },
+              ]}
+            />
+          )}
 
-        {effortLevels.length > 0 && (
-          <Section label="Effort" note="Higher effort thinks longer and uses more of your limits.">
-            <EffortChips levels={effortLevels} value={choice?.effort} onChange={setEffort} />
-          </Section>
-        )}
+          {effortLevels.length > 0 && (
+            <Section label="Effort" note="Higher effort thinks longer and uses more of your limits.">
+              <EffortChips levels={effortLevels} value={choice?.effort} onChange={setEffort} />
+            </Section>
+          )}
 
-        {waiting && <ActivityIndicator style={modelStyles.loading} color={colors.muted} />}
+          {waiting && <ActivityIndicator style={modelStyles.loading} color={colors.muted} />}
 
-        {engines.map((instance) => {
-          const ready = engineReady(instance);
-          const options = modelOptions(instance);
-          return (
+          {searching && matches === 0 && <EmptyState icon="search-outline" title="No models match" body={`Nothing is named “${query.trim()}”. Pull down to check for new models.`} />}
+
+          {listed.map(({ instance, options, ready }) => (
             <Section key={instance.instanceId} label={instance.displayName}>
               <Group>
                 {ready && options.length > 0 ? (
@@ -232,7 +288,7 @@ export function ModelScreen({ navigation, route }: ScreenProps<"Model">) {
                     <OptionRow
                       key={option.id}
                       title={option.label}
-                      subtitle={option.id === instance.models.default ? "Default" : undefined}
+                      subtitle={modelSubtitle(option, instance, holds(current, instance, option.id))}
                       selected={choice?.instanceId === instance.instanceId && choice.model === option.id}
                       disabled={saving}
                       onPress={() => choose(instance, option.id)}
@@ -250,24 +306,24 @@ export function ModelScreen({ navigation, route }: ScreenProps<"Model">) {
                 )}
               </Group>
             </Section>
-          );
-        })}
+          ))}
 
-        {!waiting && (
-          <Section note={engines.length === 0 ? "No AI is ready yet. Sign in to a plan or add an API key first." : undefined}>
-            <Group>
-              <Row icon="sparkles-outline" title="AI providers" subtitle="Sign in or add keys for more models" onPress={() => navigation.navigate("Providers")} />
-            </Group>
-          </Section>
-        )}
+          {!waiting && !searching && (
+            <Section note={engines.length === 0 ? "No AI is ready yet. Sign in to a plan or add an API key first." : undefined}>
+              <Group>
+                <Row icon="sparkles-outline" title="AI providers" subtitle="Sign in or add keys for more models" onPress={() => navigation.navigate("Providers")} />
+              </Group>
+            </Section>
+          )}
 
-        <InlineError text={instances.error} />
-      </SettingsScroll>
-      <View style={[modelStyles.footer, { paddingBottom: Math.max(insets.bottom, 12) }]}>
-        <InlineError text={error} />
-        <Button label="Save" primary disabled={!changed || !choice} loading={saving} onPress={() => void save()} />
-        {!!threadId && scope === "chat" && <Note>Only this chat changes. New chats keep the bot's default.</Note>}
-      </View>
+          <InlineError text={instances.error} />
+        </SettingsScroll>
+        <View style={[modelStyles.footer, { paddingBottom: Math.max(insets.bottom, 12) }]}>
+          <InlineError text={error} />
+          <Button label="Save" primary disabled={!changed || !choice} loading={saving} onPress={() => void save()} />
+          {!!threadId && scope === "chat" && <Note>Only this chat changes. New chats keep the bot's default.</Note>}
+        </View>
+      </KeyboardAvoid>
     </Screen>
   );
 }
@@ -275,9 +331,11 @@ export function ModelScreen({ navigation, route }: ScreenProps<"Model">) {
 const modelStyles = StyleSheet.create({
   loading: { marginVertical: 32 },
   chips: { flexDirection: "row", flexWrap: "wrap", gap: 8, paddingHorizontal: 4 },
-  chip: { paddingHorizontal: 14, paddingVertical: 8, borderRadius: 18, backgroundColor: colors.surface, borderWidth: StyleSheet.hairlineWidth, borderColor: "#ffffff14" },
+  chip: { paddingHorizontal: 14, paddingVertical: 8, borderRadius: 18, backgroundColor: colors.surface, borderWidth: StyleSheet.hairlineWidth, borderColor: colors.edge },
   chipSelected: { backgroundColor: colors.text },
   chipText: { color: colors.secondary, fontSize: 15, fontWeight: "600" },
   chipTextSelected: { color: colors.background },
+  search: { flexDirection: "row", alignItems: "center", gap: 8, marginHorizontal: 16, marginBottom: 8, paddingHorizontal: 12, borderRadius: 12, backgroundColor: colors.surface },
+  searchInput: { flex: 1, color: colors.text, fontSize: 16, paddingVertical: 10 },
   footer: { paddingHorizontal: 16, paddingTop: 10, gap: 6, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.hairline, backgroundColor: colors.background },
 });

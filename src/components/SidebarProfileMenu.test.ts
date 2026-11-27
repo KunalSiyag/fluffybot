@@ -23,7 +23,7 @@ import {
   updateLabel,
   updatePhase,
 } from "./SidebarProfileMenu";
-import { DOCS_URL, FEEDBACK_URL, HELP_CENTER_URL, platformLabel } from "@/lib/app-links";
+import { platformLabel } from "@/lib/app-links";
 import { profileForSession } from "@/lib/session";
 import {
   cloudPhoneDestination,
@@ -112,7 +112,7 @@ describe("updatePhase", () => {
 describe("updateLabel", () => {
   it("names the version it is ready to install", () => {
     expect(updateLabel("downloaded", state({ status: "downloaded", version: "0.2.0" }))).toBe(
-      "Restart to update to Dotbox 0.2.0",
+      "Restart to update to FluffyBot 0.2.0",
     );
   });
 
@@ -126,7 +126,7 @@ describe("updateLabel", () => {
     expect(updateLabel("installing", state({ status: "installing", message: "Restart is taking longer than expected." })))
       .toBe("Restart is taking longer than expected.");
     expect(updateLabel("downloaded", state({ status: "downloaded", version: "0.2.0", installMode: "handoff" })))
-      .toBe("Install Dotbox 0.2.0");
+      .toBe("Install FluffyBot 0.2.0");
     expect(updateLabel("installing", state({ status: "installing", installMode: "handoff" })))
       .toBe("Opening a terminal…");
   });
@@ -197,17 +197,6 @@ describe("updateNoteworthy", () => {
   });
 });
 
-describe("outward links", () => {
-  it("sends Help Center to the docs the website also links to", () => {
-    expect(HELP_CENTER_URL).toBe(DOCS_URL);
-    expect(DOCS_URL).toBe("https://github.com/milind-soni/OpenMausBot/tree/main/docs");
-  });
-
-  it("sends Send Feedback to the Discord community", () => {
-    expect(FEEDBACK_URL).toBe("https://discord.gg/9Wb8MEpXRs");
-  });
-});
-
 describe("the phone entries", () => {
   const admin: PhonePairingAccess = { session: { kind: "session", id: "s", label: "Mac", scopes: ["admin", "client"], expiresAt: 1 }, pairingCodes: true };
   const chatOnly: PhonePairingAccess = { session: { kind: "session", id: "s", label: "Phone", scopes: ["client"], expiresAt: 1 }, pairingCodes: true };
@@ -271,7 +260,7 @@ describe("the phone entries", () => {
 
   it("never offers the iOS-only entry it replaced", () => {
     for (const target of ["computer", "server"] as const) {
-      expect(items(target, null).list.map((item) => item.label)).not.toContain("Get Dotbox for iOS");
+      expect(items(target, null).list.map((item) => item.label)).not.toContain("Get FluffyBot for iOS");
     }
   });
 
@@ -310,7 +299,7 @@ describe("choosing where the phone connects", () => {
     expect(dispatch).not.toHaveBeenCalled();
   });
 
-  it("when the Cloud cannot be opened, lands on Settings → Dotbox Cloud, which says what to do", async () => {
+  it("when the Cloud cannot be opened, lands on Settings → FluffyBot Cloud, which says what to do", async () => {
     const bridge = { connectHomeForPhone: vi.fn().mockRejectedValue(new Error("offline")) };
     const dispatch = vi.fn();
     selectPhoneDestination(destinations(readyCloud)[0]!, { bridge, dispatch });
@@ -367,17 +356,27 @@ describe("profileMenuItems", () => {
     phone: [{ key: "phone-app", label: "Get the phone app", onSelect: noop }],
     usage: true,
     update: null,
-    account: "Dotbox Cloud",
-    onUsage: noop, onSettings: noop, onShortcuts: noop, onAbout: noop, onHelp: noop, onFeedback: noop, onAccount: noop,
+    account: "FluffyBot Cloud",
+    onUsage: noop, onSettings: noop, onShortcuts: noop, onAbout: noop, onAccount: noop,
     ...patch,
   });
+  const support = (items: SidebarMenuItem[]) => items.find((item) => item.key === "support")!.submenu!;
 
   it("groups usage and the phone, then help and settings, then the account under a divider", () => {
     const items = build();
     expect(items.map((item) => item.key)).toEqual(["usage", "phone-app", "support", "settings", "account"]);
     expect(items.filter((item) => item.separatorBefore).map((item) => item.key)).toEqual(["account"]);
-    expect(items.find((item) => item.key === "support")!.submenu!.map((item) => item.key)).toEqual(["help", "feedback", "shortcuts", "about"]);
-    expect(items.find((item) => item.key === "account")!.label).toBe("Dotbox Cloud");
+    expect(support(items).map((item) => item.key)).toEqual(["shortcuts", "about"]);
+    expect(items.find((item) => item.key === "account")!.label).toBe("FluffyBot Cloud");
+  });
+
+  it("offers Help Center only where the brand has a support page to open", () => {
+    const onHelp = vi.fn();
+    const help = support(build({ onHelp }));
+    expect(help.map((item) => item.key)).toEqual(["help", "shortcuts", "about"]);
+    help[0]!.onSelect();
+    expect(onHelp).toHaveBeenCalledOnce();
+    expect(support(build({ onHelp: null })).some((item) => item.key === "help")).toBe(false);
   });
 
   it("only offers what this window has: no usage on a remote server, no account without one", () => {
@@ -417,9 +416,9 @@ describe("Simple mode's account menu", () => {
     phone: simplePhoneItems({ connected: false, onGetApp: noop }),
     usage: true,
     update: { key: "update", label: "Check for updates", onSelect: noop },
-    account: "Dotbox Cloud",
+    account: "FluffyBot Cloud",
     simple: { tools, places: placeMenuItems(place(), { owner: null, onCloudSettings: noop }) },
-    onUsage: noop, onSettings: noop, onShortcuts: noop, onAbout: noop, onHelp: noop, onFeedback: noop, onAccount: noop,
+    onUsage: noop, onSettings: noop, onShortcuts: noop, onAbout: noop, onAccount: noop,
     ...patch,
   });
   const groups = (items: SidebarMenuItem[]) => items.reduce<string[][]>((all, item) => {
@@ -435,11 +434,11 @@ describe("Simple mode's account menu", () => {
       ["automations", "team-map"],
       ["place", "switch-place", "account"],
     ]);
-    expect(items.find((item) => item.key === "support")!.submenu!.map((item) => item.key)).toEqual(["help", "feedback", "shortcuts", "about", "update"]);
+    expect(items.find((item) => item.key === "support")!.submenu!.map((item) => item.key)).toEqual(["shortcuts", "about", "update"]);
   });
 
   it("raises an update that is ready or failed to its own top row with a pill, and keeps it out of support", () => {
-    const update = { key: "update", label: "Restart to update to Dotbox 0.2.0", subtitle: "notes", attention: true, onSelect: noop };
+    const update = { key: "update", label: "Restart to update to FluffyBot 0.2.0", subtitle: "notes", attention: true, onSelect: noop };
     const items = build({ update, updateTop: { label: "Update ready", action: "Restart" } });
     expect(groups(items)[0]).toEqual(["update"]);
     expect(items[0]).toMatchObject({ label: "Update ready", subtitle: undefined, attention: false });
@@ -512,7 +511,7 @@ describe("Simple mode's account menu", () => {
 
   it("puts the move's row first, in its own group, above a raised update", () => {
     const move = [{ key: "cloud-move", label: "Try My Cloud move again", title: "My Cloud did not answer.", onSelect: noop }];
-    const update = { key: "update", label: "Dotbox 0.2.0 ready, restart", onSelect: noop };
+    const update = { key: "update", label: "FluffyBot 0.2.0 ready, restart", onSelect: noop };
     expect(groups(build({ move }))).toEqual([
       ["cloud-move"],
       ["usage", "phone-app", "support", "settings"],

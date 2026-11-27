@@ -8,7 +8,7 @@ const RESTORE_ID = "7c9e6679-7425-40de-944b-e07fc1f90ae7";
 const WINDOWS = "C:\\Users\\Ada\\.openmausbot";
 const scratch: string[] = [];
 function directory(): string {
-  const path = mkdtempSync(join(tmpdir(), "omb-moved-paths-"));
+  const path = mkdtempSync(join(tmpdir(), "fluffybot-moved-paths-"));
   scratch.push(path);
   return path;
 }
@@ -129,5 +129,18 @@ describe("repairing paths a move to My Cloud left behind", () => {
     movedFromWindows(current);
     expect(repairMovedWorkspacePaths(current)).toBeNull();
     expect(text(join(current, "routines.json"))).toBe(before);
+  });
+
+  it.skipIf(process.platform === "win32")("rewrites a data folder under its current name too, and never this Cloud's own under an earlier name", () => {
+    const dataDir = join(directory(), ".fluffybot");
+    mkdirSync(dataDir);
+    receipt(dataDir);
+    json(join(dataDir, "routines.json"), { version: 1, routines: [
+      { id: "r", botId: "bot", enabled: true, prompt: `Read /Users/ada/.fluffybot/files/brief.md and ${join(dataDir, "..", ".openmausbot")}/files/own.md.` },
+    ], runs: [] });
+
+    expect(repairMovedWorkspacePaths(dataDir)).toEqual(["routines.json"]);
+    expect(readJson(join(dataDir, "routines.json")).routines[0].prompt)
+      .toBe(`Read ${dataDir}/files/brief.md and ${join(dataDir, "..", ".openmausbot")}/files/own.md.`);
   });
 });

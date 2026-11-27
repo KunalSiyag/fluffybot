@@ -3,17 +3,21 @@
 // folder, so the one other default data folder those files name was the old computer's: on the first start after the
 // update this rewrites it as a move does now, keeping the earlier copy of each file it changes.
 import { constants, copyFileSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, type Dirent } from "node:fs";
-import { dirname, join, resolve } from "node:path";
+import { basename, dirname, join, resolve } from "node:path";
+import { LEGACY_DATA_DIR_NAMES } from "../shared/legacy-names.ts";
 import { writeFileAtomic } from "./atomic.ts";
+import { defaultDataDir, legacyDataDirs } from "./legacy-data-dir.ts";
 import { INSTRUCTION_FILE, restorePaths } from "./workspace-backup-paths.ts";
 
 const DEFINITIONS = ["bots.json", "groups.json", "config.json", "routines.json", "calendar-calls.json"];
 const ID = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
 const MAX_FILE_BYTES = 16 * 1024 ** 2;
-// The folder a desktop keeps its data in by default, <home>\.openmausbot or <home>/.openmausbot, where a path ends.
+// The folder a desktop keeps its data in by default, <home>\.fluffybot or <home>/.fluffybot or an earlier name of it, where a
+// path ends.
 const END = String.raw`(?=[.,;:!?)\]}]*(?:[\s"'\x60<>|]|$)|[\\/])`;
-const WINDOWS_DATA_FOLDER = new RegExp(String.raw`(?<![\w\\/])[A-Za-z]:(?:[\\/][^\\/:*?"<>|\r\n]+?)*?[\\/]\.openmausbot${END}`, "gi");
-const POSIX_DATA_FOLDER = new RegExp(String.raw`(?<![\w.:\\/-])\/(?:[^/\s"'\x60<>|]+\/)*?\.openmausbot${END}`, "g");
+const FOLDER_NAME = `(?:${[basename(defaultDataDir()), ...LEGACY_DATA_DIR_NAMES].map((name) => name.replaceAll(".", "\\.")).join("|")})`;
+const WINDOWS_DATA_FOLDER = new RegExp(String.raw`(?<![\w\\/])[A-Za-z]:(?:[\\/][^\\/:*?"<>|\r\n]+?)*?[\\/]${FOLDER_NAME}${END}`, "gi");
+const POSIX_DATA_FOLDER = new RegExp(String.raw`(?<![\w.:\\/-])\/(?:[^/\s"'\x60<>|]+\/)*?${FOLDER_NAME}${END}`, "g");
 
 type Paths = ReturnType<typeof restorePaths>;
 
@@ -52,12 +56,13 @@ function instructionFiles(dataDir: string): string[] {
   return files.filter((path) => INSTRUCTION_FILE.test(path));
 }
 function dataFolders(text: string, dataDir: string, found: Map<string, string>): void {
-  const own = dataDir.replaceAll("\\", "/").toLowerCase();
+  const ownFolders = [dataDir, ...legacyDataDirs(dataDir)];
+  const own = new Set(ownFolders.map((folder) => folder.replaceAll("\\", "/").toLowerCase()));
   for (const [folder] of text.matchAll(WINDOWS_DATA_FOLDER)) {
     const key = folder.replaceAll("\\", "/").toLowerCase();
-    if (key !== own) found.set(key, folder);
+    if (!own.has(key)) found.set(key, folder);
   }
-  for (const [folder] of text.matchAll(POSIX_DATA_FOLDER)) if (folder !== dataDir) found.set(folder, folder);
+  for (const [folder] of text.matchAll(POSIX_DATA_FOLDER)) if (!ownFolders.includes(folder)) found.set(folder, folder);
 }
 // Where a move rewrites paths (prepareRestore in workspace-backup.ts), leaving each routine on or off as it is now.
 function rewrite(name: string, value: unknown, paths: Paths): void {

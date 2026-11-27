@@ -1,0 +1,44 @@
+---
+title: Phone app
+description: Use your bots, their chats and their cloud computers from an iPhone or Android phone.
+icon: Smartphone
+---
+
+The FluffyBot phone app is built with Expo and lives in `apps/phone` in the repository. It runs in Expo Go; there is no App Store or Play Store build yet.
+
+## Open it
+
+- **From your own FluffyBot server.** The FluffyBot server image serves the app to Expo Go. Install Expo Go, choose **Enter URL manually**, and open `exps://` followed by your FluffyBot's address. On an iPhone, sign in to Expo Go with the Expo account the FluffyBot was started for.
+- **From a checkout.** The app keeps its own `package-lock.json` and uses npm:
+
+  ```sh
+  cd apps/phone
+  npm install
+  npx expo start
+  ```
+
+  Scan the QR code with the iPhone Camera app, or from Expo Go on Android. On a real iPhone, Expo Go opens the project only when it and Expo's tools on your computer are signed in to the same Expo account: run `npx expo login` once.
+
+`docs/fluffybot/DEPLOY.md` in the repository has the full steps for the server route, and `apps/phone/README.md` describes the app itself.
+
+## Sign in
+
+The sign-in screen has two tabs:
+
+- **GMI key.** Paste your GMI API key once. When Expo Go loaded the app from your own FluffyBot, the app signs in there. Otherwise it finds the FluffyBot running in your GMI account, or starts one when you have none; GMI bills your account while it runs. The key and the session are kept in the device keychain. When a redeploy moves the address or the session ends, the app finds your FluffyBot again and signs back in by itself.
+- **Pairing code.** In FluffyBot on your computer, open **Settings → Remote access** and show a pairing code, then type it or use **Scan pairing QR**. A sign-in made this way cannot recover by itself, and it may be limited to chat and approvals.
+
+## What it can do
+
+- **Inbox**: every bot and group chat by latest activity, with search. **+** makes a bot or a group chat.
+- **Chat**: Markdown replies, live typing, the bot's thinking and tool steps, approval and question cards, Stop, and photo, camera and file attachments.
+- **Bot page**: name, instructions, model, permissions, routines and the bot's chats. Fluffy, the built-in helper bot, can be hidden but not deleted.
+- **Computer**: the bot's cloud desktop, view-only by default. **Take control** pauses the bot until **Give back**.
+- **AI providers**: sign in to Claude, Codex and other plans, and add, test or remove API keys.
+- **Account**: usage, logins, connected apps, devices and pairing codes, and sign out.
+
+Settings that the server keeps for admins show a note on a chat-and-approvals sign-in instead of failing.
+
+## The web app on a phone
+
+The server also serves the web app, which a phone browser can open at the server's HTTPS address and add to its Home Screen. It uses the same pairing as any browser.

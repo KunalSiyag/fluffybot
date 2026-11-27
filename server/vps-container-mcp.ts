@@ -1,4 +1,5 @@
 // Stdio bridge to the Cua MCP server in a VPS container; auth is the user's SSH config and agent, and nothing is stored here.
+import "./legacy-env.ts";
 import { runMcpBridge } from "./mcp-bridge.ts";
 import { vpsContainerMcpArgs, vpsDockerArgs } from "./vps-computer.ts";
 import { DATA_DIR } from "./config.ts";
@@ -16,8 +17,8 @@ try {
 }
 
 // The driving pair rides in env, not argv: argv is world-readable through `ps`.
-const controlUrl = process.env.OMB_CONTROL_URL ?? "";
-const controlToken = process.env.OMB_CONTROL_TOKEN ?? "";
+const controlUrl = process.env.FLUFFYBOT_CONTROL_URL ?? "";
+const controlToken = process.env.FLUFFYBOT_CONTROL_TOKEN ?? "";
 const ssh = prepareVpsSsh(DATA_DIR, augmentedPath());
 
 runMcpBridge({

@@ -1,20 +1,14 @@
 {
-  "name": "openmausbot",
+  "name": "fluffybot",
   "private": true,
   "version": "0.1.139",
-  "productName": "Dotbox",
+  "productName": "FluffyBot",
   "description": "Your agent, with its own computer — running on GMI Cloud.",
-  "homepage": "https://github.com/milind-soni/OpenMausBot",
-  "repository": {
-    "type": "git",
-    "url": "https://github.com/milind-soni/OpenMausBot.git"
-  },
   "author": {
-    "name": "Milind Soni",
-    "email": "46266943+milind-soni@users.noreply.github.com"
+    "name": "FluffyBot"
   },
   "license": "Apache-2.0",
-  "desktopName": "com.openmausbot.app.desktop",
+  "desktopName": "com.fluffybot.app.desktop",
   "type": "module",
   "main": "electron/main.mjs",
   "engines": {
@@ -28,17 +22,17 @@
     "check:contrast": "node scripts/check-skin-contrast.mjs",
     "i18n:check": "node scripts/generate-locale.mjs --check",
     "dev": "vite",
-    "docs:dev": "pnpm --filter @openmausbot/docs dev",
-    "docs:build": "pnpm --filter @openmausbot/docs build",
-    "docs:preview": "pnpm --filter @openmausbot/docs preview",
+    "docs:dev": "pnpm --filter @fluffybot/docs dev",
+    "docs:build": "pnpm --filter @fluffybot/docs build",
+    "docs:preview": "pnpm --filter @fluffybot/docs preview",
     "companion": "node --experimental-strip-types companion/src/index.ts",
-    "omb": "node --experimental-strip-types server/openmausbot.ts",
+    "fluffybot": "node --experimental-strip-types server/fluffybot.ts",
     "agentbox-adapter": "node --experimental-strip-types server/agentbox/main.ts",
-    "pair": "node --experimental-strip-types server/openmausbot.ts pair",
+    "pair": "node --experimental-strip-types server/fluffybot.ts pair",
     "discord": "node --experimental-strip-types server/discord-bridge/main.ts",
     "dev:server": "node --experimental-strip-types server/dev-server.ts",
     "mcp": "node --experimental-strip-types scripts/mcp-server.ts",
-    "control:omb": "node --experimental-strip-types scripts/control-omb.ts",
+    "control:fluffybot": "node --experimental-strip-types scripts/control-fluffybot.ts",
     "eval": "node --experimental-strip-types evals/runners/run-evals.ts",
     "dev:desktop": "node scripts/prepare-cloudflared.mjs --current && electron .",
     "build": "tsc -b && tsc -p tsconfig.server.json && vite build",
@@ -56,7 +50,6 @@
     "test:cua-container": "node scripts/smoke-cua-container.mjs",
     "check:electron": "node scripts/check-electron.mjs",
     "preview": "vite preview",
-    "gen:bodies": "node --experimental-strip-types scripts/gen-mascot-bodies.ts",
     "gen:halloween": "node --experimental-strip-types scripts/gen-halloween-bodies.ts",
     "build:server": "tsc -p tsconfig.server.build.json && node scripts/bundle-server.mjs",
     "build:companion": "tsc -p tsconfig.companion.build.json && node scripts/mark-module-scope.mjs dist-companion",
@@ -89,10 +82,10 @@
     "broker:check": "pnpm broker:types && tsc -p cloudflare/composio-broker/tsconfig.json",
     "broker:test": "vitest run --config cloudflare/composio-broker/vitest.config.ts",
     "broker:deploy": "wrangler deploy --config cloudflare/composio-broker/wrangler.jsonc",
-    "control-plane:types": "pnpm --filter @openmausbot/control-plane types",
-    "control-plane:check": "pnpm --filter @openmausbot/control-plane check",
-    "control-plane:test": "pnpm --filter @openmausbot/control-plane test",
-    "control-plane:dry-run": "pnpm --filter @openmausbot/control-plane dry-run"
+    "control-plane:types": "pnpm --filter @fluffybot/control-plane types",
+    "control-plane:check": "pnpm --filter @fluffybot/control-plane check",
+    "control-plane:test": "pnpm --filter @fluffybot/control-plane test",
+    "control-plane:dry-run": "pnpm --filter @fluffybot/control-plane dry-run"
   },
   "dependencies": {
     "@1password/sdk": "0.5.0",

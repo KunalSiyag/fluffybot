@@ -265,7 +265,7 @@ beforeEach(() => {
   fixture.places = {
     cloud: [true, true, "Cloud desktop"], vm: [true, true, "Private desktop"], local: [true, true, "Your screen"], browser: [true, true, "Web pages only"],
   };
-  (window as unknown as { ogb?: unknown }).ogb = undefined;
+  (window as unknown as { fluffybot?: unknown }).fluffybot = undefined;
 });
 
 describe("the bot panel in Simple mode", () => {
@@ -493,22 +493,22 @@ describe("the hero", () => {
 describe("the avatar editor", () => {
   const editor = (bot: Bot) => capture(() => AvatarEditorCard({ bot, activeState: "idle", onPatch: patch, onClose }));
 
-  it("shows the ten bodies and twelve colors, with the Halloween bodies and the faces behind More looks", () => {
+  it("shows the ten looks and twelve colors, with the Halloween bodies and the faces behind More looks", () => {
     const bot = makeBot();
     const rendered = editor(bot);
-    expect(rendered.html.match(/aria-label="Use the \w+ body"/g)).toHaveLength(10);
+    expect(rendered.html.match(/aria-label="Use the \w+ look"/g)).toHaveLength(10);
     expect(rendered.html.match(/aria-label="Use \w+ mascot color"/g)).toHaveLength(12);
     expect(rendered.html).not.toContain(">Halloween<");
     expect(has(rendered, "data-avatar-face", "idle")).toBe(false);
-    expect(find(rendered, "aria-label", "Use the Cursor body").props["aria-pressed"]).toBe(true);
-    click(find(rendered, "aria-label", "Use the Blob body"));
+    expect(find(rendered, "aria-label", "Use the Fluffy look").props["aria-pressed"]).toBe(true);
+    click(find(rendered, "aria-label", "Use the Snowy look"));
     expect(patch).toHaveBeenLastCalledWith({ mascotBody: "blob" });
     click(find(rendered, "aria-label", "Use blue mascot color"));
     expect(patch).toHaveBeenLastCalledWith({ color: "blue" });
     expect(find(rendered, "aria-label", "Use silver mascot color").props.title).toBe("Silver");
     click(find(rendered, "aria-label", "Use silver mascot color"));
     expect(patch).toHaveBeenLastCalledWith({ color: "silver" });
-    expect(find(rendered, "aria-label", "Use chrome mascot color").props.title).toBe("Chrome");
+    expect(find(rendered, "aria-label", "Use chrome mascot color").props.title).toBe("Indigo");
     click(find(rendered, "aria-label", "Use chrome mascot color"));
     expect(patch).toHaveBeenLastCalledWith({ color: "chrome" });
 
@@ -518,14 +518,14 @@ describe("the avatar editor", () => {
     click(more);
     const open = editor(bot);
     expect(find(open, "data-avatar-more").props["aria-expanded"]).toBe(true);
-    expect(open.html.match(/aria-label="Use the \w+ body"/g)).toHaveLength(20);
+    expect(open.html.match(/aria-label="Use the \w+ look"/g)).toHaveLength(20);
     expect(open.html).toContain(">Halloween<");
-    click(find(open, "aria-label", "Use the Pumpkin body"));
+    click(find(open, "aria-label", "Use the Pumpkin look"));
     expect(patch).toHaveBeenLastCalledWith({ mascotBody: "pumpkin" });
     expect(find(open, "data-avatar-face", "idle").props["aria-pressed"]).toBe(true);
-    click(find(open, "data-avatar-face", "proud"));
-    expect(patch).toHaveBeenLastCalledWith({ mascotExpression: "proud" });
-    expect(open.html).toContain(">Proud<");
+    click(find(open, "data-avatar-face", "curious"));
+    expect(patch).toHaveBeenLastCalledWith({ mascotExpression: "curious" });
+    expect(open.html).toContain(">Curious<");
   });
 
   it("opens More looks at once for a Halloween body or a chosen face", () => {
@@ -536,10 +536,10 @@ describe("the avatar editor", () => {
     expect(find(editor(makeBot()), "data-avatar-more").props["aria-expanded"]).toBe(false);
   });
 
-  it("switches back to the mascot when a body is picked over a picture", () => {
+  it("switches back to the mascot when a look is picked over a picture", () => {
     const bot = makeBot({ avatarUrl: "/api/attachments/cat.webp", avatarCrop: "circle" });
     click(find(editor(bot), "data-avatar-tab", "bot"));
-    click(find(editor(bot), "aria-label", "Use the Star body"));
+    click(find(editor(bot), "aria-label", "Use the Flop look"));
     expect(patch).toHaveBeenLastCalledWith({ mascotBody: "star", avatarCrop: "mascot" });
   });
 
@@ -548,13 +548,22 @@ describe("the avatar editor", () => {
     expect(patch).toHaveBeenLastCalledWith({ avatarCrop: "mascot", color: "green", mascotExpression: null, mascotBody: "cursor", mascotFaceColor: null });
   });
 
-  it("edits facial feature color without changing body color or expression", () => {
-    const props = ofType(editor(makeBot({ mascotFaceColor: "black" })), MascotFaceColorPicker)!.props;
-    const choices = segment(capture(() => MascotFaceColorPicker(props as Parameters<typeof MascotFaceColorPicker>[0])), "data-avatar-face-color");
-    expect(choices.value).toBe("black");
-    expect(choices.options.map((option) => option.value)).toEqual(["white", "black"]);
-    choices.onChange("white");
-    expect(patch).toHaveBeenLastCalledWith({ mascotFaceColor: "white" });
+  it("picks the coat without changing body color or expression", () => {
+    const coat = (bot: Bot) => {
+      const props = ofType(editor(bot), MascotFaceColorPicker)!.props;
+      return segment(capture(() => MascotFaceColorPicker(props as Parameters<typeof MascotFaceColorPicker>[0])), "data-avatar-face-color");
+    };
+    const night = coat(makeBot({ mascotFaceColor: "black" }));
+    expect(night.value).toBe("night");
+    expect(night.options.map((option) => [option.value, option.label])).toEqual([["snow", "Snow"], ["night", "Night"]]);
+    night.onChange("snow");
+    expect(patch).toHaveBeenLastCalledWith({ mascotFaceColor: null });
+    night.onChange("night");
+    expect(patch).toHaveBeenLastCalledWith({ mascotFaceColor: "black" });
+    fresh();
+    expect(coat(makeBot({ mascotFaceColor: "white" })).value).toBe("snow");
+    fresh();
+    expect(coat(makeBot()).value).toBe("snow");
   });
 
   it("generates with the shared generator, and uploads with shape and framing", () => {
@@ -856,7 +865,7 @@ describe("the Computer tab", () => {
     const setItem = vi.fn();
     vi.stubGlobal("localStorage", { getItem: () => null, setItem });
     click(find(rendered, "data-panel-action", "open-computer"));
-    expect(setItem).toHaveBeenLastCalledWith("omb-computer-panel-view:scout", "computer");
+    expect(setItem).toHaveBeenLastCalledWith("fluffybot-computer-panel-view:scout", "computer");
     expect((fixture.dispatch as ReturnType<typeof vi.fn>).mock.calls.slice(-2)).toEqual([
       [{ type: "toggleSettings", open: false }],
       [{ type: "toggleComputer", open: true }],
@@ -1091,7 +1100,7 @@ describe("the drill-in pages", () => {
 
   it("keeps the bot's own private folder, or a folder chosen with the native picker, saved through the bot route", async () => {
     const pickFolder = vi.fn(() => Promise.resolve("/Users/omkar/Projects/site"));
-    (window as unknown as { ogb: unknown }).ogb = { pickFolder };
+    (window as unknown as { fluffybot: unknown }).fluffybot = { pickFolder };
     const rendered = body("folder");
     expect(find(rendered, "data-panel-choice", "private").props.checked).toBe(true);
     expect(find(rendered, "data-panel-choice", "pick").props.checked).toBe(false);
@@ -1171,7 +1180,7 @@ describe("the bot settings dialog", () => {
     expect(ofType(rendered, BotPanel)).toBeUndefined();
     expect(rendered.html).not.toContain('id="bot-panel"');
     expect(rendered.html).toContain("Search settings");
-    for (const label of ["Overview", "Identity", "Soul", "Skills", "Memory", "Routines", "Access", "Model", "Permissions", "Voice &amp; alerts", "History", "Usage"]) {
+    for (const label of ["Overview", "Identity", "Instructions", "Skills", "Memory", "Routines", "Access", "Model", "Permissions", "Voice &amp; alerts", "History", "Usage"]) {
       expect(rendered.html).toContain(`>${label}</span>`);
     }
     // The accordion keeps the Memory and Access sections, where the memory, upkeep, browser and record-steps switches live.

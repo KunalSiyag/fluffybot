@@ -1,5 +1,5 @@
 // What a bot's browser may connect to: every address a destination resolves to gets a class, and the host
-// Dotbox runs on decides which classes pass.
+// FluffyBot runs on decides which classes pass.
 import { BlockList, isIP } from "node:net";
 import { z } from "zod";
 
@@ -7,15 +7,15 @@ import { addressClass, listed, ownAddresses, type AddressClass } from "../../../
 
 export { addressClass, ownAddresses, type AddressClass };
 
-/** `desktop`: the app on someone's computer. `server`: self-hosted (Docker, npm). `cloud`: a MausBot Cloud home. */
+/** `desktop`: the app on someone's computer. `server`: self-hosted (Docker, npm). `cloud`: a FluffyBot Cloud home. */
 export type EgressHost = "desktop" | "server" | "cloud";
 
 /** `home-network` and `port` come from the person's own computer when My Cloud's browsing goes out through it. */
-export type Refusal = "omb" | "this-computer" | "local-network" | "link-local" | "metadata" | "reserved" | "rebinding" | "reddit" | "home-network" | "port";
+export type Refusal = "fluffybot" | "this-computer" | "local-network" | "link-local" | "metadata" | "reserved" | "rebinding" | "reddit" | "home-network" | "port";
 
 /** How a refusal reads in the page-health line. */
 export const REFUSAL_TEXT: Record<Refusal, string> = {
-  omb: "Dotbox's own service",
+  fluffybot: "FluffyBot's own service",
   "this-computer": "a service on this computer that no bot started",
   "local-network": "the local network",
   "link-local": "a link-local address",
@@ -41,8 +41,8 @@ export function namesThisMachine(host: string): boolean {
 /** `browserEngine.egress` in config.json. */
 export const browserEgressConfigSchema = z.object({
   /** Self-hosted servers only: local-network or this-computer destinations bots' browsers may reach, as
-   * `10.0.0.5`, `192.168.1.0/24`, `10.0.0.5:8080`, `fd12::/48` or `[fd12::1]:443`. Dotbox's own ports,
-   * cloud metadata and link-local addresses stay closed. MausBot Cloud ignores it. */
+   * `10.0.0.5`, `192.168.1.0/24`, `10.0.0.5:8080`, `fd12::/48` or `[fd12::1]:443`. FluffyBot's own ports,
+   * cloud metadata and link-local addresses stay closed. FluffyBot Cloud ignores it. */
   allow: z.array(z.string().trim().max(64).refine((entry) => parseAllowEntry(entry) !== null, {
     message: "must be an IP address or CIDR range, with an optional :port",
   })).max(64).optional(),
@@ -85,7 +85,7 @@ export function allowList(entries: readonly string[] | undefined): (address: str
 
 export interface EgressRules {
   host: EgressHost;
-  /** A port one of Dotbox's own listeners holds on this machine. */
+  /** A port one of FluffyBot's own listeners holds on this machine. */
   ownPort(port: number): boolean;
   /** Whether every listener on this loopback port belongs to a bot's processes. */
   botPort(port: number): Promise<boolean>;
@@ -110,8 +110,8 @@ export async function refusalFor(
     let kind = addressClass(address, own);
     // On the desktop these come from the person's own proxy: the local network, unless this computer holds the address.
     if (kind === "reserved" && rules.host === "desktop" && listed(FAKE_IP, address)) {
-      // The proxy picks the real destination, which may be this computer: never let it reach Dotbox's own ports.
-      if (rules.ownPort(port)) return "omb";
+      // The proxy picks the real destination, which may be this computer: never let it reach FluffyBot's own ports.
+      if (rules.ownPort(port)) return "fluffybot";
       kind = listed(own, address) ? "this-machine" : "private";
     }
     if (kind === "public") continue;
@@ -121,7 +121,7 @@ export async function refusalFor(
       if (open) continue;
       return "local-network";
     }
-    if (rules.ownPort(port)) return "omb";
+    if (rules.ownPort(port)) return "fluffybot";
     // Desktop dev servers are reached by name or address, never through a public name that points here.
     if (rules.host === "desktop") {
       if (namesThisMachine(host)) continue;

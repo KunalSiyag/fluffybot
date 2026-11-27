@@ -1,7 +1,8 @@
 import * as Haptics from "expo-haptics";
-import { ActivityIndicator, Pressable, Text, type StyleProp, type ViewStyle } from "react-native";
+import { ActivityIndicator, Text, type StyleProp, type ViewStyle } from "react-native";
 import { colors, styles } from "../theme";
 import { Icon, type IconName } from "./Icon";
+import { PressScale } from "./Motion";
 
 export function tap() {
   void Haptics.selectionAsync().catch(() => undefined);
@@ -21,7 +22,7 @@ interface ButtonProps {
 export function Button({ label, onPress, primary, danger, disabled, loading, accessibilityLabel, style }: ButtonProps) {
   const unavailable = disabled || loading;
   return (
-    <Pressable
+    <PressScale
       accessibilityRole="button"
       accessibilityLabel={accessibilityLabel ?? label}
       accessibilityState={{ disabled: unavailable, busy: loading }}
@@ -30,17 +31,17 @@ export function Button({ label, onPress, primary, danger, disabled, loading, acc
       style={({ pressed }) => [
         styles.button,
         primary ? styles.primary : styles.secondary,
-        pressed && { opacity: 0.8 },
+        pressed && { backgroundColor: primary ? colors.bubbleUser : colors.pressed },
         unavailable && styles.disabled,
         style,
       ]}
     >
       {loading ? (
-        <ActivityIndicator color={primary ? colors.background : colors.text} />
+        <ActivityIndicator color={primary ? colors.accentText : colors.text} />
       ) : (
         <Text style={[primary ? styles.primaryText : styles.secondaryText, danger && { color: colors.danger }]}>{label}</Text>
       )}
-    </Pressable>
+    </PressScale>
   );
 }
 
@@ -62,7 +63,8 @@ export function CircleButton({
   style?: StyleProp<ViewStyle>;
 }) {
   return (
-    <Pressable
+    <PressScale
+      scaleTo={0.9}
       accessibilityRole="button"
       accessibilityLabel={accessibilityLabel}
       disabled={disabled}
@@ -75,7 +77,7 @@ export function CircleButton({
           borderRadius: size / 2,
           backgroundColor: pressed ? colors.pressed : colors.raised,
           borderWidth: 1,
-          borderColor: "#ffffff14",
+          borderColor: colors.edge,
           alignItems: "center",
           justifyContent: "center",
         },
@@ -84,6 +86,6 @@ export function CircleButton({
       ]}
     >
       <Icon name={icon} size={iconSize} />
-    </Pressable>
+    </PressScale>
   );
 }

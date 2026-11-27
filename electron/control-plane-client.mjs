@@ -1,5 +1,4 @@
-const INSTALLATION_CREDENTIAL =
-  /^omb_install_[A-Za-z0-9_-]{22}\.[A-Za-z0-9_-]{43}$/;
+import { CONTROL_PLANE_SERVICES, isInstallationCredential } from "./upstream-credentials.mjs";
 const INSTALLATION_ID =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const CLIENT_INSTANCE = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/;
@@ -274,7 +273,7 @@ export function createControlPlaneClient({
       });
       if (
         payload.ok !== true ||
-        payload.service !== "openmausbot-control-plane"
+        !CONTROL_PLANE_SERVICES.includes(payload.service)
       ) {
         throw new ControlPlaneError("control_plane_unavailable");
       }
@@ -334,7 +333,7 @@ export function createControlPlaneClient({
 
       if (
         typeof currentCredential === "string" &&
-        INSTALLATION_CREDENTIAL.test(currentCredential)
+        isInstallationCredential(currentCredential)
       ) {
         try {
           const { payload } = await request("/v1/installations/self", { token: currentCredential });
@@ -368,7 +367,7 @@ export function createControlPlaneClient({
           });
       const installation = existing ?? validatedInstallation(result.payload.installation);
       const credential = stringValue(result.payload.credential);
-      if (!installation || credential === null || !INSTALLATION_CREDENTIAL.test(credential)) {
+      if (!installation || credential === null || !isInstallationCredential(credential)) {
         throw new ControlPlaneError("invalid_response");
       }
       return {
@@ -384,7 +383,7 @@ export function createControlPlaneClient({
     async ensureEndpoint(installationCredential, { appVersion } = {}) {
       if (
         typeof installationCredential !== "string" ||
-        !INSTALLATION_CREDENTIAL.test(installationCredential)
+        !isInstallationCredential(installationCredential)
       ) {
         throw new ControlPlaneError("signed_out", 401);
       }
@@ -404,7 +403,7 @@ export function createControlPlaneClient({
     async getEndpoint(installationCredential) {
       if (
         typeof installationCredential !== "string" ||
-        !INSTALLATION_CREDENTIAL.test(installationCredential)
+        !isInstallationCredential(installationCredential)
       ) {
         throw new ControlPlaneError("signed_out", 401);
       }
@@ -424,7 +423,7 @@ export function createControlPlaneClient({
     async deleteEndpoint(installationCredential) {
       if (
         typeof installationCredential !== "string" ||
-        !INSTALLATION_CREDENTIAL.test(installationCredential)
+        !isInstallationCredential(installationCredential)
       ) {
         throw new ControlPlaneError("signed_out", 401);
       }

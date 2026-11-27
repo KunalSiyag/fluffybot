@@ -8,6 +8,7 @@ import { canManage, type RosterMember } from "./peer-roster.ts";
 import { redactSecretsInText } from "./redact.ts";
 import type { Routine, RoutineRun } from "./routines.ts";
 import type { WebhookTrigger } from "./webhooks.ts";
+import { RUN_ON_BOT } from "../shared/legacy-names.ts";
 
 const WEEKDAY_NAMES = ["sunday", "monday", "tuesday", "wednesday", "thursday", "friday", "saturday"] as const;
 const INSTRUCTIONS_SHOWN = 2_000;
@@ -36,6 +37,9 @@ function instructionsOf(text: string) {
   const safe = redactSecretsInText(text);
   return { instructions: safe.slice(0, INSTRUCTIONS_SHOWN), instructionsTruncated: safe.length > INSTRUCTIONS_SHOWN };
 }
+
+/** The run_on value a bot is taught for a stored destination: `bot` for its own model and computer. */
+const agentRunOn = (runOn: Routine["runOn"]) => (runOn === RUN_ON_BOT ? "bot" as const : runOn);
 
 function agentSchedule(schedule: Routine["schedule"]) {
   if (schedule.type === "once") return { type: "once" as const, at: new Date(schedule.at).toISOString() };
@@ -69,7 +73,7 @@ export function agentRoutine(routine: Routine, latestRun?: RoutineRun) {
     lastSkippedAt: timestamp(routine.lastSkippedAt),
     failureStreak: routine.failureStreak ?? 0,
     enabled: routine.enabled,
-    runOn: routine.runOn,
+    runOn: agentRunOn(routine.runOn),
     durationMinutes: routine.durationMinutes,
     ...(routine.timeoutMinutes === undefined ? {} : { timeoutMinutes: routine.timeoutMinutes }),
     schedule: agentSchedule(routine.schedule),
@@ -86,7 +90,7 @@ export function agentWebhook(webhook: WebhookTrigger, latestRun?: RoutineRun) {
     ...instructionsOf(webhook.prompt),
     when: "When another app sends something to its address. For the address to paste into that app's setup, call trigger_info with this trigger_id and include_address; the person also has Copy address on the Automations page.",
     enabled: webhook.enabled,
-    runOn: webhook.runOn,
+    runOn: agentRunOn(webhook.runOn),
     eventTypes: webhook.eventTypes ?? [],
     calls: webhook.deliveryCount,
     lastCalledAt: timestamp(webhook.lastReceivedAt),
@@ -111,7 +115,7 @@ export function agentAppTrigger(trigger: AppTrigger, latestRun?: RoutineRun) {
     filter: trigger.filter ?? {},
     event_config: trigger.config,
     enabled: trigger.enabled,
-    runOn: trigger.runOn,
+    runOn: agentRunOn(trigger.runOn),
     eventsReceived: trigger.received,
     lastEventAt: timestamp(trigger.lastEventAt),
     ...(trigger.lastEventAt ? {} : { waiting: trigger.delivery === "poll" ? "Waiting for the first event; it checks every 15 minutes." : "Waiting for the first event." }),

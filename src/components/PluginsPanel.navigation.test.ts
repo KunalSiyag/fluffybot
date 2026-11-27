@@ -59,8 +59,8 @@ vi.mock("./PostizCard", () => ({
   PostizCard: () => createElement("div", { "data-postiz-card": true }, "Postiz"),
 }));
 import { APPS_PREVIEW_COUNT, PluginsPanel, USED_BY_AVATAR_SIZE, botsUsingService } from "./PluginsPanel";
-import { FACE_BOX } from "./cursor-face-data";
-import { MASCOT_BODIES } from "../../shared/mascot-bodies";
+import { FLUFFY_FIGURE_FROM } from "./FluffyAvatar";
+import { FLUFFY_TILE_RADIUS } from "../../shared/fluffy";
 
 const CARDS = 0;
 const CONFIGURED = 3;
@@ -589,22 +589,12 @@ describe("Apps pop-up", () => {
     }
   });
 
-  it("draws them small enough that no mascot body reaches the ring", () => {
-    // CursorAvatar's viewBox is the face box plus 15 units on every side.
-    const box = FACE_BOX + 30;
-    const centre = FACE_BOX / 2;
-    for (const body of Object.values(MASCOT_BODIES)) {
-      const d = body.body.match(/ d="([^"]+)"/)![1]!;
-      expect(d.replace(/[-\d.\s]/g, ""), body.id).toMatch(/^[MCZ]+$/);
-      const [x, y, scale] = body.fit.match(/-?\d*\.?\d+/g)!.map(Number) as [number, number, number];
-      const numbers = d.match(/-?\d*\.?\d+/g)!.map(Number);
-      // A cubic stays inside its control points' hull and distance from the centre is convex, so the farthest control
-      // point bounds the outline.
-      let reach = 0;
-      for (let i = 0; i + 1 < numbers.length; i += 2) {
-        reach = Math.max(reach, Math.hypot(x + numbers[i]! * scale - centre, y + numbers[i + 1]! * scale - centre));
-      }
-      expect((reach / box) * USED_BY_AVATAR_SIZE, body.id).toBeLessThan(10);
-    }
+  it("draws them small enough that the mascot's tile stays inside the ring", () => {
+    expect(USED_BY_AVATAR_SIZE).toBeLessThan(FLUFFY_FIGURE_FROM);
+    const cornerRadius = (FLUFFY_TILE_RADIUS / 100) * USED_BY_AVATAR_SIZE;
+    const cornerCentre = USED_BY_AVATAR_SIZE / 2 - cornerRadius;
+    const farthestFromCentre = Math.SQRT2 * cornerCentre + cornerRadius;
+    const ringRadius = 10;
+    expect(farthestFromCentre).toBeLessThan(ringRadius);
   });
 });

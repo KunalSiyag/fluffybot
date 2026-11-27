@@ -1,6 +1,6 @@
 // What the ACP driver keeps for each thread: its session on an agent process (alone or shared with other threads'
 // sessions) and the turn running in it.
-import type { RequestOutcome, SendTurnInput } from "../../contracts.ts";
+import type { RequestOutcome, SendTurnInput, TurnNotStartedError } from "../../contracts.ts";
 import type { spawnCli } from "../../procs.ts";
 import { errorReplyFailure, type ErrorReplyFailure } from "../engine-errors.ts";
 import type { AcpConfig } from "./core.ts";
@@ -27,6 +27,8 @@ export interface AcpTurn {
     cancelling: boolean;
   };
   acknowledge: () => void;
+  /** Set under `startupRecovery`: ends the turn as never started, once its process is gone. */
+  notStarted?: (error: TurnNotStartedError) => void;
   asks: Map<string, AcpAskFinish>;
   /** Tool calls started and not yet finished: a tool such as `sleep` sends nothing while it runs. */
   runningTools: Set<string>;

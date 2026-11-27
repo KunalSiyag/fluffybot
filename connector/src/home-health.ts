@@ -3,6 +3,8 @@
 import { createHash, createHmac, randomBytes } from "node:crypto";
 import { request } from "node:http";
 
+import { adoptLegacyEnv } from "./brand.generated.ts";
+import { withLegacyHeaders } from "./product-headers.generated.ts";
 import type { HomeHealth } from "./protocol.ts";
 
 export const HEALTH_PATH = "/api/cloud/health";
@@ -16,11 +18,11 @@ export function cloudRequestSignature(secret: string, timestamp: string, nonce: 
 export function signedHeaders(secret: string, method: string, target: string, body = "", now = Date.now()): Record<string, string> {
   const timestamp = String(Math.floor(now / 1000));
   const nonce = randomBytes(18).toString("base64url");
-  return {
-    "x-omb-cloud-timestamp": timestamp,
-    "x-omb-cloud-nonce": nonce,
-    "x-omb-cloud-signature": `v1=${cloudRequestSignature(secret, timestamp, nonce, method, target, body)}`,
-  };
+  return withLegacyHeaders({
+    "x-fluffybot-cloud-timestamp": timestamp,
+    "x-fluffybot-cloud-nonce": nonce,
+    "x-fluffybot-cloud-signature": `v1=${cloudRequestSignature(secret, timestamp, nonce, method, target, body)}`,
+  });
 }
 
 export interface HealthTarget {
@@ -73,7 +75,14 @@ export function summarizeHealth(status: number, report: Record<string, unknown> 
   };
 }
 
+/** The home's settings under their current names, whichever names the Admin sent. */
+export function currentHomeEnv(env: Record<string, string>): Record<string, string> {
+  const current = { ...env };
+  adoptLegacyEnv(current);
+  return current;
+}
+
 /** The home's public name, which the edge answers for. */
 export function publicHost(env: Record<string, string>): string {
-  return new URL(env.OMB_PUBLIC_URL).hostname;
+  return new URL(currentHomeEnv(env).FLUFFYBOT_PUBLIC_URL).hostname;
 }

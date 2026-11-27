@@ -51,11 +51,17 @@ export function geminiApprovalArgs(fullAuto: boolean, approvalMode: string | und
 const support: AcpSupport = {
   driverKind: "geminiAgent",
   displayName: "Gemini",
+  // https://ai.google.dev/gemini-api/docs/models (2026-11): Gemini 2.5 Pro and Flash are deprecated and are routed to
+  // newer models from 2026-12-01.
   models: {
-    default: "gemini-2.5-pro",
+    default: "gemini-4-neon",
     options: [
-      { id: "gemini-2.5-pro", label: "Gemini 2.5 Pro" },
-      { id: "gemini-2.5-flash", label: "Gemini 2.5 Flash" },
+      { id: "gemini-4-carbon", label: "Gemini 4 Carbon" },
+      { id: "gemini-4-neon", label: "Gemini 4 Neon" },
+      { id: "gemini-4-argon", label: "Gemini 4 Argon" },
+      { id: "gemini-4-hydrogen", label: "Gemini 4 Hydrogen" },
+      { id: "gemini-3.8-flash", label: "Gemini 3.8 Flash" },
+      { id: "gemini-3.5-flash-lite", label: "Gemini 3.5 Flash-Lite" },
     ],
   },
   defaultCli: "gemini",

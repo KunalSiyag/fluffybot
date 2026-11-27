@@ -1,6 +1,8 @@
-// Dotbox Discord bridge settings, read once from the environment. The bridge is a separate process that drives a Dotbox
+// FluffyBot Discord bridge settings, read once from the environment. The bridge is a separate process that drives a FluffyBot
 // server through its client-scope HTTP API, so a leaked bridge credential can chat and answer cards but never change
 // settings.
+import { adoptLegacyEnv } from "../../shared/brand.ts";
+import { DEFAULT_STATE_PATH } from "./state.ts";
 
 export interface BridgeConfig {
   discordToken: string;
@@ -14,7 +16,7 @@ export interface BridgeConfig {
   rateWindowMs: number;
   serverUrl: string;
   serverToken: string | undefined;
-  /** The Dotbox bot owners talk to (it has the computer). */
+  /** The FluffyBot bot owners talk to (it has the computer). */
   ownerBotId: string | undefined;
   /** The bot public mentions go to; absent means the public is answered by nobody. */
   publicBotId: string | undefined;
@@ -22,7 +24,7 @@ export interface BridgeConfig {
   pollMs: number;
   /** Give up following a request after this long; the work keeps running on the server. */
   followMs: number;
-  /** Public origin of the Dotbox web app, for "open in Dotbox" links. */
+  /** Public origin of the FluffyBot web app, for "open in FluffyBot" links. */
   publicAppUrl: string | undefined;
 }
 
@@ -36,11 +38,11 @@ function required(env: NodeJS.ProcessEnv, name: string): string {
 }
 
 function serverUrl(env: NodeJS.ProcessEnv): string {
-  const raw = env.OPENMAUSBOT_URL?.trim() || `http://127.0.0.1:${env.OMB_PORT?.trim() || "8799"}`;
+  const raw = env.FLUFFYBOT_URL?.trim() || `http://127.0.0.1:${env.FLUFFYBOT_PORT?.trim() || "8799"}`;
   const url = new URL(raw);
   const local = url.hostname === "127.0.0.1" || url.hostname === "localhost" || url.hostname === "::1" || url.hostname === "[::1]";
   if (url.protocol !== "https:" && !(url.protocol === "http:" && local)) {
-    throw new Error("OPENMAUSBOT_URL must be https:// unless it is this computer");
+    throw new Error("FLUFFYBOT_URL must be https:// unless it is this computer");
   }
   return url.origin;
 }
@@ -52,20 +54,22 @@ function wholeNumber(raw: string | undefined, name: string, fallback: number, mi
   return value;
 }
 
-export function readConfig(env: NodeJS.ProcessEnv = process.env): BridgeConfig {
+export function readConfig(given: NodeJS.ProcessEnv = process.env): BridgeConfig {
+  const env = { ...given };
+  adoptLegacyEnv(env);
   const ownerIds = ids(env.DISCORD_OWNER_IDS);
   if (!ownerIds.length) throw new Error("DISCORD_OWNER_IDS must list at least one Discord user id");
   const botId = (name: string) => {
     const value = env[name]?.trim();
-    if (value && !/^[\w-]+$/.test(value)) throw new Error(`${name} must be a Dotbox bot id`);
+    if (value && !/^[\w-]+$/.test(value)) throw new Error(`${name} must be a FluffyBot bot id`);
     return value || undefined;
   };
-  if (botId("DOTBOX_PUBLIC_BOT_ID") && botId("DOTBOX_PUBLIC_BOT_ID") === botId("DOTBOX_BOT_ID")) {
-    throw new Error("DOTBOX_PUBLIC_BOT_ID must be a separate bot with no computer, not DOTBOX_BOT_ID");
+  if (botId("FLUFFYBOT_PUBLIC_BOT_ID") && botId("FLUFFYBOT_PUBLIC_BOT_ID") === botId("FLUFFYBOT_DISCORD_BOT_ID")) {
+    throw new Error("FLUFFYBOT_PUBLIC_BOT_ID must be a separate bot with no computer, not FLUFFYBOT_DISCORD_BOT_ID");
   }
-  const publicAppUrl = env.DOTBOX_PUBLIC_APP_URL?.trim();
+  const publicAppUrl = env.FLUFFYBOT_PUBLIC_APP_URL?.trim();
   if (publicAppUrl && !/^https:\/\/[^/\s]+$/.test(publicAppUrl.replace(/\/$/, ""))) {
-    throw new Error("DOTBOX_PUBLIC_APP_URL must be an https origin, such as https://dotbox.example.com");
+    throw new Error("FLUFFYBOT_PUBLIC_APP_URL must be an https origin, such as https://fluffybot.example.com");
   }
   return {
     discordToken: required(env, "DISCORD_BOT_TOKEN"),
@@ -75,12 +79,12 @@ export function readConfig(env: NodeJS.ProcessEnv = process.env): BridgeConfig {
     rateLimit: wholeNumber(env.DISCORD_RATE_LIMIT, "DISCORD_RATE_LIMIT", 5, 0, 1000),
     rateWindowMs: 10 * 60_000,
     serverUrl: serverUrl(env),
-    serverToken: env.OPENMAUSBOT_TOKEN?.trim() || undefined,
-    ownerBotId: botId("DOTBOX_BOT_ID"),
-    publicBotId: botId("DOTBOX_PUBLIC_BOT_ID"),
-    statePath: env.DOTBOX_DISCORD_STATE?.trim() || ".dotbox/discord-state.json",
-    pollMs: wholeNumber(env.DOTBOX_DISCORD_POLL_MS, "DOTBOX_DISCORD_POLL_MS", 1500, 250, 60_000),
-    followMs: wholeNumber(env.DOTBOX_DISCORD_FOLLOW_MINUTES, "DOTBOX_DISCORD_FOLLOW_MINUTES", 45, 1, 24 * 60) * 60_000,
+    serverToken: env.FLUFFYBOT_TOKEN?.trim() || undefined,
+    ownerBotId: botId("FLUFFYBOT_DISCORD_BOT_ID"),
+    publicBotId: botId("FLUFFYBOT_PUBLIC_BOT_ID"),
+    statePath: env.FLUFFYBOT_DISCORD_STATE?.trim() || DEFAULT_STATE_PATH,
+    pollMs: wholeNumber(env.FLUFFYBOT_DISCORD_POLL_MS, "FLUFFYBOT_DISCORD_POLL_MS", 1500, 250, 60_000),
+    followMs: wholeNumber(env.FLUFFYBOT_DISCORD_FOLLOW_MINUTES, "FLUFFYBOT_DISCORD_FOLLOW_MINUTES", 45, 1, 24 * 60) * 60_000,
     publicAppUrl: publicAppUrl?.replace(/\/$/, ""),
   };
 }

@@ -7,6 +7,7 @@ import { join } from "node:path";
 import { createRequire } from "node:module";
 import test from "node:test";
 import vm from "node:vm";
+import { legacyDataDirsFor } from "./data-dir-names.mjs";
 import { switchLocalEnvironment } from "./environment-switch.mjs";
 import { createServerSupervisor } from "./server-supervisor.mjs";
 
@@ -225,7 +226,7 @@ test("repeated quit requests join the exact same child cleanup", async (t) => {
   assert.equal(f.children.length, 1);
 });
 
-const LOCAL_FIXTURE = { id: "l1", kind: "local", name: "Work", dataDir: "/Users/me/.openmausbot-work", missing: false };
+const LOCAL_FIXTURE = { id: "l1", kind: "local", name: "Work", dataDir: "/Users/me/.fluffybot-work", missing: false };
 
 function runForget(state) {
   const start = MAIN_SOURCE.indexOf("async function forgetEnvironment(");
@@ -250,7 +251,9 @@ function runForget(state) {
     path,
     AbortSignal,
     remoteMicrophoneRefused: new Set(),
-    desktopDataDir: () => "/Users/me/.openmausbot",
+    desktopDataDir: () => "/Users/me/.fluffybot",
+    app: { getPath: () => "/Users/me" },
+    legacyDataDirsFor,
     slog: () => {},
     session: { defaultSession: { fetch: async () => ({ ok: true }), clearStorageData: async () => {} } },
   };
@@ -282,8 +285,10 @@ test("forgetting a local environment with files kept or purged removes it and an
   assert.equal(keep.calls.dialogs.length, 0);
   const purged = runForget({ environments: [LOCAL_FIXTURE], activeId: "local" });
   assert.deepEqual(plain(await purged.context.forgetEnvironment("l1", true)), { ok: true });
-  // forgetEnvironment hands rm the path.resolve()d dir — drive-prefixed on Windows.
-  assert.deepEqual(purged.calls.rm, [path.resolve(LOCAL_FIXTURE.dataDir)]);
+  // forgetEnvironment hands rm the path.resolve()d dir — drive-prefixed on Windows — then the folder it may still have
+  // under an earlier name (or the link left there).
+  assert.deepEqual(purged.calls.rm, [path.resolve(LOCAL_FIXTURE.dataDir), ...legacyDataDirsFor(path.resolve(LOCAL_FIXTURE.dataDir), "/Users/me")]);
+  assert.deepEqual(legacyDataDirsFor(path.resolve(LOCAL_FIXTURE.dataDir), "/Users/me").map((dir) => path.basename(dir)), [".openmausbot-work", ".opengrokbot-work"]);
   assert.deepEqual(plain(purged.calls.persisted[0].environments), []);
   assert.equal(purged.calls.dialogs.length, 0);
 });
@@ -317,12 +322,12 @@ test("forgetting a local environment while a switch is in flight is refused with
 test("a purge of a missing folder still removes the entry (rm runs with force)", async () => {
   const { calls, context, rmOptions } = runForget({ environments: [LOCAL_FIXTURE], activeId: "local" });
   assert.deepEqual(plain(await context.forgetEnvironment("l1", true)), { ok: true });
-  assert.deepEqual(calls.rm, [path.resolve(LOCAL_FIXTURE.dataDir)]);
-  assert.deepEqual(plain(rmOptions), [{ recursive: true, force: true }]);
+  assert.deepEqual(calls.rm.slice(0, 1), [path.resolve(LOCAL_FIXTURE.dataDir)]);
+  assert.ok(plain(rmOptions).every((options) => options.recursive === true && options.force === true));
 });
 
 function switchFixture(t, { startResults = [], releaseLeaseThrows = false, stopUtilityServer = async () => true } = {}) {
-  const targetDir = mkdtempSync(join(tmpdir(), "omb-switch-fixture-"));
+  const targetDir = mkdtempSync(join(tmpdir(), "fluffybot-switch-fixture-"));
   t.after(() => rmSync(targetDir, { recursive: true, force: true }));
   const forks = [];
   let forkIndex = 0;
@@ -351,7 +356,7 @@ function switchFixture(t, { startResults = [], releaseLeaseThrows = false, stopU
       return outcome === undefined ? { proc: { pid: 4000 + forkIndex } } : outcome;
     },
     environmentsState: { environments: [{ id: "l1", kind: "local", name: "Work", dataDir: targetDir }], activeId: "local" },
-    desktopDataDir: () => "/Users/me/.openmausbot",
+    desktopDataDir: () => "/Users/me/.fluffybot",
     startupEnvironmentDir: env.startupEnvironmentDir,
     withActive: env.withActive,
     persistEnvironments: (next) => { context.environmentsState = next; },
@@ -403,7 +408,7 @@ test("a child that will not stop aborts the switch before its lease is handed aw
 test("boot reads the environment decision before the boot lease and never creates the missing dir", () => {
   const boot = MAIN_SOURCE.slice(MAIN_SOURCE.indexOf("environmentsState = environmentsStore.read();"), MAIN_SOURCE.indexOf("app.setAsDefaultProtocolClient"));
   const decision = boot.indexOf("bootEnvironmentDir(");
-  const lease = boot.indexOf("acquireDataDirLease(");
+  const lease = boot.indexOf("acquireDataDirLeaseFor(");
   assert.ok(decision > 0 && decision < lease, "the missing-dir decision must precede the boot lease");
   assert.match(boot, /activeId: LOCAL_ID/);
   assert.match(boot, /showErrorBox\(\s*"[^"]*missing[^"]*"/i);

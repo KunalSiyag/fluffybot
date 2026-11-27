@@ -1,8 +1,8 @@
 import { useSyncExternalStore } from "react";
 import type { OnboardingStatus, WelcomeViewer } from "@/lib/onboarding";
 
-const KEY = "omb.cloudIntent.pending";
-const SENT_KEY = "omb.cloudIntent.sent";
+const KEY = "fluffybot.cloudIntent.pending";
+const SENT_KEY = "fluffybot.cloudIntent.sent";
 
 export interface SentIntent { botId: string; at: number }
 

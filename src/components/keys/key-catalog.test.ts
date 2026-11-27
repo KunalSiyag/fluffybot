@@ -7,19 +7,19 @@ import { CREDENTIAL_TARGETS, credentialConfigPatch, desktopCredentialSlot, isCon
 import { KEY_CATALOG, KEY_SECTIONS, keyEntry, keyForInstance, keyMatches, looksLikeOtherKey, savedState, type KeyId } from "./key-catalog";
 
 const NOT_A_PERSONS_KEY: Record<string, string> = {
-  OMB_ANTHROPIC_API_URL: "the address the Anthropic key goes to, set by a hosted install",
-  OMB_HOSTED_MODEL_TOKEN: "a hosted install's model token",
-  OMB_HOSTED_MODELS: "a hosted install's model list",
-  OMB_COMPOSIO_BROKER_TOKEN: "Dotbox Cloud's connected-apps broker",
-  OMB_CLOUD_BOAT_TOKEN: "Dotbox Cloud's included computers",
-  OMB_CLOUD_VOICE_TOKEN: "Dotbox Cloud's included voice",
-  OMB_CLOUD_DECIDER_TOKEN: "Dotbox Cloud's included decisions",
-  OMB_CLOUD_AI_TOKEN: "Dotbox Cloud's included AI",
-  OMB_CLOUD_X_TOKEN: "Dotbox Cloud's included X research",
-  OMB_CLOUD_CONNECTED_APPS_GRANT: "Dotbox Cloud's connected apps",
-  OMB_BROWSER_CONNECTION: "the app's own browser, not a credential",
-  OMB_USER_DATA: "the app's own data folder, not a credential",
-  OMB_BOAT_API: "the Boat address, not a credential",
+  FLUFFYBOT_ANTHROPIC_API_URL: "the address the Anthropic key goes to, set by a hosted install",
+  FLUFFYBOT_HOSTED_MODEL_TOKEN: "a hosted install's model token",
+  FLUFFYBOT_HOSTED_MODELS: "a hosted install's model list",
+  FLUFFYBOT_COMPOSIO_BROKER_TOKEN: "FluffyBot Cloud's connected-apps broker",
+  FLUFFYBOT_CLOUD_BOAT_TOKEN: "FluffyBot Cloud's included computers",
+  FLUFFYBOT_CLOUD_VOICE_TOKEN: "FluffyBot Cloud's included voice",
+  FLUFFYBOT_CLOUD_DECIDER_TOKEN: "FluffyBot Cloud's included decisions",
+  FLUFFYBOT_CLOUD_AI_TOKEN: "FluffyBot Cloud's included AI",
+  FLUFFYBOT_CLOUD_X_TOKEN: "FluffyBot Cloud's included X research",
+  FLUFFYBOT_CLOUD_CONNECTED_APPS_GRANT: "FluffyBot Cloud's connected apps",
+  FLUFFYBOT_BROWSER_CONNECTION: "the app's own browser, not a credential",
+  FLUFFYBOT_USER_DATA: "the app's own data folder, not a credential",
+  FLUFFYBOT_BOAT_API: "the Boat address, not a credential",
 };
 
 const electron = (file: string) => readFileSync(new URL(`../../../electron/${file}`, import.meta.url), "utf8");

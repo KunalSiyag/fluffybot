@@ -10,6 +10,7 @@ import {
   validCompanionOriginTarget,
 } from "./companion-origin-gateway.mjs";
 import { minimalGuardianEnvironment } from "./managed-companion-guardian.mjs";
+import { isOwnHealthApp } from "./server-identity.generated.mjs";
 
 export const MANAGED_COMPANION_ENDPOINT_FIELD = "managedCompanionEndpointUrl";
 export const MANAGED_COMPANION_TOKEN_FIELD = "managedCompanionConnectorToken";
@@ -111,7 +112,7 @@ export function resolveCloudflaredBinary({
   const bundled = path.join(String(resourcesPath ?? ""), "cloudflared", executable);
   if (isPackaged) return exists(bundled) ? bundled : null;
 
-  const override = environment.OMB_CLOUDFLARED_PATH?.trim();
+  const override = environment.FLUFFYBOT_CLOUDFLARED_PATH?.trim();
   if (override) return path.isAbsolute(override) && exists(override) ? override : null;
 
   const staged = path.join(
@@ -277,7 +278,7 @@ async function verifyHostedEndpoint(
   const text = await response.text();
   if (Buffer.byteLength(text) > 4096) return false;
   try {
-    return JSON.parse(text)?.app === "openmausbot";
+    return isOwnHealthApp(JSON.parse(text)?.app);
   } catch {
     return false;
   }

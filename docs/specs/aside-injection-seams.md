@@ -1,6 +1,6 @@
 # SPEC: per-driver mid-turn seams for the aside lane
 
-Status: ACTIVE. Part of the peer messaging umbrella (#1803); the aside lane
+Status: ACTIVE. Part of the peer messaging work; the aside lane
 itself (admission, durable queue, receipts, degrade-to-queue) landed with S2
 part 1, and this document is the contract every engine's driver follows when
 the harness offers it a mid-turn aside.

@@ -1,5 +1,6 @@
 import Constants from "expo-constants";
 import { FileSystemUploadType, uploadAsync } from "expo-file-system/legacy";
+import { isPairLink, parsePairLink } from "./app-links";
 import type { AuthFlow, Bot, Group, InstanceInfo, Message, PairResponse, Responder, Session } from "./types";
 
 export class ApiError extends Error {
@@ -75,7 +76,10 @@ export function attachmentUrl(session: Session, path: string): string {
 
 export function normalizeServerInput(value: string): { origin: string; code?: string } {
   const trimmed = value.trim();
-  if (!trimmed) throw new Error("Enter your Dotbox server address.");
+  if (!trimmed) throw new Error("Enter your FluffyBot server address.");
+  const pairing = parsePairLink(trimmed);
+  if (pairing) return pairing;
+  if (isPairLink(trimmed)) throw new Error("That pairing code does not name a server. In FluffyBot on your computer, open Settings → Remote access and show a pairing code.");
   let url: URL;
   try {
     url = new URL(/^https?:\/\//i.test(trimmed) ? trimmed : `https://${trimmed}`);
@@ -91,60 +95,17 @@ export function normalizeServerInput(value: string): { origin: string; code?: st
   return { origin: url.origin, ...(code ? { code } : {}) };
 }
 
-export async function fetchEnvironment(origin: string): Promise<{
-  environmentId: string;
-  label: string;
-  capabilities?: { gmiSignIn?: boolean };
-}> {
-  return request(`${origin}/.well-known/openmausbot/environment`);
-}
-
-const GMI_AGENTS_API = "https://api.gmi-serving.com/v1/agents";
-const GMI_DEPLOYMENT = "dotbox";
-
-/** GMI's agents API knows the deployment's current endpoint, which changes on every redeploy. */
-export async function discoverServer(key: string): Promise<string> {
-  let response: Response;
-  try {
-    response = await fetch(`${GMI_AGENTS_API}/deployments/${GMI_DEPLOYMENT}/tasks`, {
-      headers: { authorization: `Bearer ${key}`, accept: "application/json" },
-    });
-  } catch {
-    throw new Error("GMI could not be reached. Check your connection and try again.");
-  }
-  if (response.status === 401 || response.status === 403) throw new Error("GMI refused that key. Copy it again from the GMI console.");
-  if (!response.ok) throw new Error(`GMI could not find your Dotbox server (${response.status}). Try again in a moment.`);
-  const body = (await response.json().catch(() => null)) as { items?: Array<{ task_status?: string; endpoint_url?: string }> } | null;
-  const running = (body?.items ?? []).find((task) => task.task_status === "running" && task.endpoint_url?.startsWith("https://"));
-  if (!running?.endpoint_url) throw new Error("Your Dotbox server is not running right now. Try again in a minute.");
-  return new URL(running.endpoint_url).origin;
-}
-
-/** When Expo Go loaded this app from a Dotbox server, that server is the one to sign in to. */
+/** When Expo Go loaded this app from a FluffyBot server, that server is the first one to try the key on. */
 export function servingOrigin(): string | null {
   const host = Constants.expoConfig?.hostUri;
   if (!host || host.includes(":")) return null;
   return `https://${host}`;
 }
 
-export async function findServer(key: string, address?: string): Promise<string> {
-  if (address?.trim()) return normalizeServerInput(address).origin;
-  const served = servingOrigin();
-  if (served) {
-    try {
-      await fetchEnvironment(served);
-      return served;
-    } catch {
-      // the host that served the app is not a Dotbox server; ask GMI instead
-    }
-  }
-  return discoverServer(key);
-}
-
 export async function pairWithCode(origin: string, code: string): Promise<PairResponse> {
   return request<PairResponse>(`${origin}/api/auth/pair`, jsonInit(undefined, "POST", {
     code: code.trim(),
-    label: "Dotbox phone",
+    label: "FluffyBot phone",
     attemptId: randomId(16),
   }));
 }
@@ -187,6 +148,7 @@ export interface BotProfilePatch {
   name?: string;
   title?: string;
   description?: string;
+  soul?: string;
   notifications?: boolean;
 }
 
@@ -272,6 +234,11 @@ export async function respondToCard(
       dismiss: false,
     }),
   );
+}
+
+/** Takes back a change that applied without waiting; the server refuses once the thing has changed again. */
+export async function undoCard(session: Session, threadId: string, requestId: string): Promise<void> {
+  await request(api(session, `/api/threads/${id(threadId)}/undo`), jsonInit(session.token, "POST", { requestId }));
 }
 
 export interface UploadedFile { path: string; mime: string; name?: string }

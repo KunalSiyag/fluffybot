@@ -2,6 +2,7 @@
 // normalized title stays local because it can still hold a name the person typed.
 import { createHash } from "node:crypto";
 
+import { LEGACY_OWN_MCP_SERVERS } from "../../shared/legacy-names.ts";
 import type { Origin } from "./types.ts";
 
 const MAX_TEXT = 240;
@@ -63,9 +64,9 @@ export function signatureOf(kind: string, ...parts: Array<string | undefined>): 
 }
 
 // Reserved: people cannot name their own MCP servers after these.
-const HARNESS_SERVERS = new Set([
-  "ogb", "computer", "agents", "composio", "data", "browser", "phone", "dweb",
-  "openmausbot", "openmausbot_connectors", "openmausbot_phone",
+const HARNESS_SERVERS = new Set<string>([
+  "fluffybot", "computer", "agents", "composio", "data", "browser", "phone", "dweb",
+  "fluffybot_connectors", "fluffybot_phone", ...LEGACY_OWN_MCP_SERVERS,
 ]);
 const SHELL_TOOLS = new Set(["bash", "shell", "exec", "exec_command", "local_shell", "run_command", "terminal"]);
 

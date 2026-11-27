@@ -3,6 +3,7 @@ import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "n
 import { createHash } from "node:crypto";
 import { join } from "node:path";
 
+import { currentEnvName } from "../../../shared/brand.ts";
 import type { ModelCatalog } from "../../contracts.ts";
 import { qualifiedModelLabel } from "../../contracts.ts";
 import { harnessHome } from "../../env-path.ts";
@@ -90,7 +91,7 @@ export function readQwenModelCatalog(env: Record<string, string | undefined> = p
 }
 
 function envKeyFor(hostId: string): string {
-  return `OPENMAUSBOT_QWEN_${hostId.toUpperCase().replace(/[^A-Z0-9]+/g, "_")}_API_KEY`;
+  return `FLUFFYBOT_QWEN_${hostId.toUpperCase().replace(/[^A-Z0-9]+/g, "_")}_API_KEY`;
 }
 
 /** Upsert an OpenAI-compatible provider row so `qwen -m` can reach the host. */
@@ -133,6 +134,7 @@ export function ensureQwenInjectModel(
       (row as { id?: unknown }).id === inject.model &&
       (row as { baseUrl?: unknown }).baseUrl === host.baseUrl,
   );
+  const staleKey = (match as { envKey?: unknown } | undefined)?.envKey;
   if (!match) {
     openai.push({
       id: inject.model,
@@ -140,6 +142,11 @@ export function ensureQwenInjectModel(
       baseUrl: host.baseUrl,
       envKey: keyName,
     });
+    providers.openai = openai;
+    settings.modelProviders = providers;
+  } else if (typeof staleKey === "string" && staleKey !== keyName && currentEnvName(staleKey) === keyName) {
+    openai[openai.indexOf(match)] = { ...(match as Record<string, unknown>), envKey: keyName };
+    delete envMap[staleKey];
     providers.openai = openai;
     settings.modelProviders = providers;
   }

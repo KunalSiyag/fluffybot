@@ -1,8 +1,23 @@
 import { describe, expect, it } from "vitest";
 
+import { importedMcpServerName, RESERVED_MCP_NAMES } from "./mcp-name.ts";
 import { allowsTool, canUseMcpServer, narrowsNativeTools, parseToolScope, toolScopeWidens } from "./tool-scope.ts";
 
 describe("per-bot tool selection", () => {
+  it("reads a selection naming the product's own servers by their earlier names as naming them now", () => {
+    const saved = { allow: ["native:*", "mcp:ogb:ask_user", "mcp:openmausbot_phone:*"], deny: ["mcp:openmausbot_connectors:send"] };
+    expect(parseToolScope(saved)).toEqual({ ok: true, scope: {
+      allow: ["native:*", "mcp:fluffybot:ask_user", "mcp:fluffybot_phone:*"], deny: ["mcp:fluffybot_connectors:send"],
+    } });
+    expect(allowsTool(saved, { kind: "mcp", server: "fluffybot", name: "ask_user" })).toBe(true);
+    expect(allowsTool(saved, { kind: "mcp", server: "fluffybot_connectors", name: "send" })).toBe(false);
+    expect(allowsTool({ allow: ["mcp:constructor:*"] }, { kind: "mcp", server: "constructor", name: "x" })).toBe(true);
+    for (const name of ["ogb", "openmausbot_connectors", "openmausbot_phone"]) {
+      expect(RESERVED_MCP_NAMES.has(name), name).toBe(true);
+      expect(importedMcpServerName(name)).toBe(`mcp-${name}`);
+    }
+  });
+
   it("distinguishes native restrictions from an MCP-only clamp", () => {
     for (const scope of [undefined, {}, { deny: [] }, { allow: ["native:*", "mcp:notes:read"] }, { deny: ["mcp:notes:*"] }]) expect(narrowsNativeTools(scope)).toBe(false);
     for (const scope of [{ allow: [] }, { allow: ["mcp:notes:read"] }, { deny: ["native:read"] }, { allow: ["native:*"], deny: ["native:bash"] }, { allow: "all" }]) expect(narrowsNativeTools(scope)).toBe(true);

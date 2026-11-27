@@ -10,6 +10,6 @@ import { PlacesRail } from "./PlacesRail";
 export function ChromeRail() {
   usePageLanguage(effectiveLanguage(useLanguageChoice(), undefined));
   // The page beside the rail chose its skin: the rail wears the same one.
-  useEffect(() => window.ogb?.rail?.onSkin?.(wearSkin), []);
+  useEffect(() => window.fluffybot?.rail?.onSkin?.(wearSkin), []);
   return <DesktopCapabilitiesProvider><div data-chrome-rail className="h-full"><PlacesRail chrome /></div></DesktopCapabilitiesProvider>;
 }

@@ -1,14 +1,14 @@
 {
   "prompts": [
     {
-      "file": "open-ended-v1.md",
-      "version": "open-ended-v1",
-      "sha256": "31bfc837c8c7ffcc15c9d24d8d2041674340e3284384ca95e5475dc66d5f1120"
+      "file": "open-ended-v2.md",
+      "version": "open-ended-v2",
+      "sha256": "1b94189a8bf1b2ec300396f0cce336ccca8e8198f77870b742207594d0aca87d"
     },
     {
-      "file": "reply-habits-v1.md",
-      "version": "reply-habits-v1",
-      "sha256": "b4bf93d8d5f0b8244d28423a6214a818314c872e62c30907fd6c74b4fec2e65f"
+      "file": "reply-habits-v2.md",
+      "version": "reply-habits-v2",
+      "sha256": "87c11d11c5a822872fe72939d1fcf341d45cd05a4aa5b15a3146b8bfe5efb162"
     }
   ]
 }

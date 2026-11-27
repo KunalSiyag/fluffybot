@@ -126,7 +126,8 @@ export function partitionSidebarBots<T extends SidebarBot>(
   return { unsectionedChief, pinnedBots, sectionChiefs, sectionedBots, unsectionedBots };
 }
 
-export function withPrimaryTile<T extends SidebarBot>(parts: ReturnType<typeof partitionSidebarBots<T>>, defaultBotId: string | undefined) {
+/** Simple's first row: the Chief, else the person's own helper bot, taken out of the lists it would repeat in. */
+export function withPrimaryBot<T extends SidebarBot>(parts: ReturnType<typeof partitionSidebarBots<T>>, defaultBotId: string | undefined) {
   const primary = parts.unsectionedChief
     ?? parts.pinnedBots.find((bot) => bot.chiefOfStaff && !bot.section)
     ?? [...parts.pinnedBots, ...parts.unsectionedBots].find((bot) => bot.id === defaultBotId)

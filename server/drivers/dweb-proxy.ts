@@ -1,6 +1,7 @@
-// dweb's HTTP API (the local OpenMaus network daemon) as MCP tools over stdio JSON-RPC 2.0: dweb_status,
+// dweb's HTTP API (the local FluffyBot network daemon) as MCP tools over stdio JSON-RPC 2.0: dweb_status,
 // dweb_repo_status, dweb_opencode_models, dweb_opencode_run (waits up to 5 min). Env:
 //   DWEB_URL  base URL of the local dweb daemon (http://127.0.0.1:49737)
+import "../legacy-env.ts";
 import readline from "node:readline";
 
 const DWEB = (process.env.DWEB_URL ?? "http://127.0.0.1:49737").replace(/\/+$/, "");
@@ -25,7 +26,7 @@ const TOOLS = [
   {
     name: "dweb_repo_status",
     description:
-      "Report the state of the Dotbox repository the dweb daemon is tracking: repo name, checked-out branch, last commit, file count, and checkout path.",
+      "Report the state of the FluffyBot repository the dweb daemon is tracking: repo name, checked-out branch, last commit, file count, and checkout path.",
     inputSchema: { type: "object", properties: {} },
   },
   {

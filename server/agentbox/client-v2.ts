@@ -1,4 +1,4 @@
-// GMI Sandbox API v2 client (docs/dotbox/sandbox-v2-api.md). Two planes: the control plane
+// GMI Sandbox API v2 client (docs/fluffybot/sandbox-v2-api.md). Two planes: the control plane
 // (Bearer compute key) manages templates and sandboxes; each sandbox's own data plane
 // (X-Access-Token on https://{sandbox_key}.{domain}) runs commands and moves files. The data-plane
 // address and token come from create/connect and are cached here; a data-plane 401 drops the cache
@@ -7,7 +7,7 @@
 // Creates and executions carry an Idempotency-Key, so unlike the v1 client a launch or a command is
 // safe to repeat after a 5xx or a dropped connection. The launch key derives from the Boat id, so
 // even a retried launch across an adapter restart replays the first create instead of billing twice.
-import { randomBytes } from "node:crypto";
+import { createHash, randomBytes } from "node:crypto";
 
 import {
   AgentboxError,
@@ -23,7 +23,7 @@ import {
 } from "./client.ts";
 
 export const AGENTBOX_V2_DEFAULT_BASE_URL = "https://console.gmicloud.ai/api/v2";
-const USER_AGENT = "dotbox-agentbox-adapter/0.2";
+const USER_AGENT = "fluffybot-agentbox-adapter/0.2";
 const RETRY_DELAYS_MS = [250, 750, 2_000, 4_000] as const;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -86,6 +86,41 @@ function errorFrom(status: number, payload: unknown): AgentboxError {
     return new AgentboxError(status, message, code, details);
   }
   return new AgentboxError(status, "Request failed");
+}
+
+export interface TemplateSpec {
+  name: string;
+  image: string;
+  idc: string;
+  product: string;
+}
+
+/** The Template an account without one gets, from FLUFFYBOT_AGENTBOX_SANDBOX_IMAGE; none without that image. */
+export function templateSpecFromEnv(env: NodeJS.ProcessEnv, name: string): TemplateSpec | undefined {
+  const image = env.FLUFFYBOT_AGENTBOX_SANDBOX_IMAGE?.trim();
+  if (!image) return undefined;
+  return {
+    name,
+    image,
+    idc: env.FLUFFYBOT_AGENTBOX_IDC?.trim() || "us-central-iowa16",
+    product: env.FLUFFYBOT_AGENTBOX_PRODUCT?.trim() || "gmi.sandbox.medium",
+  };
+}
+
+/** The bots' computer as sandbox/gmi-template.json describes it; a test keeps the two the same. */
+export function templateBody(spec: TemplateSpec): Record<string, unknown> {
+  return {
+    name: spec.name,
+    idc_name: spec.idc,
+    resources: { type: "preset", product: spec.product },
+    build: {
+      source: { type: "image", image: spec.image },
+      envs: { SCREEN_GEOMETRY: "1440x900x24" },
+      start_cmd: "/usr/local/bin/fluffybot-desktop-start",
+    },
+    description: "FluffyBot bot computer: Ubuntu 24.04, Xvfb :0 + XFCE, AT-SPI, Chrome (CDP 127.0.0.1:9222), agent-desktop, agent-browser. In-app viewer via fluffybot-vnc-relay (outbound); no public noVNC unless FLUFFYBOT_NOVNC=1.",
+    labels: { fluffybot: "sandbox" },
+  };
 }
 
 export class AgentboxV2Client {
@@ -246,6 +281,28 @@ export class AgentboxV2Client {
     return connection;
   }
 
+  /**
+   * Registers the Template when this organization has none by that name, so a person's first cloud computer needs
+   * no console step. GMI then builds the image, which takes a few minutes; until it is ready, getAgent answers 409.
+   */
+  async ensureTemplate(spec: TemplateSpec): Promise<"exists" | "registered"> {
+    const { data } = await this.#json({
+      method: "GET",
+      path: "/templates",
+      query: { name: spec.name, page: 1, page_size: 100 },
+      idempotent: true,
+    });
+    if (Array.isArray(data.items) && data.items.length > 0) return "exists";
+    await this.#control({
+      method: "POST",
+      path: "/templates",
+      json: templateBody(spec),
+      headers: { "idempotency-key": `fluffybot-template-${createHash("sha256").update(`${spec.name} ${spec.image}`).digest("hex").slice(0, 32)}` },
+      idempotent: true,
+    });
+    return "registered";
+  }
+
   /** Resolves a Template by id or by exact name, for the adapter's getAgent slot. */
   async getAgent(ref: string, idc?: string): Promise<AgentboxAgent> {
     const name = ref.trim();
@@ -269,7 +326,7 @@ export class AgentboxV2Client {
       });
       const items = Array.isArray(data.items) ? data.items : [];
       if (items.length > 1) {
-        throw new AgentboxError(400, `the Agentbox template name ${name} exists in more than one data center; set DOTBOX_AGENTBOX_IDC`, "ambiguous_template");
+        throw new AgentboxError(400, `the Agentbox template name ${name} exists in more than one data center; set FLUFFYBOT_AGENTBOX_IDC`, "ambiguous_template");
       }
       template = (items[0] ?? null) as Record<string, unknown> | null;
     }
@@ -302,8 +359,8 @@ export class AgentboxV2Client {
     if (params.metadata && Object.keys(params.metadata).length) body.metadata = params.metadata;
     const boatId = params.metadata?.boat_id;
     const idempotencyKey = params.idempotencyKey ?? (boatId && /^[\x21-\x7e]{1,40}$/.test(boatId)
-      ? `dotbox-launch-${boatId}`
-      : `dotbox-launch-${randomBytes(12).toString("hex")}`);
+      ? `fluffybot-launch-${boatId}`
+      : `fluffybot-launch-${randomBytes(12).toString("hex")}`);
     const { data } = await this.#control({
       method: "POST",
       path: "/sandboxes",
@@ -451,7 +508,7 @@ export class AgentboxV2Client {
         path: "/executions",
         query,
         json: { action: "exec", parameters: { command } },
-        headers: { "idempotency-key": `dotbox-exec-${randomBytes(12).toString("hex")}` },
+        headers: { "idempotency-key": `fluffybot-exec-${randomBytes(12).toString("hex")}` },
         idempotent: true,
         signal: options.signal,
         // The synchronous wait is up to 25 s, so the attempt needs more than the default.

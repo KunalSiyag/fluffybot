@@ -41,7 +41,9 @@ function inventoryRunner(initial: ContainerFixture[]) {
     const command = args.slice(2);
     calls.push(command);
     if (command[0] === "container" && command[1] === "ls") {
-      return { stdout: containers.map((container) => container.id.slice(0, 12)).join("\n"), stderr: "" };
+      const [key, value] = command[command.indexOf("--filter") + 1]!.replace(/^label=/, "").split("=");
+      const listed = containers.filter((container) => (container.labels ?? labels(container.name))[key!] === value);
+      return { stdout: listed.map((container) => container.id.slice(0, 12)).join("\n"), stderr: "" };
     }
     if (command[0] === "container" && command[1] === "inspect") {
       const requested = command.slice(2);
@@ -131,6 +133,7 @@ describe("managed VPS inventory", () => {
     expect(fake.calls.map((call) => call.slice(0, 2))).toEqual([
       ["container", "ls"],
       ["container", "inspect"],
+      ["container", "ls"],
     ]);
     expect(fake.calls.some((call) => ["run", "start", "stop", "exec"].includes(call[0]!))).toBe(false);
     expect(JSON.stringify(inventory)).not.toMatch(/\b[ab]{64}\b|VNC_PW|172\.17\.0\.9/);
@@ -185,7 +188,9 @@ describe("managed VPS inventory", () => {
       if (!containers) throw new Error(`unknown host ${alias}`);
       const command = args.slice(2);
       if (command[0] === "container" && command[1] === "ls") {
-        return { stdout: containers.map((container) => container.id.slice(0, 12)).join("\n"), stderr: "" };
+        const [key, value] = command[command.indexOf("--filter") + 1]!.replace(/^label=/, "").split("=");
+        const listed = containers.filter((container) => (container.labels ?? labels(container.name))[key!] === value);
+        return { stdout: listed.map((container) => container.id.slice(0, 12)).join("\n"), stderr: "" };
       }
       if (command[0] === "container" && command[1] === "inspect") {
         const requested = command.slice(2);
@@ -306,3 +311,26 @@ describe("managed VPS inventory", () => {
     expect(after.instances).toHaveLength(1);
   });
 });
+
+describe("an older install's VPS computers", () => {
+  const earlierName = (botId: string) => vpsContainerName(botId).replace(/^fluffybot-vps-/, "openmausbot-vps-");
+  const earlierLabels = (name: string): Record<string, string> => ({
+    "com.openmausbot.vps": "1", "com.openmausbot.container": name, "com.openmausbot.environment": LOCAL_ENVIRONMENT_ID,
+  });
+
+  it("are listed with their bot, so they can be removed and made again, and removed by their own id", async () => {
+    const owned = earlierName(OWNER.botId);
+    const orphan = earlierName("deleted-bot");
+    const fake = inventoryRunner([
+      { id: "c".repeat(64), name: owned, labels: earlierLabels(owned) },
+      { id: "d".repeat(64), name: orphan, labels: earlierLabels(orphan), state: "exited", running: false },
+      { id: "e".repeat(64), name: earlierName("foreign"), labels: { ...earlierLabels(earlierName("foreign")), "com.openmausbot.environment": "another-install" } },
+    ]);
+    const inventory = await listManagedVpsComputers(CONFIG, [OWNER], fake.runner);
+    expect(inventory.available).toBe(true);
+    expect(inventory.instances.map((instance) => [instance.name, instance.ownerBotId, instance.orphaned])).toEqual([[owned, OWNER.botId, false], [orphan, null, true]]);
+    await expect(removeManagedVpsComputer(CONFIG, [OWNER], orphan, orphan, fake.runner)).resolves.toEqual({ removed: true, name: orphan });
+    expect(fake.calls).toContainEqual(["rm", "-f", "d".repeat(64)]);
+  });
+});
+

@@ -1,5 +1,5 @@
 // The strongest check of the Boat contract: the server's own Boat functions (server/boat.ts), pointed at the adapter via
-// OMB_BOAT_API, drive a fake Agentbox through a whole computer lifecycle.
+// FLUFFYBOT_BOAT_API, drive a fake Agentbox through a whole computer lifecycle.
 import type { Server } from "node:http";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
@@ -7,7 +7,7 @@ import { startAdapter } from "./adapter.ts";
 import { AgentboxClient } from "./client.ts";
 import { createFakeAgentbox, FAKE_AGENTBOX_BASE } from "./fake-agentbox.ts";
 
-const TOKEN = "boat_dotbox-contract-token-0123456789";
+const TOKEN = "boat_fluffybot-contract-token-0123456789";
 const JPEG = Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10, 0x4a, 0x46, 0x49, 0x46]);
 
 describe("server/boat.ts against the Agentbox adapter", () => {
@@ -21,7 +21,7 @@ describe("server/boat.ts against the Agentbox adapter", () => {
   beforeAll(async () => {
     fake.exec = (command) => {
       if (command.includes("scrot")) {
-        const path = /f='([^']+)'/.exec(command)?.[1] ?? "/tmp/ogb-panel.jpg";
+        const path = /f='([^']+)'/.exec(command)?.[1] ?? "/tmp/fluffybot-panel.jpg";
         for (const task of fake.tasks.values()) fake.files.set(`${task.id}:${path}`, JPEG);
         return { exit_code: 0, stdout: "captured\n" };
       }
@@ -32,9 +32,9 @@ describe("server/boat.ts against the Agentbox adapter", () => {
     const client = new AgentboxClient({ apiKey: fake.apiKey, baseUrl: FAKE_AGENTBOX_BASE, fetch: fake.fetch, sleep: async () => {} });
     const started = await startAdapter({ client, token: TOKEN, agent: fake.slug, port: 0, pollIntervalMs: 5 });
     server = started.server;
-    vi.stubEnv("OMB_BOAT_API", `${started.url}/api/v1`);
-    vi.stubEnv("OMB_CLOUD_BOAT_TOKEN", undefined);
-    vi.stubEnv("OMB_CLOUD_BOAT_URL", undefined);
+    vi.stubEnv("FLUFFYBOT_BOAT_API", `${started.url}/api/v1`);
+    vi.stubEnv("FLUFFYBOT_CLOUD_BOAT_TOKEN", undefined);
+    vi.stubEnv("FLUFFYBOT_CLOUD_BOAT_URL", undefined);
     vi.resetModules();
     boat = await import("../boat.ts");
   });
@@ -57,12 +57,12 @@ describe("server/boat.ts against the Agentbox adapter", () => {
     expect(provisioned.boxId).toMatch(/^bx_/);
     expect(provisioned.joinUrl).toBe("https://task-1.sandbox.fake/vnc.html?autoconnect=1&resize=scale");
     expect(provisioned.machineName).toBe(await boat.boatNameFor(botId));
-    const [launch] = fake.callsTo("POST", /^\/deployments\/dotbox-desktop\/tasks$/);
-    expect(launch.body).toMatchObject({ metadata: { dotbox: "1", boat_id: boxId, boat_name: provisioned.machineName } });
+    const [launch] = fake.callsTo("POST", /^\/deployments\/fluffybot-desktop\/tasks$/);
+    expect(launch.body).toMatchObject({ metadata: { fluffybot: "1", boat_id: boxId, boat_name: provisioned.machineName } });
 
     const again = await boat.provisionBoat(cfg, botId, "Contract Bot");
     expect(again).toMatchObject({ boxId, reused: true });
-    expect(fake.callsTo("POST", /^\/deployments\/dotbox-desktop\/tasks$/)).toHaveLength(1);
+    expect(fake.callsTo("POST", /^\/deployments\/fluffybot-desktop\/tasks$/)).toHaveLength(1);
     await expect(boat.boatStatus(cfg, botId)).resolves.toMatchObject({ configured: true, box: { boxId, state: "ready", desktopAvailable: true } });
   });
 
@@ -77,7 +77,7 @@ describe("server/boat.ts against the Agentbox adapter", () => {
   it("captures a screen frame through the artifacts endpoint", async () => {
     const shot = await boat.screenshotBoat(cfg, botId);
     expect(shot).toEqual({ png: JPEG.toString("base64"), format: "jpeg" });
-    expect(fake.callsTo("GET", /\/files$/).at(-1)?.query.path).toBe("/tmp/ogb-panel.jpg");
+    expect(fake.callsTo("GET", /\/files$/).at(-1)?.query.path).toBe("/tmp/fluffybot-panel.jpg");
   });
 
   it("sleeps to a paused sandbox and wakes it on the next ready", async () => {

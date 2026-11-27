@@ -98,7 +98,7 @@ export function AccountScreen({ navigation }: ScreenProps<"Account">) {
   const name = profile?.name || "You";
 
   const signOutNow = async () => {
-    if (!(await confirm("Sign out of Dotbox?", `To sign in to ${session?.serverName ?? "your server"} again you will need your GMI key or a pairing code.`, "Sign out"))) return;
+    if (!(await confirm("Sign out of FluffyBot?", `To sign in to ${session?.serverName ?? "your server"} again you will need your GMI key or a pairing code.`, "Sign out"))) return;
     setSigningOut(true);
     await signOut();
   };
@@ -110,30 +110,34 @@ export function AccountScreen({ navigation }: ScreenProps<"Account">) {
         <Section>
           <Group>
             <Row
-              leading={<InitialAvatar name={profile?.name || session?.serverName || "Dotbox"} size={44} />}
+              leading={<InitialAvatar name={profile?.name || session?.serverName || "FluffyBot"} size={44} />}
               title={name}
-              subtitle={profile?.email || `${host} · Dotbox`}
+              subtitle={profile?.email || `${host} · FluffyBot`}
             />
             <Row
+              icon="stats-chart"
+              tint="#F7A85C"
               title="Usage"
               value={usageValue}
               loading={!usageValue && (usage.loading || plans.loading)}
               onPress={() => navigation.navigate("Usage")}
             />
             <Row
+              icon="sparkles"
+              tint="#F47FB1"
               title="AI providers"
               value={providers.data ? `${signedInCount(providers.data)} signed in` : ""}
               loading={!providers.data && providers.loading}
               disabled={clientOnly}
               onPress={() => navigation.navigate("Providers")}
             />
-            <Row title="Vault" subtitle="Logins your bots can use" disabled={clientOnly} onPress={() => navigation.navigate("Vault")} />
+            <Row icon="key" tint="#EDC257" title="Vault" subtitle="Logins your bots can use" disabled={clientOnly} onPress={() => navigation.navigate("Vault")} />
           </Group>
         </Section>
 
         <Section>
           <Group>
-            <Row title="Connect apps" subtitle="Apps and plugins your bots can use" disabled={clientOnly} onPress={() => navigation.navigate("Apps")} />
+            <Row icon="apps" tint="#3CC4E0" title="Connect apps" subtitle="Apps and plugins your bots can use" disabled={clientOnly} onPress={() => navigation.navigate("Apps")} />
           </Group>
         </Section>
 
@@ -147,23 +151,24 @@ export function AccountScreen({ navigation }: ScreenProps<"Account">) {
               />
             )}
             <Row
+              icon="time"
               title="Time Zone"
               value={zone.data?.timeZone ?? ""}
               loading={zone.loading}
               disabled={clientOnly}
               onPress={() => navigation.navigate("TimeZone")}
             />
-            <Row title="Bot computers" disabled={clientOnly} onPress={() => navigation.navigate("Computers")} />
-            <Row title="Manage your devices" disabled={clientOnly} onPress={() => navigation.navigate("Devices")} />
+            <Row icon="desktop" tint="#44C98A" title="Bot computers" disabled={clientOnly} onPress={() => navigation.navigate("Computers")} />
+            <Row icon="phone-portrait" tint="#6AA2F5" title="Manage your devices" disabled={clientOnly} onPress={() => navigation.navigate("Devices")} />
           </Group>
           <InlineError text={zoneError} />
         </Section>
 
         <Section>
           <Group>
-            <Row title="Sign out" destructive chevron={false} loading={signingOut} disabled={signingOut} onPress={() => void signOutNow()} />
+            <Row icon="log-in" title="Sign out" destructive chevron={false} loading={signingOut} disabled={signingOut} onPress={() => void signOutNow()} />
           </Group>
-          <Note>{`${session?.serverName ?? host}${host && session?.serverName !== host ? ` · ${host}` : ""} · Dotbox ${appConfig.expo.version}`}</Note>
+          <Note>{`${session?.serverName ?? host}${host && session?.serverName !== host ? ` · ${host}` : ""} · FluffyBot ${appConfig.expo.version}`}</Note>
         </Section>
       </SettingsScroll>
     </Screen>

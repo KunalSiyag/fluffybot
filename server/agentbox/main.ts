@@ -1,14 +1,16 @@
 // Starts the Boat-compatible Agentbox adapter: `pnpm agentbox-adapter`, then run the server with
-// OMB_BOAT_API=http://127.0.0.1:<port> and the adapter token as its Boat API key.
+// FLUFFYBOT_BOAT_API=http://127.0.0.1:<port> and the adapter token as its Boat API key.
 import { pathToFileURL } from "node:url";
 
 import { AgentboxClient } from "./client.ts";
-import { AgentboxV2Client } from "./client-v2.ts";
+import { AgentboxV2Client, type TemplateSpec, templateSpecFromEnv } from "./client-v2.ts";
 import { startAdapter, type AdapterOptions } from "./adapter.ts";
+import { sandboxCommand } from "../sandbox-commands.ts";
+import { adoptLegacyEnv } from "../../shared/brand.ts";
 
 const LOOPBACK = new Set(["127.0.0.1", "::1", "localhost"]);
 /** Chrome takes about 20 s to start on a 2 vCPU sandbox, so it starts as soon as a computer is reachable. */
-export const DEFAULT_WARM_COMMAND = "if command -v dotbox-browser >/dev/null; then pgrep -x chrome >/dev/null || dotbox-browser about:blank; fi";
+export const DEFAULT_WARM_COMMAND = `b=${sandboxCommand("browser")}; if [ -n "$b" ]; then pgrep -x chrome >/dev/null || "$b" about:blank; fi`;
 
 export interface AdapterEnvConfig {
   apiKey: string;
@@ -17,6 +19,8 @@ export interface AdapterEnvConfig {
   host: string;
   port: number;
   adapter: Omit<AdapterOptions, "client">;
+  /** Set when the Template may be registered in an account that has none (FLUFFYBOT_AGENTBOX_SANDBOX_IMAGE, v2). */
+  template?: TemplateSpec;
 }
 
 function optionalInt(env: NodeJS.ProcessEnv, name: string, min: number, max: number): number | undefined {
@@ -39,12 +43,12 @@ function optionalBool(env: NodeJS.ProcessEnv, name: string): boolean | undefined
 export function configFromEnv(env: NodeJS.ProcessEnv = process.env): AdapterEnvConfig {
   const problems: string[] = [];
   const apiKey = env.GMI_AGENTBOX_API_KEY?.trim() ?? "";
-  const agent = env.DOTBOX_AGENTBOX_AGENT?.trim() ?? "";
-  const token = env.DOTBOX_ADAPTER_TOKEN?.trim() ?? "";
+  const agent = env.FLUFFYBOT_AGENTBOX_AGENT?.trim() ?? "";
+  const token = env.FLUFFYBOT_ADAPTER_TOKEN?.trim() ?? "";
   if (!apiKey) problems.push("GMI_AGENTBOX_API_KEY is not set (your GMI Agentbox API key)");
-  if (!agent) problems.push("DOTBOX_AGENTBOX_AGENT is not set (the Agentbox agent or v2 template sandboxes launch from)");
-  if (!token) problems.push("DOTBOX_ADAPTER_TOKEN is not set (the shared secret the server uses as its Boat API key)");
-  else if (token.length < 16) problems.push("DOTBOX_ADAPTER_TOKEN must be at least 16 characters");
+  if (!agent) problems.push("FLUFFYBOT_AGENTBOX_AGENT is not set (the Agentbox agent or v2 template sandboxes launch from)");
+  if (!token) problems.push("FLUFFYBOT_ADAPTER_TOKEN is not set (the shared secret the server uses as its Boat API key)");
+  else if (token.length < 16) problems.push("FLUFFYBOT_ADAPTER_TOKEN must be at least 16 characters");
 
   const rawVersion = (env.GMI_AGENTBOX_API_VERSION?.trim() || "v2").toLowerCase();
   if (rawVersion !== "v1" && rawVersion !== "v2") problems.push("GMI_AGENTBOX_API_VERSION must be v1 or v2");
@@ -60,85 +64,108 @@ export function configFromEnv(env: NodeJS.ProcessEnv = process.env): AdapterEnvC
   let snapshotLeadSeconds: number | undefined;
   let shellChannel: boolean | undefined;
   try {
-    port = optionalInt(env, "DOTBOX_ADAPTER_PORT", 1, 65_535) ?? 8790;
+    port = optionalInt(env, "FLUFFYBOT_ADAPTER_PORT", 1, 65_535) ?? 8790;
   } catch (error) {
     problems.push((error as Error).message);
   }
   try {
     // v2 caps a sandbox lifetime at 24 h and defaults an omitted one to 300 s.
     timeoutSeconds = version === "v2"
-      ? optionalInt(env, "DOTBOX_AGENTBOX_TIMEOUT_SECONDS", 60, 86_400)
-      : optionalInt(env, "DOTBOX_AGENTBOX_TIMEOUT_SECONDS", 60, 30 * 24 * 3600);
+      ? optionalInt(env, "FLUFFYBOT_AGENTBOX_TIMEOUT_SECONDS", 60, 86_400)
+      : optionalInt(env, "FLUFFYBOT_AGENTBOX_TIMEOUT_SECONDS", 60, 30 * 24 * 3600);
   } catch (error) {
     problems.push((error as Error).message);
   }
   try {
-    autoPause = optionalBool(env, "DOTBOX_AGENTBOX_AUTO_PAUSE");
+    autoPause = optionalBool(env, "FLUFFYBOT_AGENTBOX_AUTO_PAUSE");
   } catch (error) {
     problems.push((error as Error).message);
   }
   try {
-    secure = optionalBool(env, "DOTBOX_AGENTBOX_SECURE");
+    secure = optionalBool(env, "FLUFFYBOT_AGENTBOX_SECURE");
   } catch (error) {
     problems.push((error as Error).message);
   }
   try {
-    snapshots = optionalBool(env, "DOTBOX_AGENTBOX_SNAPSHOTS");
-    if (snapshots && version === "v1") problems.push("DOTBOX_AGENTBOX_SNAPSHOTS needs GMI_AGENTBOX_API_VERSION=v2");
+    snapshots = optionalBool(env, "FLUFFYBOT_AGENTBOX_SNAPSHOTS");
+    if (snapshots && version === "v1") problems.push("FLUFFYBOT_AGENTBOX_SNAPSHOTS needs GMI_AGENTBOX_API_VERSION=v2");
   } catch (error) {
     problems.push((error as Error).message);
   }
   try {
-    shellChannel = optionalBool(env, "DOTBOX_AGENTBOX_SHELL_CHANNEL");
-    if (shellChannel && version === "v1") problems.push("DOTBOX_AGENTBOX_SHELL_CHANNEL needs GMI_AGENTBOX_API_VERSION=v2");
+    shellChannel = optionalBool(env, "FLUFFYBOT_AGENTBOX_SHELL_CHANNEL");
+    if (shellChannel && version === "v1") problems.push("FLUFFYBOT_AGENTBOX_SHELL_CHANNEL needs GMI_AGENTBOX_API_VERSION=v2");
   } catch (error) {
     problems.push((error as Error).message);
   }
   try {
-    snapshotLeadSeconds = optionalInt(env, "DOTBOX_AGENTBOX_SNAPSHOT_LEAD_SECONDS", 900, 12 * 3600);
+    snapshotLeadSeconds = optionalInt(env, "FLUFFYBOT_AGENTBOX_SNAPSHOT_LEAD_SECONDS", 900, 12 * 3600);
   } catch (error) {
     problems.push((error as Error).message);
   }
   try {
-    desktopPort = optionalInt(env, "DOTBOX_AGENTBOX_DESKTOP_PORT", 1, 65_535);
+    desktopPort = optionalInt(env, "FLUFFYBOT_AGENTBOX_DESKTOP_PORT", 1, 65_535);
   } catch (error) {
     problems.push((error as Error).message);
   }
   try {
-    commandMaxSeconds = optionalInt(env, "DOTBOX_ADAPTER_COMMAND_MAX_SECONDS", 5, 24 * 3600);
+    commandMaxSeconds = optionalInt(env, "FLUFFYBOT_ADAPTER_COMMAND_MAX_SECONDS", 5, 24 * 3600);
   } catch (error) {
     problems.push((error as Error).message);
   }
   if (problems.length) throw new Error(`Agentbox adapter is not configured:\n  - ${problems.join("\n  - ")}`);
 
+  const template = version === "v2" ? templateSpecFromEnv(env, agent) : undefined;
   return {
+    ...(template ? { template } : {}),
     apiKey,
     version,
     baseUrl: env.GMI_AGENTBOX_BASE_URL?.trim() || undefined,
-    host: env.DOTBOX_ADAPTER_HOST?.trim() || "127.0.0.1",
+    host: env.FLUFFYBOT_ADAPTER_HOST?.trim() || "127.0.0.1",
     port,
     adapter: {
       token,
       agent,
-      instanceType: env.DOTBOX_AGENTBOX_INSTANCE?.trim() || "gmi.sandbox.small",
-      snapshotId: env.DOTBOX_AGENTBOX_SNAPSHOT?.trim() || undefined,
-      idc: env.DOTBOX_AGENTBOX_IDC?.trim() || undefined,
+      instanceType: env.FLUFFYBOT_AGENTBOX_INSTANCE?.trim() || "gmi.sandbox.small",
+      snapshotId: env.FLUFFYBOT_AGENTBOX_SNAPSHOT?.trim() || undefined,
+      idc: env.FLUFFYBOT_AGENTBOX_IDC?.trim() || undefined,
       timeoutSeconds,
       autoPause,
       secure,
-      desktopUrlTemplate: env.DOTBOX_AGENTBOX_DESKTOP_URL?.trim() || undefined,
+      desktopUrlTemplate: env.FLUFFYBOT_AGENTBOX_DESKTOP_URL?.trim() || undefined,
       desktopPort,
-      resumeCommand: env.DOTBOX_AGENTBOX_RESUME_CMD?.trim() || undefined,
+      resumeCommand: env.FLUFFYBOT_AGENTBOX_RESUME_CMD?.trim() || undefined,
       snapshots: snapshots ?? version === "v2",
       snapshotLeadSeconds,
       shellChannel: shellChannel ?? version === "v2",
-      warmCommand: env.DOTBOX_AGENTBOX_WARM_CMD === undefined ? DEFAULT_WARM_COMMAND : env.DOTBOX_AGENTBOX_WARM_CMD.trim() || undefined,
+      warmCommand: env.FLUFFYBOT_AGENTBOX_WARM_CMD === undefined ? DEFAULT_WARM_COMMAND : env.FLUFFYBOT_AGENTBOX_WARM_CMD.trim() || undefined,
       commandMaxMs: commandMaxSeconds ? commandMaxSeconds * 1_000 : undefined,
     },
   };
 }
 
+/** A new GMI account has no Template for the bots' computer; this registers it once, retrying a GMI hiccup. */
+export async function registerTemplate(
+  client: Pick<AgentboxV2Client, "ensureTemplate">,
+  template: TemplateSpec,
+  { log = (line: string) => console.log(`[agentbox-adapter] ${line}`), sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms)), attempts = 5 } = {},
+): Promise<void> {
+  for (let attempt = 1; attempt <= attempts; attempt += 1) {
+    try {
+      const outcome = await client.ensureTemplate(template);
+      log(outcome === "exists"
+        ? `template ${template.name} is in this account`
+        : `registered template ${template.name} from ${template.image}; GMI builds it in a few minutes, and computers start once it is ready`);
+      return;
+    } catch (error) {
+      log(`could not register template ${template.name} (attempt ${attempt} of ${attempts}): ${error instanceof Error ? error.message : String(error)}`);
+      if (attempt < attempts) await sleep(30_000 * attempt);
+    }
+  }
+}
+
 async function main(): Promise<void> {
+  adoptLegacyEnv(process.env);
   let config: AdapterEnvConfig;
   try {
     config = configFromEnv();
@@ -160,7 +187,8 @@ async function main(): Promise<void> {
     log: (line) => console.log(`[agentbox-adapter] ${line}`),
   });
   console.log(`[agentbox-adapter] cloud computer API on ${url} -> Agentbox ${config.version} ${client.baseUrl} (${config.version === "v2" ? "template" : "agent"} ${config.adapter.agent}, snapshots ${config.adapter.snapshots ? "on" : "off"}, shell channel ${config.adapter.shellChannel ? "on" : "off"})`);
-  console.log(`[agentbox-adapter] run the server with OMB_BOAT_API=${url} and BOX_TOKEN set to DOTBOX_ADAPTER_TOKEN`);
+  console.log(`[agentbox-adapter] run the server with FLUFFYBOT_BOAT_API=${url} and BOX_TOKEN set to FLUFFYBOT_ADAPTER_TOKEN`);
+  if (config.template && client instanceof AgentboxV2Client) void registerTemplate(client, config.template);
   const stop = () => server.close(() => process.exit(0));
   process.once("SIGINT", stop);
   process.once("SIGTERM", stop);

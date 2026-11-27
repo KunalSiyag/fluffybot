@@ -6,15 +6,14 @@ import './global.css';
 const inter = Inter({ subsets: ['latin'] });
 
 export const metadata: Metadata = {
-  metadataBase: new URL('https://docs.openmausbot.com'),
   title: {
-    default: 'Dotbox Docs',
-    template: '%s · Dotbox Docs',
+    default: 'FluffyBot Docs',
+    template: '%s · FluffyBot Docs',
   },
-  description: 'Install, configure, and extend your local-first team of AI agents.',
+  description: 'Install, configure, and extend FluffyBot, a chat app for AI bots that each have a computer of their own.',
   openGraph: {
-    title: 'Dotbox Docs',
-    description: 'Your own team of AI agents, in a chat app.',
+    title: 'FluffyBot Docs',
+    description: 'Your agent, with its own computer.',
     type: 'website',
   },
   icons: {

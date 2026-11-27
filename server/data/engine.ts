@@ -8,6 +8,7 @@ import { join } from "node:path";
 import type * as DuckDB from "@duckdb/node-api";
 
 import { DATA_LIMITS, DATA_RESULTS_SCHEMA } from "../../shared/data-surface.ts";
+import { LEGACY_DATA_RESULTS_SCHEMA } from "../../shared/legacy-names.ts";
 import { botFolder as defaultBotFolder } from "../bot-folder.ts";
 import { DATA_DIR } from "../config.ts";
 import {
@@ -51,9 +52,9 @@ export interface DataEngineOptions {
 
 /** Null means the server's own node_modules. */
 export function duckdbDirectory(env: NodeJS.ProcessEnv = process.env): string | null {
-  if (env.OMB_DUCKDB_DIR) return env.OMB_DUCKDB_DIR;
-  if (env.OMB_RESOURCES_PATH) {
-    const staged = join(env.OMB_RESOURCES_PATH, "duckdb");
+  if (env.FLUFFYBOT_DUCKDB_DIR) return env.FLUFFYBOT_DUCKDB_DIR;
+  if (env.FLUFFYBOT_RESOURCES_PATH) {
+    const staged = join(env.FLUFFYBOT_RESOURCES_PATH, "duckdb");
     if (existsSync(staged)) return staged;
   }
   return null;
@@ -61,7 +62,7 @@ export function duckdbDirectory(env: NodeJS.ProcessEnv = process.env): string | 
 
 /** createRequire resolves upwards from the anchor, so one inside <dir>/node_modules finds the staged @duckdb and @resvg first. */
 export function nativeRequire(directory: string | null = duckdbDirectory()): NodeJS.Require {
-  return createRequire(directory ? join(directory, "node_modules", "openmausbot-duckdb-anchor.js") : import.meta.url);
+  return createRequire(directory ? join(directory, "node_modules", "fluffybot-duckdb-anchor.js") : import.meta.url);
 }
 
 function loadBinding(directory: string | null): Binding {
@@ -73,15 +74,15 @@ export function instanceSettings(folder: string, dataDir: string, duckdbVersion:
   const quarterOfRam = Math.floor(totalmem() / 4);
   const memoryMiB = Math.max(256, Math.floor(Math.min(2 * 1024 ** 3, quarterOfRam) / 1024 ** 2));
   return {
-    memory_limit: env.OMB_DUCKDB_MEMORY_LIMIT || `${memoryMiB}MiB`,
+    memory_limit: env.FLUFFYBOT_DUCKDB_MEMORY_LIMIT || `${memoryMiB}MiB`,
     temp_directory: join(folder, DATA_TMP_DIR),
-    max_temp_directory_size: env.OMB_DUCKDB_MAX_TEMP_SIZE || "20GB",
+    max_temp_directory_size: env.FLUFFYBOT_DUCKDB_MAX_TEMP_SIZE || "20GB",
     threads: String(Math.max(1, Math.min(4, cpus().length || 1))),
     // Extensions are tied to the exact DuckDB version.
     extension_directory: join(dataDir, "duckdb-extensions", duckdbVersion),
     autoinstall_known_extensions: "false",
     autoload_known_extensions: "true",
-    // Persistent secrets sit unencrypted on disk; OMB's broker issues temporary ones.
+    // Persistent secrets sit unencrypted on disk; FluffyBot's broker issues temporary ones.
     allow_persistent_secrets: "false",
     preserve_insertion_order: "false",
   };
@@ -93,6 +94,28 @@ export function quoteIdentifier(name: string): string {
 
 function quoteLiteral(text: string): string {
   return `'${text.replaceAll("'", "''")}'`;
+}
+
+/** Moves result tables kept under the legacy schema into DATA_RESULTS_SCHEMA, leaving a view under each old name so
+ * SQL that cards, pages and the bot's own views already hold still reads them. */
+export async function adoptLegacyResults(connection: Pick<DuckDB.DuckDBConnection, "run" | "runAndReadAll">): Promise<void> {
+  const tables = await connection.runAndReadAll(`SELECT table_name FROM information_schema.tables WHERE table_catalog = current_database() AND table_schema = ${quoteLiteral(LEGACY_DATA_RESULTS_SCHEMA)} AND table_type = 'BASE TABLE' AND table_name NOT IN (SELECT table_name FROM information_schema.tables WHERE table_catalog = current_database() AND table_schema = ${quoteLiteral(DATA_RESULTS_SCHEMA)})`);
+  const names = tables.getRowsJson().map((row) => String(row[0]));
+  if (!names.length) return;
+  await connection.run("BEGIN TRANSACTION");
+  try {
+    for (const name of names) {
+      const legacy = `${quoteIdentifier(LEGACY_DATA_RESULTS_SCHEMA)}.${quoteIdentifier(name)}`;
+      const current = `${quoteIdentifier(DATA_RESULTS_SCHEMA)}.${quoteIdentifier(name)}`;
+      await connection.run(`CREATE TABLE ${current} AS FROM ${legacy}`);
+      await connection.run(`DROP TABLE ${legacy}`);
+      await connection.run(`CREATE VIEW ${legacy} AS FROM ${current}`);
+    }
+    await connection.run("COMMIT");
+  } catch (error) {
+    await connection.run("ROLLBACK").catch(() => undefined);
+    throw error;
+  }
 }
 
 /** INSTALL is a local no-op once cached; extension names come only from our tools. */
@@ -311,6 +334,9 @@ class BotDb implements BotDatabase {
       panel = await instance.connect();
       // A real schema: temp tables would be invisible to the panel's connection.
       await bot.run(`CREATE SCHEMA IF NOT EXISTS ${DATA_RESULTS_SCHEMA}`);
+      await adoptLegacyResults(bot).catch((error: unknown) => {
+        console.warn(`data: ${this.botId}: earlier result tables stay where they were: ${error instanceof Error ? error.message : String(error)}`);
+      });
       const keywords = await bot.runAndReadAll("SELECT keyword_name FROM duckdb_keywords() WHERE keyword_category = 'reserved'");
       const reserved = new Set(keywords.getRowsJson().map((row) => String(row[0]).toLowerCase()));
       return { binding, instance, lanes: { bot: new Lane(bot), panel: new Lane(panel) }, reserved };
@@ -416,6 +442,8 @@ class BotDb implements BotDatabase {
     if (!RESULT_NAME.test(name)) throw new DataFailure({ code: "invalid_input", message: `Result name "${name}" must be a plain identifier (letters, digits, underscore).` });
     const sql = `DROP TABLE IF EXISTS ${DATA_RESULTS_SCHEMA}.${name}`;
     await this.statement(connection, sql, {}, (open, conn) => this.read(open, conn, sql));
+    const legacyView = `DROP VIEW IF EXISTS ${LEGACY_DATA_RESULTS_SCHEMA}.${name}`;
+    await this.statement(connection, legacyView, {}, (open, conn) => this.read(open, conn, legacyView)).catch(() => undefined);
   }
 
   private async catalog(connection: DataConnection = "panel"): Promise<CatalogEntry[]> {
@@ -523,7 +551,7 @@ class BotDb implements BotDatabase {
     const text = target.trim().replace(/;+\s*$/, "");
     const looksLikeName = /^[\w."$ -]+$/.test(text) && !/\s(?:from|select|with|values)\s/i.test(text) && !/^(?:select|with|from|values|pivot|unpivot|show|describe)\b/i.test(text);
     if (looksLikeName) return this.resolveTable(text);
-    return `(${text}) AS omb_described`;
+    return `(${text}) AS fluffybot_described`;
   }
 
   async describe(target: string, options: RunOptions): Promise<DescribeResult> {
@@ -579,9 +607,9 @@ class BotDb implements BotDatabase {
 
     if (numeric || temporal) {
       const value = numeric ? `CAST(${id} AS DOUBLE)` : `epoch(CAST(${id} AS TIMESTAMP))`;
-      const sql = `WITH omb_range AS (SELECT min(${value}) AS lo, max(${value}) AS hi FROM ${from} WHERE ${id} IS NOT NULL)
-SELECT coalesce(LEAST(floor((${value} - omb_range.lo) / nullif(omb_range.hi - omb_range.lo, 0) * ${bins}), ${bins - 1}), 0)::INTEGER AS bin, count(*) AS n, min(omb_range.lo), min(omb_range.hi)
-FROM ${from}, omb_range WHERE ${id} IS NOT NULL GROUP BY bin ORDER BY bin`;
+      const sql = `WITH fluffybot_range AS (SELECT min(${value}) AS lo, max(${value}) AS hi FROM ${from} WHERE ${id} IS NOT NULL)
+SELECT coalesce(LEAST(floor((${value} - fluffybot_range.lo) / nullif(fluffybot_range.hi - fluffybot_range.lo, 0) * ${bins}), ${bins - 1}), 0)::INTEGER AS bin, count(*) AS n, min(fluffybot_range.lo), min(fluffybot_range.hi)
+FROM ${from}, fluffybot_range WHERE ${id} IS NOT NULL GROUP BY bin ORDER BY bin`;
       const rows = (await this.statement("panel", sql, options, (o, conn) => this.read(o, conn, sql))).rows;
       if (!rows.length) return result;
       const lo = Number(rows[0][2]);
@@ -641,7 +669,7 @@ FROM ${from}, omb_range WHERE ${id} IS NOT NULL GROUP BY bin ORDER BY bin`;
   }
 
   async listTables(): Promise<Array<{ name: string; sqlName?: string; rowCount: number; columns: DataColumn[] }>> {
-    const entries = (await this.catalog()).filter((entry) => entry.schema !== DATA_RESULTS_SCHEMA);
+    const entries = (await this.catalog()).filter((entry) => entry.schema !== DATA_RESULTS_SCHEMA && entry.schema !== LEGACY_DATA_RESULTS_SCHEMA);
     if (!entries.length) return [];
     const open = await this.open();
     const columnsSql = "SELECT table_schema, table_name, column_name, data_type FROM information_schema.columns WHERE table_catalog = current_database() ORDER BY table_schema, table_name, ordinal_position";
@@ -727,8 +755,8 @@ class Engine implements DataEngine {
       const detail = (error instanceof Error ? error.message : String(error)).split("\n")[0].trim();
       const where = directory ? `from ${directory}` : "from the server's node_modules";
       const action = directory
-        ? "Reinstall Dotbox, or point OMB_DUCKDB_DIR at a folder holding node_modules/@duckdb."
-        : "Run pnpm install, or set OMB_DUCKDB_DIR to a folder holding node_modules/@duckdb.";
+        ? "Reinstall FluffyBot, or point FLUFFYBOT_DUCKDB_DIR at a folder holding node_modules/@duckdb."
+        : "Run pnpm install, or set FLUFFYBOT_DUCKDB_DIR to a folder holding node_modules/@duckdb.";
       this.loaded = { reason: `DuckDB did not load ${where}: ${detail}. ${action}` };
     }
     return this.loaded;

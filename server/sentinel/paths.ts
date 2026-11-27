@@ -1,10 +1,11 @@
 // Sentinel's files live outside the data dir it scans: it never writes where it only reads, and backups never carry them.
 import { createHash } from "node:crypto";
-import { existsSync, realpathSync } from "node:fs";
+import { existsSync, lstatSync, realpathSync, renameSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, dirname, join, posix, resolve, win32 } from "node:path";
+import { LEGACY_SENTINEL_STATE_FOLDERS } from "../../shared/legacy-names.ts";
 
-const FOLDER = "openmausbot-sentinel";
+const FOLDER = "fluffybot-sentinel";
 
 export function defaultSentinelOut(dataDir: string, platform: NodeJS.Platform = process.platform, home = homedir(), env: NodeJS.ProcessEnv = process.env): string {
   const path = platform === "win32" ? win32 : posix;
@@ -14,8 +15,22 @@ export function defaultSentinelOut(dataDir: string, platform: NodeJS.Platform = 
     : path.join(state, FOLDER);
   // two workspaces never count into one set of issues
   const resolved = path.resolve(dataDir);
-  if (resolved === path.join(home, ".openmausbot")) return base;
+  if (resolved === path.join(home, ".fluffybot")) return base;
   return path.join(base, `data-${createHash("sha256").update(resolved).digest("hex").slice(0, 12)}`);
+}
+
+/** Moves the folder an earlier version kept Sentinel's files in to the base of `out`, when that does not exist yet. */
+export function adoptLegacySentinelState(out: string): void {
+  const base = basename(out) === FOLDER ? out : basename(dirname(out)) === FOLDER ? dirname(out) : null;
+  if (!base || existsSync(base)) return;
+  for (const name of LEGACY_SENTINEL_STATE_FOLDERS) {
+    const legacy = join(dirname(base), name);
+    try {
+      if (!lstatSync(legacy).isDirectory()) continue;
+      renameSync(legacy, base);
+      return;
+    } catch {}
+  }
 }
 
 /** A link into a repository or the data dir is judged by where it leads. */

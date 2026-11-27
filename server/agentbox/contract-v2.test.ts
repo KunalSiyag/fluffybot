@@ -1,5 +1,5 @@
 // The strongest check of the Boat contract over Sandbox v2: the server's own Boat functions
-// (server/boat.ts), pointed at the adapter via OMB_BOAT_API, drive a fake v2 control and data plane
+// (server/boat.ts), pointed at the adapter via FLUFFYBOT_BOAT_API, drive a fake v2 control and data plane
 // through a whole computer lifecycle.
 import type { Server } from "node:http";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
@@ -8,7 +8,7 @@ import { startAdapter } from "./adapter.ts";
 import { AgentboxV2Client } from "./client-v2.ts";
 import { createFakeAgentboxV2, FAKE_V2_BASE, FAKE_V2_DOMAIN } from "./fake-agentbox-v2.ts";
 
-const TOKEN = "boat_dotbox-contract-token-0123456789";
+const TOKEN = "boat_fluffybot-contract-token-0123456789";
 const JPEG = Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10, 0x4a, 0x46, 0x49, 0x46]);
 
 describe("server/boat.ts against the Agentbox adapter on Sandbox v2", () => {
@@ -22,7 +22,7 @@ describe("server/boat.ts against the Agentbox adapter on Sandbox v2", () => {
   beforeAll(async () => {
     fake.exec = (command) => {
       if (command.includes("scrot")) {
-        const path = /f='([^']+)'/.exec(command)?.[1] ?? "/tmp/ogb-panel.jpg";
+        const path = /f='([^']+)'/.exec(command)?.[1] ?? "/tmp/fluffybot-panel.jpg";
         for (const sandbox of fake.sandboxes.values()) fake.files.set(`${sandbox.id}:${path}`, JPEG);
         return { exit_code: 0, stdout: "captured\n" };
       }
@@ -33,9 +33,9 @@ describe("server/boat.ts against the Agentbox adapter on Sandbox v2", () => {
     const client = new AgentboxV2Client({ apiKey: fake.apiKey, baseUrl: FAKE_V2_BASE, fetch: fake.fetch, sleep: async () => {} });
     const started = await startAdapter({ client, token: TOKEN, agent: fake.templateName, port: 0, pollIntervalMs: 5 });
     server = started.server;
-    vi.stubEnv("OMB_BOAT_API", `${started.url}/api/v1`);
-    vi.stubEnv("OMB_CLOUD_BOAT_TOKEN", undefined);
-    vi.stubEnv("OMB_CLOUD_BOAT_URL", undefined);
+    vi.stubEnv("FLUFFYBOT_BOAT_API", `${started.url}/api/v1`);
+    vi.stubEnv("FLUFFYBOT_CLOUD_BOAT_TOKEN", undefined);
+    vi.stubEnv("FLUFFYBOT_CLOUD_BOAT_URL", undefined);
     vi.resetModules();
     boat = await import("../boat.ts");
   });
@@ -61,11 +61,11 @@ describe("server/boat.ts against the Agentbox adapter on Sandbox v2", () => {
     const [launch] = fake.callsTo("POST", /^\/sandboxes$/);
     expect(launch.body).toMatchObject({
       template_id: fake.template.id,
-      metadata: { dotbox: "1", boat_id: boxId, boat_name: provisioned.machineName },
+      metadata: { fluffybot: "1", boat_id: boxId, boat_name: provisioned.machineName },
       auto_pause: true,
       secure: false,
     });
-    expect(launch.idempotencyKey).toBe(`dotbox-launch-${boxId}`);
+    expect(launch.idempotencyKey).toBe(`fluffybot-launch-${boxId}`);
 
     const again = await boat.provisionBoat(cfg, botId, "Contract Bot");
     expect(again).toMatchObject({ boxId, reused: true });
@@ -86,7 +86,7 @@ describe("server/boat.ts against the Agentbox adapter on Sandbox v2", () => {
   it("captures a screen frame through the artifacts endpoint", async () => {
     const shot = await boat.screenshotBoat(cfg, botId);
     expect(shot).toEqual({ png: JPEG.toString("base64"), format: "jpeg" });
-    expect(fake.callsTo("GET", /^\/files$/).at(-1)?.query.path).toBe("/tmp/ogb-panel.jpg");
+    expect(fake.callsTo("GET", /^\/files$/).at(-1)?.query.path).toBe("/tmp/fluffybot-panel.jpg");
   });
 
   it("sleeps to a paused sandbox and wakes it on the next ready", async () => {
@@ -125,13 +125,13 @@ describe("server/boat.ts keeping a v2 computer's disk in a snapshot", () => {
     const client = new AgentboxV2Client({ apiKey: fake.apiKey, baseUrl: FAKE_V2_BASE, fetch: fake.fetch, sleep: async () => {} });
     const started = await startAdapter({
       client, token: TOKEN, agent: fake.templateName, port: 0, pollIntervalMs: 5,
-      snapshots: true, resumeCommand: "/usr/local/bin/dotbox-desktop-start",
+      snapshots: true, resumeCommand: "/usr/local/bin/fluffybot-desktop-start",
     });
     server = started.server;
     adapter = started.adapter;
-    vi.stubEnv("OMB_BOAT_API", `${started.url}/api/v1`);
-    vi.stubEnv("OMB_CLOUD_BOAT_TOKEN", undefined);
-    vi.stubEnv("OMB_CLOUD_BOAT_URL", undefined);
+    vi.stubEnv("FLUFFYBOT_BOAT_API", `${started.url}/api/v1`);
+    vi.stubEnv("FLUFFYBOT_CLOUD_BOAT_TOKEN", undefined);
+    vi.stubEnv("FLUFFYBOT_CLOUD_BOAT_URL", undefined);
     vi.resetModules();
     boat = await import("../boat.ts");
   });

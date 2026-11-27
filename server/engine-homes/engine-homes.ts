@@ -8,7 +8,7 @@ import { join, relative } from "node:path";
 
 import type { Audience } from "../audience.ts";
 import type { ProviderInstance } from "../contracts.ts";
-import { audienceHome, audienceHomeKey, audienceHomes, homedSpawn, type HomedSpawn } from "./layout.ts";
+import { adoptLegacyMovedFolders, audienceHome, audienceHomeKey, audienceHomes, homedSpawn, type HomedSpawn } from "./layout.ts";
 import { migrateEngineHomes, type MigrationResult, type MigrationThread } from "./migrate.ts";
 import { syncSignIns } from "./sign-ins.ts";
 
@@ -30,6 +30,7 @@ export class EngineHomes {
   start(setup: EngineHomesSetup): void {
     this.#setup = { ...setup, serverHome: setup.serverHome ?? homedir() };
     this.#migration = null;
+    adoptLegacyMovedFolders(setup.dataDir);
   }
 
   stop(): void {

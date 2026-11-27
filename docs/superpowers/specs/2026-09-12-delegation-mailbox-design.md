@@ -17,7 +17,7 @@ Two changes to bot-to-bot handoffs:
 - `server/delegations.ts` keeps a durable, restart-safe queue (`delegations.json`), capped at `MAX_QUEUED_PER_THREAD = 4` per source thread.
 - `holdWhileTargetBusy()` decides whether a queued item waits. It has two branches:
   - **Classic handoff** (no `targetThreadId`): waits while `target.busy`. Each distinct busy period of the target counts one attempt (`attempts`, `waitingOnBusy`). At `MAX_BUSY_ATTEMPTS = 3` it records a `busy_gave_up` receipt and a "canceled — still busy" chip.
-  - **Fresh-thread handoff** (`targetThreadId`, from #1021): waits for a free thread slot with **no bound**. It reuses `attempts` only as a "wait chip already shown" marker.
+  - **Fresh-thread handoff** (`targetThreadId`): waits for a free thread slot with **no bound**. It reuses `attempts` only as a "wait chip already shown" marker.
 - A `settled` outcome with a receipt calls `drainDelegations`' `onSettled` callback, which `index.ts` wires to `wakeUndispatchedDelegation` — so the delegating bot is woken with a failure prompt. `busy_gave_up` already goes through this path.
 - `BotRecord.activity` (`server/store.ts`) is one of `working | waiting-on-you | idle | no-signal | dead`. `busy` is derived from it via `ACTIVITY_BUSY = {working, waiting-on-you, no-signal}`.
 - Peers only ever see `busy`:
@@ -33,7 +33,7 @@ Two changes to bot-to-bot handoffs:
 |---|---|
 | What replaces the three-retry limit? | A 24-hour time limit from when the handoff was queued. |
 | What happens when the target is waiting on the user? | Report it truthfully. No additional notification — the target's own approval card already notified the user. |
-| Does the 24-hour limit apply to fresh-thread handoffs too? | **Yes** — one rule for every queued handoff. This bounds a wait #1021 left unbounded. A slot normally frees within minutes, so the limit only matters when something is wrong, and without it a stuck item holds one of the source thread's 4 queue slots forever. |
+| Does the 24-hour limit apply to fresh-thread handoffs too? | **Yes** — one rule for every queued handoff. This bounds a wait that was left unbounded. A slot normally frees within minutes, so the limit only matters when something is wrong, and without it a stuck item holds one of the source thread's 4 queue slots forever. |
 
 ## Design
 
@@ -154,7 +154,7 @@ Tests are written first, in Vitest. The fake clock uses `vi.useFakeTimers()` / `
 **Test floor**
 - `TEST_COUNT_FLOOR` is unaffected.
 
-**Manual check** (side-by-side OMB2 build, per the test-locally skill):
+**Manual check** (side-by-side build):
 1. Bot A delegates to Bot B while B is mid-task → one waiting chip; delivered when B finishes.
 2. B has an approval card open → A's chip says B is waiting on you, and A's `list_bots` shows "waiting on the user".
 3. Chat with B three or more times before it picks up the handoff → still delivered.

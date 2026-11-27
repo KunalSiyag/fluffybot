@@ -1,10 +1,10 @@
 ---
 title: Feature overview
-description: A map of the capabilities currently available in Dotbox.
+description: A map of the capabilities currently available in FluffyBot.
 icon: Sparkles
 ---
 
-Dotbox turns agent CLIs into a messaging-style workspace. The harness normalizes each provider into one event stream, so the interface can treat different agents consistently while preserving their native strengths.
+FluffyBot turns agent CLIs into a messaging-style workspace. The harness normalizes each provider into one event stream, so the interface can treat different agents consistently while preserving their native strengths.
 
 ## Agents and conversations
 
@@ -38,15 +38,18 @@ Dotbox turns agent CLIs into a messaging-style workspace. The harness normalizes
 
 - Spoken replies and per-bot voices through ElevenLabs, Fish Audio, built-in Mac voices, or Chatterbox
 - Native macOS dictation and half-duplex call mode
-- Paired iOS companion with chat, approvals, search, transcript controls, and opt-in computer viewing
+- A phone app for iPhone and Android with chat, approvals, group chats, and a live view of a bot's cloud computer
 
 ## Desktop experience
 
-- macOS, Windows, and Ubuntu packages
+- Desktop packages for macOS, Windows, and Linux, built from source
 - Theme switching and accessible contrast
 - Sidebar sections, compact headers, pinned messages, spoilers, and image attachments
-- Automatic updates on macOS and Windows
 
 <Callout type="info" title="Platform differences are intentional">
-  macOS has the broadest native integration. Ubuntu chat, preview, Cloud, and Local VM are available, while host control is temporarily disabled under an input-safety hold. Windows installers are not yet signed, and the iOS companion keeps sensitive workspace configuration on the computer.
+  macOS has the broadest native integration. Ubuntu chat, preview, Cloud, and Local VM are available, while host control is temporarily disabled under an input-safety hold. Packages you build yourself are signed only if you configure signing.
+</Callout>
+
+<Callout type="info" title="My Cloud and team Clouds">
+  **My Cloud** and a team's Cloud are the app's names for a home on the hosted cloud. The hosted cloud is switched off in FluffyBot, so passages that mention them describe behaviour a default install does not reach.
 </Callout>

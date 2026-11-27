@@ -7,7 +7,7 @@ const generatedPaths = [
   "dist-server",
   "release",
   "electron/resources/speech-helper",
-  "electron/resources/Dotbox Speech.app",
+  "electron/resources/FluffyBot Speech.app",
 ];
 
 await Promise.all(

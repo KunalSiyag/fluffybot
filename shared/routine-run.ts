@@ -29,8 +29,8 @@ export interface AutomationLine {
   routineId: string;
   runId: string;
   name: string;
-  /** What started the run; "app" is a connected-app event, "wait" a wait's follow-up. */
-  trigger: "schedule" | "manual" | "startup" | "webhook" | "app" | "wait";
+  /** What started the run; "app" is a connected-app event, "wait" a wait's follow-up, "email" mail to the bot's address. */
+  trigger: "schedule" | "manual" | "startup" | "webhook" | "app" | "wait" | "email";
   executionThreadId: string;
   scheduledFor: number;
   /** The run needs the person: it asked them something or cannot go on without them. */

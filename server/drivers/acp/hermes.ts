@@ -7,6 +7,7 @@ import { homedir } from "node:os";
 import { join } from "node:path";
 import { parse as parseYaml } from "yaml";
 
+import { LEGACY_HERMES_SCREENSHOT_COMPAT_ENV } from "../../../shared/legacy-names.ts";
 import type { ModelCatalog } from "../../contracts.ts";
 import { harnessHome } from "../../env-path.ts";
 import { resolveCli } from "../../procs.ts";
@@ -15,19 +16,24 @@ import { createAcpDriver, type AcpSupport } from "./core.ts";
 
 const EMPTY: ModelCatalog = { default: "", options: [] };
 
-export const HERMES_OPENMAUS_SCREENSHOT_COMPAT = "HERMES_OPENMAUS_SCREENSHOT_COMPAT";
-export const HERMES_OPENMAUS_SCREENSHOT_COMPAT_MODEL = "HERMES_OPENMAUS_SCREENSHOT_COMPAT_MODEL";
+export const HERMES_FLUFFYBOT_SCREENSHOT_COMPAT = "HERMES_FLUFFYBOT_SCREENSHOT_COMPAT" as const;
+export const HERMES_FLUFFYBOT_SCREENSHOT_COMPAT_MODEL = "HERMES_FLUFFYBOT_SCREENSHOT_COMPAT_MODEL" as const;
+
+/** Hermes Agent is outside this repository, so it gets each switch under every name it may read it by. */
+function setHermesSwitch(env: Record<string, string | undefined>, name: keyof typeof LEGACY_HERMES_SCREENSHOT_COMPAT_ENV, value: string | undefined): void {
+  for (const each of [name, LEGACY_HERMES_SCREENSHOT_COMPAT_ENV[name]]) {
+    if (value === undefined) delete env[each];
+    else env[each] = value;
+  }
+}
 
 export function bindHermesScreenshotCompat(
   env: Record<string, string | undefined>,
   modelId: string | null | undefined,
 ): void {
-  delete env[HERMES_OPENMAUS_SCREENSHOT_COMPAT];
-  delete env[HERMES_OPENMAUS_SCREENSHOT_COMPAT_MODEL];
   const inject = decodeInjectId(modelId);
-  if (!inject) return;
-  env[HERMES_OPENMAUS_SCREENSHOT_COMPAT] = "1";
-  env[HERMES_OPENMAUS_SCREENSHOT_COMPAT_MODEL] = inject.model;
+  setHermesSwitch(env, HERMES_FLUFFYBOT_SCREENSHOT_COMPAT, inject ? "1" : undefined);
+  setHermesSwitch(env, HERMES_FLUFFYBOT_SCREENSHOT_COMPAT_MODEL, inject?.model);
 }
 
 function quoteYaml(value: string): string {

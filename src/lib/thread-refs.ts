@@ -1,3 +1,5 @@
+import { appLink, appLinks } from "../../electron/link-schemes.mjs";
+
 export interface ThreadRefCandidate {
   botId: string;
   botName: string;
@@ -109,8 +111,12 @@ export interface ThreadRefAddress {
   botId?: string;
 }
 
-const THREAD_URL_PREFIX = "openmausbot://thread/";
-const BOT_URL_PREFIX = "openmausbot://bot/";
+const THREAD_URL_PREFIXES = appLinks("thread/");
+const BOT_URL_PREFIXES = appLinks("bot/");
+const startsWithAny = (value: string, prefixes: readonly string[]): boolean => {
+  const lower = value.toLowerCase();
+  return prefixes.some((prefix) => lower.startsWith(prefix));
+};
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const ID_LIMIT = 256;
 
@@ -121,12 +127,12 @@ const plainId = (value: string): string | null => {
 };
 
 export function threadRefUrl(ref: { botId: string; threadId: string }): string {
-  return THREAD_URL_PREFIX + encodeURIComponent(ref.threadId) + "?bot=" + encodeURIComponent(ref.botId);
+  return appLink("thread/" + encodeURIComponent(ref.threadId) + "?bot=" + encodeURIComponent(ref.botId));
 }
 
 export function parseThreadRefUrl(value: string): ThreadRefAddress | null {
   const raw = value.trim();
-  if (!raw.toLowerCase().startsWith(THREAD_URL_PREFIX)) return null;
+  if (!startsWithAny(raw, THREAD_URL_PREFIXES)) return null;
   let url: URL;
   try {
     url = new URL(raw);
@@ -154,7 +160,7 @@ export function parseThreadRefUrl(value: string): ThreadRefAddress | null {
 
 export function parseBotRefUrl(value: string): { botId: string } | null {
   const raw = value.trim();
-  if (!raw.toLowerCase().startsWith(BOT_URL_PREFIX)) return null;
+  if (!startsWithAny(raw, BOT_URL_PREFIXES)) return null;
   let url: URL;
   try {
     url = new URL(raw);
@@ -177,7 +183,7 @@ export function parseBotRefUrl(value: string): { botId: string } | null {
 
 /** Even a link that fails strict parsing must never reach the shell as an external link. */
 export function looksLikeThreadRefUrl(value: string): boolean {
-  return value.trim().toLowerCase().startsWith(THREAD_URL_PREFIX);
+  return startsWithAny(value.trim(), THREAD_URL_PREFIXES);
 }
 
 export function isThreadUuid(value: string): boolean {
@@ -344,9 +350,9 @@ export function threadTokenFromPaste(
 ): { token: string; ref: ResolvedThreadRef } | null {
   const trimmed = pasted.trim();
   if (!trimmed) return null;
-  const wrapped = /^\[((?:\\.|[^\\\]])*)\]\((openmausbot:\/\/thread\/[^()\s]*)\)$/.exec(trimmed);
-  const address = wrapped
-    ? parseThreadRefUrl(wrapped[2])
+  const wrapped = /^\[((?:\\.|[^\\\]])*)\]\(([^()\s]*)\)$/.exec(trimmed);
+  const address = wrapped && looksLikeThreadRefUrl(wrapped[2]!)
+    ? parseThreadRefUrl(wrapped[2]!)
     : parseThreadRefUrl(trimmed) ?? (isThreadUuid(trimmed) ? { threadId: trimmed } : null);
   if (!address) return null;
   const ref = resolveThreadRefAddress(threads, address, currentBotId);

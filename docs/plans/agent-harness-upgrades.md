@@ -1,4 +1,4 @@
-# OpenMausBot harness implementation plan
+# FluffyBot harness implementation plan
 
 - Status: proposed
 - Last repo review: 2026-08-17
@@ -10,13 +10,13 @@ Seventeen changes to `server/` and `src/`, ordered into three rounds, plus a
 deferred list. No external agent harness is adopted as a dependency.
 
 This plan replaces an earlier draft that was built by reading other harnesses
-(pi, agent-orchestrator, deepseek-harness) and asking what OpenMausBot lacked by
+(pi, agent-orchestrator, deepseek-harness) and asking what FluffyBot lacked by
 comparison. That produced a good map of what is *possible* and a poor map of what
 is actually *missing*. The items below come from reading this repository. Their
 designs still borrow from those projects where the design work is genuinely good,
 and the verified facts are retained in [Upstream references](#upstream-references).
 
-**The reframe that reorders everything.** OpenMausBot is itself a harness. The
+**The reframe that reorders everything.** FluffyBot is itself a harness. The
 agent CLIs' own session files are an *optimization* — a per-engine cache that
 happens to hold context for one engine on one machine. The canonical, durable,
 cross-engine record is `server/store.ts`. Every path where that record has to
@@ -138,7 +138,7 @@ it differs from the selected instance. Tasks from before the field existed fall
 back to the cursor map: a lone cursor that is ours keeps resuming, anything
 ambiguous replays. Ship this before item 7; a 40-message text replay is better
 than no context, and the rebuild path is where item 7 later plugs in.
-*(As built in #180: `engineIsFresh()` in `server/turn-context.ts`,
+*(As built: `engineIsFresh()` in `server/turn-context.ts`,
 `store.markTaskDispatched()`; the naive missing-cursor rule was tried first and
 failed the A → B → A case in manual testing.)*
 
@@ -592,7 +592,7 @@ required method, across eight existing drivers and 82 test files. Capability
 flags let drivers opt out of *behaviour*, not out of *implementing the surface*.
 Decide deliberately whether the promise survives, and record the answer.
 
-**On-disk forward compatibility.** `~/.openmausbot` is shared across app versions.
+**On-disk forward compatibility.** `~/.fluffybot` is shared across app versions.
 New message kinds (attachments, compaction), a new state field, and generation
 stamps all mean an older build may read a newer store. There is precedent —
 `server/store.ts:443` already migrates a pre-branching flat file — but a

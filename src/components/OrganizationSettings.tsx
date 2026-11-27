@@ -1,15 +1,17 @@
 import { useEffect, useRef, useState } from "react";
 import type { ManagedDesktopState } from "../../electron/managed-desktop.mjs";
 import { activeLocale, t } from "@/lib/i18n";
+import { DEFAULT_ADMIN_ORIGIN } from "@/lib/onboarding";
 import { Card } from "./SettingsPrimitives";
 import { CompanyModels } from "./CompanyModels";
 
 const providerNames: Record<string, string> = { anthropic: "Anthropic", openai: "OpenAI", openrouter: "OpenRouter" };
-const DEFAULT_PORTAL_ORIGIN = "https://admin.openmausbot.com";
+const ADDRESS_EXAMPLE = "https://admin.example.com";
 
-/** Security: only the trusted desktop bridge can enroll this computer or hold its token. */
-export function OrganizationSettings() {
-  const bridge = window.ogb?.remoteClient?.active ? undefined : window.ogb?.organization;
+/** Security: only the trusted desktop bridge can enroll this computer or hold its token.
+ *  `defaultAdmin`: the Admin its one-step sign-in opens. Without one, the person gives their organization's address. */
+export function OrganizationSettings({ defaultAdmin = DEFAULT_ADMIN_ORIGIN }: { defaultAdmin?: string } = {}) {
+  const bridge = window.fluffybot?.remoteClient?.active ? undefined : window.fluffybot?.organization;
   const [connection, setConnection] = useState<ManagedDesktopState | null>(null);
   const [address, setAddress] = useState("");
   const [busy, setBusy] = useState(false);
@@ -84,9 +86,9 @@ export function OrganizationSettings() {
       {licenseExpired && <p role="alert" className="mb-3 text-[13px] text-ink">{t("organization.licenseExpired")}</p>}
       {connection?.status === "signed-out" && <div className="flex flex-col gap-3">
         <p className="text-[13px] text-ink-secondary">{t("organization.signInHelp")}</p>
-        <button type="button" disabled={busy} onClick={() => void perform(() => bridge.begin({ portalOrigin: DEFAULT_PORTAL_ORIGIN }))}
-          className="w-fit rounded-lg bg-accent px-4 py-2 text-[13px] font-medium text-white hover:brightness-110 disabled:opacity-50">{busy ? t("organization.working") : t("organization.signIn")}</button>
-        <details className="text-[12px] text-ink-secondary">
+        {defaultAdmin && <button type="button" disabled={busy} onClick={() => void perform(() => bridge.begin({ portalOrigin: defaultAdmin }))}
+          className="w-fit rounded-lg bg-accent px-4 py-2 text-[13px] font-medium text-white hover:brightness-110 disabled:opacity-50">{busy ? t("organization.working") : t("organization.signIn")}</button>}
+        <details open={!defaultAdmin} className="text-[12px] text-ink-secondary">
           <summary className="w-fit cursor-pointer hover:text-ink">{t("organization.advanced")}</summary>
           <form className="mt-2 flex flex-col gap-2" onSubmit={(event) => {
             event.preventDefault();
@@ -95,7 +97,7 @@ export function OrganizationSettings() {
             <p>{t("organization.advancedHelp")}</p>
             <label className="flex flex-col gap-1.5">{t("organization.address")}
               <input type="url" required value={address} disabled={busy} onChange={(event) => setAddress(event.target.value)}
-                placeholder={DEFAULT_PORTAL_ORIGIN} autoCapitalize="none" autoCorrect="off" autoComplete="off" spellCheck={false} maxLength={2048}
+                placeholder={defaultAdmin || ADDRESS_EXAMPLE} autoCapitalize="none" autoCorrect="off" autoComplete="off" spellCheck={false} maxLength={2048}
                 className="w-full rounded-lg border border-hairline/40 bg-inset px-3 py-2 text-[14px] text-ink outline-none focus:border-accent/50" />
             </label>
             <button type="submit" disabled={busy || !address.trim()} className="ui-button w-fit">{t("organization.customSignIn")}</button>

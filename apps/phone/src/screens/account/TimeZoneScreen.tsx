@@ -102,7 +102,7 @@ export function TimeZoneScreen(_props: ScreenProps<"TimeZone">) {
         <ScreenHeader title="Time Zone" />
         <SettingsScroll>
           <Section
-            note={clientOnly || zone.forbidden ? ADMIN_ONLY : "Your bots use this server's own clock. Only a Dotbox Cloud home follows the time zone you pick."}
+            note={clientOnly || zone.forbidden ? ADMIN_ONLY : "Your bots use this server's own clock. Only a FluffyBot Cloud home follows the time zone you pick."}
           >
             <Group>
               <Row title="Server time zone" value={zone.data?.timeZone ?? ""} />
@@ -181,7 +181,7 @@ export function TimeZoneScreen(_props: ScreenProps<"TimeZone">) {
 }
 
 const zoneStyles = StyleSheet.create({
-  item: { backgroundColor: colors.surface, borderLeftWidth: StyleSheet.hairlineWidth, borderRightWidth: StyleSheet.hairlineWidth, borderColor: "#ffffff10" },
+  item: { backgroundColor: colors.surface, borderLeftWidth: StyleSheet.hairlineWidth, borderRightWidth: StyleSheet.hairlineWidth, borderColor: colors.edge },
   first: { borderTopLeftRadius: 22, borderTopRightRadius: 22, borderTopWidth: StyleSheet.hairlineWidth, overflow: "hidden" },
   last: { borderBottomLeftRadius: 22, borderBottomRightRadius: 22, borderBottomWidth: StyleSheet.hairlineWidth, overflow: "hidden" },
 });

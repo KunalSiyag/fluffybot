@@ -1,6 +1,6 @@
-name: ${COMPOSE_PROJECT_NAME:-openmausbot}
+name: ${COMPOSE_PROJECT_NAME:-fluffybot}
 services:
-  omb:
+  fluffybot:
     # Collects exited browser processes; Chrome's shared memory as on the
     # desktop containers (docs/browser-packaging.md, "Process hygiene").
     init: true
@@ -8,20 +8,20 @@ services:
     build:
       context: ./deploy/local
       args:
-        BASE_IMAGE: ${OMB_BASE_IMAGE:-ghcr.io/milind-soni/openmausbot:latest}
+        BASE_IMAGE: ${FLUFFYBOT_BASE_IMAGE:-${OMB_BASE_IMAGE:-fluffybot-server:latest}}
         ENGINES: ${ENGINES-@anthropic-ai/claude-code @openai/codex}
-    image: ${OMB_LOCAL_IMAGE:-openmausbot-local:latest}
+    image: ${FLUFFYBOT_LOCAL_IMAGE:-${OMB_LOCAL_IMAGE:-fluffybot-local:latest}}
     restart: unless-stopped
     volumes:
       - data:/data
     ports:
-      - "${OMB_BIND_ADDRESS:-127.0.0.1}:${OMB_HTTP_PORT:-8080}:80"
+      - "${FLUFFYBOT_BIND_ADDRESS:-${OMB_BIND_ADDRESS:-127.0.0.1}}:${FLUFFYBOT_HTTP_PORT:-${OMB_HTTP_PORT:-8080}}:80"
     environment:
-      OMB_PORT: "8799"
-      OMB_WEBHOOK_PORT: "8800"
-      OMB_PUBLIC_URL: ${OMB_PUBLIC_URL:-http://localhost:${OMB_HTTP_PORT:-8080}}
-      OMB_WEBHOOK_PUBLIC_URL: ${OMB_WEBHOOK_PUBLIC_URL:-${OMB_PUBLIC_URL:-http://localhost:${OMB_HTTP_PORT:-8080}}}
-      # Dotbox: GMI Cloud inference through the openai-compat driver
+      FLUFFYBOT_PORT: "8799"
+      FLUFFYBOT_WEBHOOK_PORT: "8800"
+      FLUFFYBOT_PUBLIC_URL: ${FLUFFYBOT_PUBLIC_URL:-${OMB_PUBLIC_URL:-http://localhost:${FLUFFYBOT_HTTP_PORT:-${OMB_HTTP_PORT:-8080}}}}
+      FLUFFYBOT_WEBHOOK_PUBLIC_URL: ${FLUFFYBOT_WEBHOOK_PUBLIC_URL:-${OMB_WEBHOOK_PUBLIC_URL:-${FLUFFYBOT_PUBLIC_URL:-${OMB_PUBLIC_URL:-http://localhost:${FLUFFYBOT_HTTP_PORT:-${OMB_HTTP_PORT:-8080}}}}}}
+      # FluffyBot: GMI Cloud inference through the openai-compat driver
       OPENAI_COMPAT_URL: ${OPENAI_COMPAT_URL:-https://api.gmi-serving.com/v1}
       OPENAI_COMPAT_API_KEY: ${OPENAI_COMPAT_API_KEY:-}
       OPENAI_COMPAT_MODEL: ${OPENAI_COMPAT_MODEL:-x-ai/grok-4.5}
@@ -30,7 +30,7 @@ services:
         - CMD
         - node
         - -e
-        - "fetch('http://127.0.0.1:8799/api/health', { signal: AbortSignal.timeout(4000) }).then(async r => { if (!r.ok || !(await r.text()).includes('openmausbot')) process.exit(1); }).catch(() => process.exit(1))"
+        - "fetch('http://127.0.0.1:8799/api/health', { signal: AbortSignal.timeout(4000) }).then(async r => { if (!r.ok || !(await r.text()).includes('fluffybot')) process.exit(1); }).catch(() => process.exit(1))"
       interval: 15s
       timeout: 5s
       start_period: 30s
@@ -38,25 +38,25 @@ services:
   caddy:
     image: ${CADDY_IMAGE:-caddy:2}
     restart: unless-stopped
-    network_mode: service:omb
+    network_mode: service:fluffybot
     environment:
-      OMB_HTTPS_HOST: ${OMB_HTTPS_HOST:-}
-      OMB_BIND_ADDRESS: ${OMB_BIND_ADDRESS:-127.0.0.1}
+      FLUFFYBOT_HTTPS_HOST: ${FLUFFYBOT_HTTPS_HOST:-${OMB_HTTPS_HOST:-}}
+      FLUFFYBOT_BIND_ADDRESS: ${FLUFFYBOT_BIND_ADDRESS:-${OMB_BIND_ADDRESS:-127.0.0.1}}
     command:
       - /bin/sh
       - -ec
       - |
-        export OMB_UPSTREAM_SCHEME=http
-        if [ -n "$$OMB_HTTPS_HOST" ] && [ "$$OMB_BIND_ADDRESS" != "127.0.0.1" ]; then
-          echo "OMB_HTTPS_HOST requires OMB_BIND_ADDRESS=127.0.0.1; forward HTTPS through a trusted local proxy." >&2
+        export FLUFFYBOT_UPSTREAM_SCHEME=http
+        if [ -n "$$FLUFFYBOT_HTTPS_HOST" ] && [ "$$FLUFFYBOT_BIND_ADDRESS" != "127.0.0.1" ]; then
+          echo "FLUFFYBOT_HTTPS_HOST requires FLUFFYBOT_BIND_ADDRESS=127.0.0.1; forward HTTPS through a trusted local proxy." >&2
           exit 1
         fi
-        if [ -n "$$OMB_HTTPS_HOST" ]; then
-          export OMB_UPSTREAM_SCHEME=https
+        if [ -n "$$FLUFFYBOT_HTTPS_HOST" ]; then
+          export FLUFFYBOT_UPSTREAM_SCHEME=https
         fi
         exec caddy run --config /etc/caddy/Caddyfile --adapter caddyfile
     depends_on:
-      omb:
+      fluffybot:
         condition: service_healthy
     volumes:
       - ./deploy/local/Caddyfile:/etc/caddy/Caddyfile:ro
@@ -64,7 +64,9 @@ services:
       - caddy_config:/config
 volumes:
   data:
-    external: ${OMB_DATA_EXTERNAL:-false}
-    name: ${OMB_DATA_VOLUME:-${COMPOSE_PROJECT_NAME:-openmausbot}_data}
+    external: ${FLUFFYBOT_DATA_EXTERNAL:-${OMB_DATA_EXTERNAL:-false}}
+    name: ${FLUFFYBOT_DATA_VOLUME:-${OMB_DATA_VOLUME:-${FLUFFYBOT_VOLUME_PREFIX:-openmausbot}_data}}
   caddy_data:
+    name: ${FLUFFYBOT_VOLUME_PREFIX:-openmausbot}_caddy_data
   caddy_config:
+    name: ${FLUFFYBOT_VOLUME_PREFIX:-openmausbot}_caddy_config

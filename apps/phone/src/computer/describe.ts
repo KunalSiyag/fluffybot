@@ -78,7 +78,7 @@ export function describeComputer(bot: { id: string; computer?: string }, status:
     setup: null,
     backend: "box",
     boxState: box.state,
-    viewerTarget: team ? `cloud/computer_${team.id}` : explicitCloud ? `cloud/${bot.id}` : null,
+    viewerTarget: team ? `cloud/computer_${team.id}` : `cloud/${bot.id}`,
     desktopAvailable: box.desktopAvailable !== false,
     teamComputer: team,
     manageable: explicitCloud && !team,

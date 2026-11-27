@@ -1,0 +1,6 @@
+#!/bin/bash
+# D-Bus session bus for the desktop user at $XDG_RUNTIME_DIR/bus.
+# /etc/dbus-1/session-local.conf additionally admits root.
+. /usr/local/lib/fluffybot/common.sh
+rm -f "${DBUS_SESSION_BUS_ADDRESS#unix:path=}"
+exec dbus-daemon --session --nofork --nopidfile --address="$DBUS_SESSION_BUS_ADDRESS"

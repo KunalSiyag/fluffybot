@@ -1,6 +1,12 @@
+import { LEGACY_WORKSPACE_BACKUP_EXTENSIONS } from "./legacy-names.ts";
+
+/** Every extension a workspace backup file may carry; a new backup is written with the first. */
+export const WORKSPACE_BACKUP_EXTENSIONS = [".fluffybotbackup", ...LEGACY_WORKSPACE_BACKUP_EXTENSIONS] as const;
+export const WORKSPACE_BACKUP_EXTENSION = WORKSPACE_BACKUP_EXTENSIONS[0];
+
 /** Full, encrypted workspace snapshots are distinct from additive team copies. */
 export interface WorkspaceBackupSummary {
-  format: "openmaus.workspace-backup";
+  format: "fluffybot.workspace-backup";
   version: 1;
   id: string;
   createdAt: string;

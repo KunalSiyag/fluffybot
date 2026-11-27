@@ -1,0 +1,88 @@
+#!/bin/bash
+# Container entrypoint (runs as root). Prepares runtime dirs, writes the
+# session env file every command sources, then hands off to supervisord.
+# Needs no secrets; VNC_PASSWORD is optional.
+set -euo pipefail
+export PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+# A Template's settings may name them as for a Dotbox image (DOTBOX_<name>); the current name wins when both are set.
+for name in $(compgen -e); do
+  case "$name" in
+    DOTBOX_*) current="FLUFFYBOT_${name#DOTBOX_}"; [ -n "${!current+set}" ] || export "$current=${!name}" ;;
+  esac
+done
+
+# Settings persist in /var/lib/fluffybot so fluffybot-desktop-start can restart the stack
+# after an Agentbox resume, whose exec environment no longer carries the launch env.
+STATE=/var/lib/fluffybot
+install -d -m 0755 "$STATE"   # vncpasswd inside is 0600 bot; settings.env holds no secrets
+if [ -n "${SCREEN_GEOMETRY:-}" ] || [ -n "${VNC_VIEW_ONLY:-}" ] || [ -n "${FLUFFYBOT_CHROME_SANDBOX:-}" ] || [ ! -f "$STATE/settings.env" ]; then
+  printf 'SCREEN_GEOMETRY=%q\nVNC_VIEW_ONLY=%q\nFLUFFYBOT_CHROME_SANDBOX=%q\n' \
+    "${SCREEN_GEOMETRY:-1440x900x24}" "${VNC_VIEW_ONLY:-0}" "${FLUFFYBOT_CHROME_SANDBOX:-auto}" > "$STATE/settings.env"
+fi
+# shellcheck disable=SC1091
+. "$STATE/settings.env"
+
+BOT_USER=bot
+BOT_UID="$(id -u "$BOT_USER")"
+RUNTIME_DIR="/run/user/${BOT_UID}"
+DISPLAY_NUM="${DISPLAY:-:0}"
+GEOMETRY="${SCREEN_GEOMETRY:-1440x900x24}"
+
+if [[ ! "$GEOMETRY" =~ ^[0-9]{3,5}x[0-9]{3,5}x(16|24|32)$ ]]; then
+  echo "[fluffybot] invalid SCREEN_GEOMETRY='$GEOMETRY' (want WxHxD, e.g. 1440x900x24); using 1440x900x24" >&2
+  GEOMETRY=1440x900x24
+fi
+
+[ -s /etc/machine-id ] || dbus-uuidgen --ensure=/etc/machine-id 2>/dev/null || true
+install -d -m 0755 /run/fluffybot /var/log/fluffybot
+install -d -m 0755 /run/user
+install -d -m 0700 -o "$BOT_USER" -g "$BOT_USER" "$RUNTIME_DIR"
+install -d -m 1777 /tmp/.X11-unix /tmp/.ICE-unix
+rm -f "/tmp/.X${DISPLAY_NUM#:}-lock" "/tmp/.X11-unix/X${DISPLAY_NUM#:}" "$RUNTIME_DIR/bus"
+install -d -m 0700 -o "$BOT_USER" -g "$BOT_USER" "/home/$BOT_USER/.agent-desktop"
+chmod 0700 "/home/$BOT_USER/.agent-desktop"
+
+# Session env: no secrets, world-readable, written atomically.
+tmp="$(mktemp /run/fluffybot/.session.env.XXXXXX)"
+cat > "$tmp" <<EOF
+DISPLAY=${DISPLAY_NUM}
+DBUS_SESSION_BUS_ADDRESS=unix:path=${RUNTIME_DIR}/bus
+XDG_RUNTIME_DIR=${RUNTIME_DIR}
+XDG_CURRENT_DESKTOP=XFCE
+XDG_SESSION_TYPE=x11
+SCREEN_GEOMETRY=${GEOMETRY}
+GTK_MODULES=gail:atk-bridge
+NO_AT_BRIDGE=0
+QT_ACCESSIBILITY=1
+QT_LINUX_ACCESSIBILITY_ALWAYS_ON=1
+ACCESSIBILITY_ENABLED=1
+BROWSER=/usr/local/bin/fluffybot-browser
+FLUFFYBOT_CHROME_SANDBOX=${FLUFFYBOT_CHROME_SANDBOX}
+FLUFFYBOT_CDP_URL=http://127.0.0.1:9222
+EOF
+chmod 0644 "$tmp"
+mv -f "$tmp" /run/fluffybot/session.env
+
+# VNC auth. GMI's per-port proxy reaches loopback listeners, so a passwordless VNC is
+# public no matter what it binds to: never run one. x11vnc uses -rfbauth ($STATE/vncpasswd,
+# kept across restarts); the in-app viewer speaks RFB to it through the FluffyBot server's
+# relay, which reads the plaintext from $STATE/vnc-password over the sandbox exec API —
+# 0600 root, never logged. VNC auth uses only the first 8 characters, so that is what is
+# stored. The public noVNC page stays available for debugging with FLUFFYBOT_NOVNC=1.
+if [ -z "${VNC_PASSWORD:-}" ]; then
+  VNC_PASSWORD=$(head -c 12 /dev/urandom | base64 | tr -dc 'a-zA-Z0-9' | head -c 8)
+fi
+x11vnc -storepasswd "$VNC_PASSWORD" "$STATE/vncpasswd" >/dev/null 2>&1
+install -m 0600 -o root -g root /dev/null "$STATE/vnc-password"
+printf '%s' "${VNC_PASSWORD:0:8}" > "$STATE/vnc-password"
+if [ -s "$STATE/vncpasswd" ]; then
+  chown "$BOT_USER:$BOT_USER" "$STATE/vncpasswd"
+  chmod 0600 "$STATE/vncpasswd"
+  echo "[fluffybot] live view: VNC password set" >&2
+else
+  echo "[fluffybot] live view: WARNING could not store a VNC password" >&2
+fi
+unset VNC_PASSWORD
+
+export SCREEN_GEOMETRY="$GEOMETRY" VNC_VIEW_ONLY FLUFFYBOT_CHROME_SANDBOX
+exec /usr/bin/supervisord -n -c /etc/fluffybot/supervisord.conf

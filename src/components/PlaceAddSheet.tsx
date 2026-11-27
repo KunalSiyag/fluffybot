@@ -26,7 +26,7 @@ export function OwnServerLink({ onBack, onConnected, connect = null }: { onBack:
     setBusy(true);
     setFailed(false);
     try {
-      if (await window.ogb?.workspaces?.add?.("link", pasted) !== false) onConnected();
+      if (await window.fluffybot?.workspaces?.add?.("link", pasted) !== false) onConnected();
     } catch {
       setFailed(true);
     } finally {
@@ -94,7 +94,7 @@ export function PlaceAddSheet({ choices, connect = null, onClose }: { choices: R
   const several = [organization, choices.cloud, server].filter(Boolean).length > 1;
   const [view, setView] = useState<"choose" | "cloud" | "server" | "organization">(connect ? "server" : several ? "choose" : organization ? "organization" : choices.cloud ? "cloud" : "server");
   const [wide, setWide] = useState(false);
-  const workspaces = window.ogb?.workspaces;
+  const workspaces = window.fluffybot?.workspaces;
   const firstCloud = () => {
     track("rail_add", { step: "cloud" });
     onClose();

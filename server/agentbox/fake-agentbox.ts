@@ -1,4 +1,4 @@
-// In-memory Agentbox for tests, served through an injected fetch: wire shapes follow docs/dotbox/agentbox-api.md.
+// In-memory Agentbox for tests, served through an injected fetch: wire shapes follow docs/fluffybot/agentbox-api.md.
 export const FAKE_AGENTBOX_BASE = "http://agentbox.fake/v1/agents";
 
 export interface FakeTask {
@@ -41,7 +41,7 @@ export interface FakeCall {
 
 export function createFakeAgentbox(options: { apiKey?: string; slug?: string; idc?: string } = {}) {
   const apiKey = options.apiKey ?? "agentbox-test-key";
-  const slug = options.slug ?? "dotbox-desktop";
+  const slug = options.slug ?? "fluffybot-desktop";
   const agent = { id: "dep-1", slug, idc: options.idc ?? "us-central-iowa16", runtime: "sandbox", template_build_status: "ready" };
   const tasks = new Map<string, FakeTask>();
   const executions = new Map<string, FakeExecution>();

@@ -1,0 +1,219 @@
+#!/usr/bin/env node
+// fluffybot-vnc-relay <ws(s)://host/api/computer-relay/<token>>
+//
+// One outbound connection carries one viewer. The FluffyBot server answers this
+// socket's WebSocket handshake, parks it, and later writes a viewing browser's
+// own upgrade request onto it — so from then on this process speaks the server
+// side of RFC 6455 to the browser (unmasked frames out, masked frames in) and
+// raw TCP to x11vnc on 127.0.0.1:5900. RFB authentication stays end-to-end
+// between the browser and x11vnc; this relay is a byte pipe and holds no
+// secrets. The connection is outbound-only: nothing in the sandbox listens.
+import net from "node:net";
+import tls from "node:tls";
+import crypto from "node:crypto";
+
+const WS_GUID = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11";
+const HEADER_CAP = 16 * 1024;
+const FRAME_CAP = 16 * 1024 * 1024;
+const VNC_HOST = "127.0.0.1";
+const VNC_PORT = Number(process.env.FLUFFYBOT_VNC_PORT || 5900);
+// The server parks this socket for seconds while the browser connects; a relay
+// nobody claims must not linger.
+const VIEWER_WAIT_MS = 120_000;
+
+const fail = (message, code = 1) => {
+  console.error(`[fluffybot-vnc-relay] ${message}`);
+  process.exit(code);
+};
+
+const url = process.argv[2];
+if (!url || !/^wss?:\/\//.test(url)) fail("usage: fluffybot-vnc-relay <ws(s)://host/api/computer-relay/<token>>");
+const target = new URL(url);
+if (target.username || target.password || target.search || target.hash) fail("the relay URL must not carry credentials or a query");
+
+const accept = (key) => crypto.createHash("sha1").update(key + WS_GUID).digest("base64");
+const key = () => crypto.randomBytes(16).toString("base64");
+
+/** Accumulates until a full HTTP head arrives; returns {head, rest} or null. */
+function splitHead(buffer) {
+  const end = buffer.indexOf("\r\n\r\n");
+  if (end === -1) return null;
+  return { head: buffer.subarray(0, end).toString("latin1"), rest: buffer.subarray(end + 4) };
+}
+
+function headerValue(head, name) {
+  const match = new RegExp(`^${name}:[ \\t]*([^\\r\\n]+)$`, "im").exec(head);
+  return match ? match[1].trim() : null;
+}
+
+/** Reads one HTTP head from a socket; extra bytes are handed back. */
+function readHead(socket, first, cap, onHead, onError) {
+  let buffer = first;
+  const onData = (chunk) => {
+    buffer = buffer.length ? Buffer.concat([buffer, chunk]) : chunk;
+    if (buffer.length > cap) {
+      socket.off("data", onData);
+      onError("header too large");
+      return;
+    }
+    const split = splitHead(buffer);
+    if (!split) return;
+    socket.off("data", onData);
+    onHead(split.head, split.rest);
+  };
+  socket.on("data", onData);
+}
+
+/** Serializes one unmasked (server-side) WebSocket frame. */
+function encodeFrame(opcode, payload) {
+  const length = payload.length;
+  let header;
+  if (length < 126) {
+    header = Buffer.from([0x80 | opcode, length]);
+  } else if (length <= 0xffff) {
+    header = Buffer.alloc(4);
+    header[0] = 0x80 | opcode;
+    header[1] = 126;
+    header.writeUInt16BE(length, 2);
+  } else {
+    header = Buffer.alloc(10);
+    header[0] = 0x80 | opcode;
+    header[1] = 127;
+    header.writeBigUInt64BE(BigInt(length), 2);
+  }
+  return Buffer.concat([header, payload]);
+}
+
+/** Parses masked client frames from the browser; payloads go to VNC. */
+function createFrameParser({ onMessage, onPing, onClose, onError }) {
+  let buffer = Buffer.alloc(0);
+  let fragments = [];
+  return (chunk) => {
+    buffer = buffer.length ? Buffer.concat([buffer, chunk]) : chunk;
+    for (;;) {
+      if (buffer.length < 2) return;
+      const fin = (buffer[0] & 0x80) !== 0;
+      const opcode = buffer[0] & 0x0f;
+      const masked = (buffer[1] & 0x80) !== 0;
+      let length = buffer[1] & 0x7f;
+      let offset = 2;
+      if (length === 126) {
+        if (buffer.length < 4) return;
+        length = buffer.readUInt16BE(2);
+        offset = 4;
+      } else if (length === 127) {
+        if (buffer.length < 10) return;
+        const big = buffer.readBigUInt64BE(2);
+        if (big > BigInt(FRAME_CAP)) { onError("frame too large"); return; }
+        length = Number(big);
+        offset = 10;
+      }
+      if (length > FRAME_CAP) { onError("frame too large"); return; }
+      // A browser always masks; an unmasked frame is not a browser.
+      if (!masked) { onError("unmasked client frame"); return; }
+      if (buffer.length < offset + 4 + length) return;
+      const mask = buffer.subarray(offset, offset + 4);
+      const payload = Buffer.from(buffer.subarray(offset + 4, offset + 4 + length));
+      for (let i = 0; i < payload.length; i++) payload[i] ^= mask[i & 3];
+      buffer = buffer.subarray(offset + 4 + length);
+      if (opcode === 0x8) { onClose(payload); return; }
+      if (opcode === 0x9) { onPing(payload); continue; }
+      if (opcode === 0xa) continue;
+      if (opcode === 0x1 || opcode === 0x2 || opcode === 0x0) {
+        fragments.push(payload);
+        if (fin) {
+          onMessage(fragments.length === 1 ? fragments[0] : Buffer.concat(fragments));
+          fragments = [];
+        }
+        continue;
+      }
+      onError(`unknown opcode ${opcode}`);
+      return;
+    }
+  };
+}
+
+function connectVnc(onReady, onData, onEnd) {
+  const vnc = net.connect(VNC_PORT, VNC_HOST);
+  vnc.setNoDelay(true);
+  vnc.once("connect", () => onReady(vnc));
+  vnc.once("error", onEnd);
+  vnc.on("data", onData);
+  vnc.on("close", onEnd);
+  vnc.on("end", onEnd);
+  return vnc;
+}
+
+const isTls = target.protocol === "wss:";
+const socket = isTls
+  ? tls.connect({ host: target.hostname, port: Number(target.port) || 443, servername: target.hostname })
+  : net.connect(Number(target.port) || 80, target.hostname);
+socket.setNoDelay(true);
+
+let settled = false;
+const stop = (code, message) => {
+  if (settled) return;
+  settled = true;
+  if (message) console.error(`[fluffybot-vnc-relay] ${message}`);
+  socket.destroy();
+  process.exit(code);
+};
+const viewerWait = setTimeout(() => stop(0, "no viewer arrived; exiting"), VIEWER_WAIT_MS);
+
+socket.once("error", (error) => stop(1, `cannot reach the server: ${error.message}`));
+(isTls ? socket.once("secureConnect", open) : socket.once("connect", open));
+
+function open() {
+  const relayKey = key();
+  socket.write(
+    `GET ${target.pathname} HTTP/1.1\r\nHost: ${target.host}\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n`
+    + `Sec-WebSocket-Key: ${relayKey}\r\nSec-WebSocket-Version: 13\r\n\r\n`,
+  );
+  readHead(socket, Buffer.alloc(0), HEADER_CAP, (head) => {
+    if (!/^HTTP\/1\.1 101\b/.test(head) || headerValue(head, "sec-websocket-accept") !== accept(relayKey)) {
+      const status = /^HTTP\/1\.1 (\d+)/.exec(head)?.[1] ?? "no response";
+      stop(1, `the server refused the relay handshake (${status})`);
+      return;
+    }
+    waitForViewer();
+  }, (message) => stop(1, message));
+}
+
+function waitForViewer() {
+  readHead(socket, Buffer.alloc(0), HEADER_CAP, (head, rest) => {
+    if (!/^GET \//.test(head)) { stop(1, "expected the viewer's upgrade request"); return; }
+    const viewerKey = headerValue(head, "sec-websocket-key");
+    if (!viewerKey || !/^[A-Za-z0-9+/]{22}==$/.test(viewerKey)) { stop(1, "the viewer's handshake is invalid"); return; }
+    socket.write(
+      "HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n"
+      + `Sec-WebSocket-Accept: ${accept(viewerKey)}\r\n\r\n`,
+    );
+    clearTimeout(viewerWait);
+    bridge(rest);
+  }, (message) => stop(1, message));
+}
+
+function bridge(firstViewerBytes) {
+  let done = false;
+  const finish = () => {
+    if (done) return;
+    done = true;
+    socket.destroy();
+    process.exit(0);
+  };
+  const vnc = connectVnc(
+    () => {},
+    (data) => { if (!socket.destroyed) socket.write(encodeFrame(0x2, data)); },
+    finish,
+  );
+  const parse = createFrameParser({
+    onMessage: (payload) => { if (!vnc.destroyed) vnc.write(payload); },
+    onPing: (payload) => { if (!socket.destroyed) socket.write(encodeFrame(0xa, payload)); },
+    onClose: () => finish(),
+    onError: (message) => { console.error(`[fluffybot-vnc-relay] ${message}`); finish(); },
+  });
+  socket.on("data", parse);
+  socket.once("error", finish);
+  socket.once("close", finish);
+  if (firstViewerBytes.length) parse(firstViewerBytes);
+}

@@ -29,13 +29,13 @@ describe("the container's server command", () => {
   const small = { bytes: GB, cgroupLimit: GB };
 
   it("runs the server through the compile-cache bootstrap, its cache on the data volume, its heap sized to the limit", () => {
-    const command = serverCommand(here, { OMB_DATA_DIR: join("/srv", "omb"), OMB_PORT: "8799" }, { exists: () => true, box: small });
+    const command = serverCommand(here, { FLUFFYBOT_DATA_DIR: join("/srv", "fluffybot"), FLUFFYBOT_PORT: "8799" }, { exists: () => true, box: small });
     expect(command).toEqual({
       args: ["--max-old-space-size=614", join(here, "desktop-entry.mjs")],
-      env: { OMB_DATA_DIR: join("/srv", "omb"), OMB_PORT: "8799", OMB_SERVER_COMPILE_CACHE: join("/srv", "omb", "cache", "node-compile") },
+      env: { FLUFFYBOT_DATA_DIR: join("/srv", "fluffybot"), FLUFFYBOT_PORT: "8799", FLUFFYBOT_SERVER_COMPILE_CACHE: join("/srv", "fluffybot", "cache", "node-compile") },
     });
-    expect(serverCommand(here, {}, { exists: () => true, box: small }).env.OMB_SERVER_COMPILE_CACHE)
-      .toBe(join(homedir(), ".openmausbot", "cache", "node-compile"));
+    expect(serverCommand(here, {}, { exists: () => true, box: small }).env.FLUFFYBOT_SERVER_COMPILE_CACHE)
+      .toBe(join(homedir(), ".fluffybot", "cache", "node-compile"));
   });
 
   it("runs index.js itself without the bootstrap, and leaves the heap alone without a limit or when NODE_OPTIONS sizes it", () => {

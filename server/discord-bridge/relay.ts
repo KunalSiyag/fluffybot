@@ -1,9 +1,9 @@
-// Platform-neutral core of the bridge: send one message into a Dotbox conversation, then follow that request until it
+// Platform-neutral core of the bridge: send one message into a FluffyBot conversation, then follow that request until it
 // settles, reporting progress, cards that need a person, the reply and the last screen the bot saw. Discord is one
-// Sink; tests use a fake Sink and a fake DotboxApi.
+// Sink; tests use a fake Sink and a fake FluffyBotApi.
 import { liveCardKind, type LiveCardKind } from "../../shared/live-approval.ts";
 import type { WireMessage } from "../../shared/wire.ts";
-import type { DotboxApi } from "./dotbox-api.ts";
+import type { FluffyBotApi } from "./fluffybot-api.ts";
 import type { ComputerMode } from "./state.ts";
 
 export interface PendingCard {
@@ -57,7 +57,7 @@ export function outgoingText(text: string, mode: ComputerMode): string {
   return `${DESKTOP_MARKER} ${trimmed}`;
 }
 
-/** A Discord snowflake (or any id) as a Dotbox sendId: the same Discord message never sends twice. */
+/** A Discord snowflake (or any id) as a FluffyBot sendId: the same Discord message never sends twice. */
 export function sendIdFor(source: string): string {
   const id = `discord-${source}`.replace(/[^A-Za-z0-9_-]/g, "-");
   return id.length >= 16 ? id.slice(0, 80) : id.padEnd(16, "0");
@@ -97,7 +97,7 @@ export function requestWindow(messages: readonly WireMessage[], sendId: string, 
   return next === -1 ? rest : rest.slice(0, next);
 }
 
-async function threadBusy(api: DotboxApi, botId: string, threadId: string): Promise<boolean> {
+async function threadBusy(api: FluffyBotApi, botId: string, threadId: string): Promise<boolean> {
   const bot = (await api.bots()).find((candidate) => candidate.id === botId);
   const task = bot?.tasks?.find((candidate) => candidate.threadId === threadId) as { busy?: boolean } | undefined;
   return Boolean(task?.busy);
@@ -105,7 +105,7 @@ async function threadBusy(api: DotboxApi, botId: string, threadId: string): Prom
 
 /** Follows one request to its end. Returns how it ended; every report has already gone to the sink. */
 export async function followRequest(
-  api: DotboxApi,
+  api: FluffyBotApi,
   request: { botId: string; threadId: string; sendId: string },
   sink: Sink,
   options: FollowOptions,
@@ -128,7 +128,7 @@ export async function followRequest(
   while (true) {
     if (options.signal?.aborted) return finish("stopped", "Stopped from Discord.");
     if (now() - started > options.followMs) {
-      return finish("timeout", "Still working. I'll keep going in Dotbox; open it there to follow along.");
+      return finish("timeout", "Still working. I'll keep going in FluffyBot; open it there to follow along.");
     }
     // Busy first, then the transcript: words read after the turn was seen idle are final, never a streaming prefix.
     const busy = await threadBusy(api, request.botId, request.threadId);

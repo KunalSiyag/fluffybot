@@ -73,7 +73,7 @@ export class AccessPolicy {
     if (inbound.guildId !== null && this.guilds.size && !this.guilds.has(inbound.guildId)) return { ok: false, reason: "ignored" };
     if (this.isOwner(inbound.userId)) {
       const botId = this.ownerBotId();
-      if (!botId) return { ok: false, reason: "refused", message: "Dotbox has no bot yet. Create one in the Dotbox app first." };
+      if (!botId) return { ok: false, reason: "refused", message: "FluffyBot has no bot yet. Create one in the FluffyBot app first." };
       return { ok: true, audience: "owner", botId };
     }
     if (inbound.guildId === null) return { ok: false, reason: "ignored" };

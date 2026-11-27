@@ -13,7 +13,7 @@ import { freePortBlock } from "./testing/ports.ts";
 import { startBrokerFake, type BrokerFake } from "./testing/broker-fake.ts";
 
 const SERVER_DIR = dirname(fileURLToPath(import.meta.url));
-const HOST = "omb-t-0a1b2c3d4e5f.fly.dev";
+const HOST = "fluffybot-t-0a1b2c3d4e5f.fly.dev";
 const MACHINE = "4b8d2c1e-9a7f-4e6d-8c5b-1a2b3c4d5e6f";
 const secret = randomBytes(32).toString("base64url");
 let home = "", base = "", log = "", token = "";
@@ -34,11 +34,11 @@ async function api(method: string, path: string, body?: unknown) {
 }
 
 async function ownerToken(): Promise<string> {
-  const body = JSON.stringify({ label: "Dotbox app (Cloud)", ttlSeconds: 300 });
+  const body = JSON.stringify({ label: "FluffyBot app (Cloud)", ttlSeconds: 300 });
   const timestamp = String(Math.floor(Date.now() / 1000)), nonce = randomBytes(16).toString("base64url");
   const response = await fetch(`${base}/api/cloud/pairing`, { method: "POST", headers: {
     host: HOST, "x-forwarded-for": "203.0.113.9", "x-forwarded-proto": "https", "content-type": "application/json",
-    "x-omb-cloud-timestamp": timestamp, "x-omb-cloud-nonce": nonce, "x-omb-cloud-signature": `v1=${cloudPairingSignature(secret, timestamp, nonce, body)}`,
+    "x-fluffybot-cloud-timestamp": timestamp, "x-fluffybot-cloud-nonce": nonce, "x-fluffybot-cloud-signature": `v1=${cloudPairingSignature(secret, timestamp, nonce, body)}`,
   }, body });
   const granted = await response.json() as { code: string };
   return (await api("POST", "/api/auth/pair", { code: granted.code })).body.token;
@@ -48,8 +48,8 @@ beforeAll(async () => {
   vi.spyOn(console, "log").mockImplementation(() => {});
   vi.spyOn(console, "warn").mockImplementation(() => {});
   broker = await startBrokerFake();
-  home = mkdtempSync(join(tmpdir(), "omb-app-events-cloud-"));
-  const dataDir = join(home, ".openmausbot");
+  home = mkdtempSync(join(tmpdir(), "fluffybot-app-events-cloud-"));
+  const dataDir = join(home, ".fluffybot");
   mkdirSync(dataDir, { recursive: true });
   writeFileSync(join(dataDir, "config.json"), JSON.stringify({
     instances: { claude: { driver: "claudeAgent", displayName: "Fixture", config: { cli: join(SERVER_DIR, "testing", "fake-claude-cli.ts") } } },
@@ -61,10 +61,10 @@ beforeAll(async () => {
   child = spawn(process.execPath, ["--import", offline, join(SERVER_DIR, "index.ts")], {
     cwd: join(SERVER_DIR, ".."),
     env: {
-      PATH: process.env.PATH, HOME: home, USERPROFILE: home, OMB_DATA_DIR: dataDir, OMB_PORT: String(port), OMB_WEBHOOK_PORT: String(port + 1),
-      OMB_CLOUD_ROLE: "home", OMB_CLOUD_MACHINE_ID: MACHINE, OMB_CLOUD_ADMIN_URL: "https://cloud.example.test",
-      OMB_CLOUD_BOOTSTRAP_SECRET: secret, OMB_PUBLIC_URL: `https://${HOST}`, FAKE_CLAUDE_MODE: "happy",
-      OMB_COMPOSIO_BROKER_URL: broker.url, OMB_CLOUD_CONNECTED_APPS_GRANT: broker.cloudGrant(MACHINE),
+      PATH: process.env.PATH, HOME: home, USERPROFILE: home, FLUFFYBOT_DATA_DIR: dataDir, FLUFFYBOT_PORT: String(port), FLUFFYBOT_WEBHOOK_PORT: String(port + 1),
+      FLUFFYBOT_CLOUD_ROLE: "home", FLUFFYBOT_CLOUD_MACHINE_ID: MACHINE, FLUFFYBOT_CLOUD_ADMIN_URL: "https://cloud.example.test",
+      FLUFFYBOT_CLOUD_BOOTSTRAP_SECRET: secret, FLUFFYBOT_PUBLIC_URL: `https://${HOST}`, FAKE_CLAUDE_MODE: "happy",
+      FLUFFYBOT_COMPOSIO_BROKER_URL: broker.url, FLUFFYBOT_CLOUD_CONNECTED_APPS_GRANT: broker.cloudGrant(MACHINE),
     },
     stdio: ["ignore", "pipe", "pipe"],
   });

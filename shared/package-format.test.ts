@@ -6,6 +6,7 @@ import { describe, expect, it } from "vitest";
 import {
   canonicalJson,
   downgradeToV1,
+  isPackageDocument,
   NEWER_PACKAGE_MESSAGE,
   PACKAGE_MAX_BYTES,
   packageBytes,
@@ -73,6 +74,15 @@ describe("package fixtures", () => {
     expect(json.package.team).toEqual({ name: "Signal Desk", leader: "scout" });
     expect(json.package).not.toHaveProperty("chiefOfStaff");
     expect(json.package.routines?.[0]?.enabledAfterInstall).toBe(false);
+  });
+
+  it("reads a package an earlier version tagged openmaus.package as the same document, under the current id", () => {
+    const current = fixture("full-team.v2.json");
+    const earlier = parsePackageDocument({ ...current, format: "openmaus.package" });
+    expect(earlier).toEqual(parsePackageDocument(current));
+    expect(earlier.format).toBe("fluffybot.package");
+    expect(isPackageDocument({ ...current, format: "openmaus.package" })).toBe(true);
+    expect(parsePackageV1(fixture("legacy-team.v1.json")).format).toBe("fluffybot.package");
   });
 
   it("normalizes a v1 release and names the team after a long package name", () => {
@@ -233,7 +243,7 @@ describe("canonical form", () => {
 
   it("hashes a reordered copy of a fixture to the same release bytes", () => {
     const input = fixture("full-team.v2.json");
-    const shuffled = { package: Object.fromEntries(Object.entries(input.package).reverse()), version: 2, format: "openmaus.package" };
+    const shuffled = { package: Object.fromEntries(Object.entries(input.package).reverse()), version: 2, format: "fluffybot.package" };
     expect(canonicalJson(parsePackageDocument(shuffled))).toBe(canonicalJson(parsePackageDocument(input)));
   });
 });

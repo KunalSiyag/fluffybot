@@ -1,4 +1,5 @@
 // Exit codes: 0 done, 1 failed or stopped, 3 needs you, 4 timed out, 130 Ctrl-C (the work keeps running).
+import { CLI_NAME } from "../cli-name.ts";
 import { messageFileTargets } from "../message-file.ts";
 import { EXIT, flag, HeadlessError, oneOf, parseCount, usageError } from "./args.ts";
 import { readJob, type HeadlessClient } from "./client.ts";
@@ -125,7 +126,7 @@ function finalReply(messages: readonly Rec[] | undefined): { text: string; from?
   return reply ? { text: reply.text, ...(reply.from?.name ? { from: reply.from.name } : {}), files: messageFileTargets(reply.text) } : undefined;
 }
 
-const waitAgain = (watching: Watching): string => `openmausbot wait --thread ${watching.threadId}${watching.since !== undefined ? ` --since ${watching.since}` : ""}`;
+const waitAgain = (watching: Watching): string => `${CLI_NAME} wait --thread ${watching.threadId}${watching.since !== undefined ? ` --since ${watching.since}` : ""}`;
 
 function report(waited: Waited, threadId: string, extra: Rec = {}): { result: Rec; human: string[] } {
   const { result, exitCode } = waited;
@@ -148,7 +149,7 @@ function report(waited: Waited, threadId: string, extra: Rec = {}): { result: Re
 
 const interrupted = (watching: Watching): HeadlessError =>
   new HeadlessError("stopped waiting; the work keeps running", EXIT.interrupted,
-    watching.threadId ? `wait again: ${waitAgain(watching)}` : "openmausbot wait TARGET picks it up again");
+    watching.threadId ? `wait again: ${waitAgain(watching)}` : `${CLI_NAME} wait TARGET picks it up again`);
 
 export async function runVerb(ctx: VerbContext): Promise<VerbOutcome> {
   const named = Boolean(flag(ctx.flags, "bot") ?? flag(ctx.flags, "channel") ?? flag(ctx.flags, "thread"));
@@ -192,7 +193,7 @@ export async function runVerb(ctx: VerbContext): Promise<VerbOutcome> {
     return {
       result: { ok: true, exitCode: EXIT.done, threadId, sendId, since, ...sent },
       exitCode: EXIT.done,
-      human: [`Sent. Thread: ${threadId}`, `Wait for it with: openmausbot wait --thread ${threadId} --since ${since}`],
+      human: [`Sent. Thread: ${threadId}`, `Wait for it with: ${CLI_NAME} wait --thread ${threadId} --since ${since}`],
     };
   }
   let waited: Waited;
@@ -235,6 +236,6 @@ export async function waitVerb(ctx: VerbContext): Promise<VerbOutcome> {
     throw error;
   }
   const { human } = report(waited, waited.result.taskId);
-  // control-omb and MCP read the tool's own result: keep it as it came.
+  // control-fluffybot and MCP read the tool's own result: keep it as it came.
   return { result: waited.stopped ? { ...waited.result, stopped: waited.stopped } : waited.result, exitCode: waited.exitCode, human };
 }

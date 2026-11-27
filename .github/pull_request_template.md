@@ -1,6 +1,6 @@
 <!--
-Please read CONTRIBUTING.md first — it's short. One concern per PR;
-big changes should have an issue agreeing on the approach before code.
+Please read CONTRIBUTING.md first. One concern per pull request; a big change
+should have an issue agreeing on the approach before code.
 -->
 
 ## What changed
@@ -9,7 +9,8 @@ big changes should have an issue agreeing on the approach before code.
 
 ## How it was verified
 
-<!-- commands run, platforms tested on, what you clicked through -->
+<!-- commands run, platforms tested on, what you clicked through; server and
+conversation changes against an isolated fixture (docs/verification/README.md) -->
 
 ## Screenshots (UI changes)
 
@@ -17,8 +18,9 @@ big changes should have an issue agreeing on the approach before code.
 
 ## Checklist
 
-- [ ] `pnpm typecheck` and `pnpm test` pass locally
+- [ ] `pnpm typecheck` and `pnpm lint` pass, and so do the tests for what changed
 - [ ] Server behavior changes come with tests (see CONTRIBUTING.md → Tests)
-- [ ] No `dist-server/` edits (it's build output)
+- [ ] Verified against an isolated fixture, never a live app or its data
+- [ ] No build output (`dist/`, `dist-server/`, `release/`)
 - [ ] macOS-only code is platform-gated; no `shell: true` / cmd.exe string-building
 - [ ] No secrets in logs, responses, events, or argv

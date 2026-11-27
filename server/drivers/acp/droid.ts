@@ -6,6 +6,7 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
+import { LEGACY_DROID_MODEL_ID_PREFIXES } from "../../../shared/legacy-names.ts";
 import { userHome } from "../../env-path.ts";
 import { decodeInjectId, hostApiKey, localHost, mergeLocalInject } from "../local-inject.ts";
 import { createAcpDriver, type AcpSupport } from "./core.ts";
@@ -36,7 +37,8 @@ interface FactorySettings {
   sessionDefaultSettings?: { model?: string };
 }
 
-const INJECT_ID_PREFIX = "custom:openmausbot-";
+const INJECT_ID_PREFIX = "custom:fluffybot-";
+const isInjectedId = (id: string | undefined) => [INJECT_ID_PREFIX, ...LEGACY_DROID_MODEL_ID_PREFIXES].some((prefix) => id?.startsWith(prefix));
 
 export function droidInjectId(host: string, model: string): string {
   const safe = `${host}-${model}`.replace(/[^a-zA-Z0-9._+-]+/g, "-").replace(/-+/g, "-");
@@ -64,17 +66,22 @@ export function ensureDroidInjectModel(
     if (existsSync(path)) throw error;
   }
   const custom = Array.isArray(settings.customModels) ? [...settings.customModels] : [];
+  const earlierIds = LEGACY_DROID_MODEL_ID_PREFIXES.map((prefix) => `${prefix}${id.slice(INJECT_ID_PREFIX.length)}`);
   const match = custom.find(
     (row) =>
       row.id === id || (row.model === inject.model && row.baseUrl === host.baseUrl),
-  );
+  ) ?? custom.find((row) => row.id !== undefined && earlierIds.includes(row.id));
   if (match) {
-    if (!match.id) {
+    const earlier = match.id;
+    if (!earlier || (earlier !== id && LEGACY_DROID_MODEL_ID_PREFIXES.some((prefix) => earlier.startsWith(prefix)))) {
       match.id = id;
       settings.customModels = custom;
+      if (earlier && Array.isArray(settings.modelFavorites)) settings.modelFavorites = settings.modelFavorites.map((favorite) => favorite === earlier ? id : favorite);
+      if (earlier && settings.sessionDefaultSettings?.model === earlier) settings.sessionDefaultSettings.model = id;
       writeFileSync(path, `${JSON.stringify(settings, null, 2)}\n`);
+      return id;
     }
-    return match.id;
+    return earlier;
   }
   custom.push({
     id,
@@ -99,7 +106,7 @@ export function applyDroidLocalAuthEnv(
   if (env.FACTORY_API_KEY?.trim()) return;
   // A placeholder FACTORY_API_KEY can take precedence over a login file.
   if (authFilePaths(env).some(existsSync)) return;
-  env.FACTORY_API_KEY = "openmausbot-local";
+  env.FACTORY_API_KEY = "fluffybot-local";
 }
 
 function readSettings(env: Record<string, string | undefined>): FactorySettings {
@@ -111,7 +118,7 @@ async function resolveModels(env: Record<string, string | undefined>) {
   try {
     const settings = readSettings(env);
     const custom = (settings.customModels ?? []).flatMap((m) => {
-      if (m.id?.startsWith(INJECT_ID_PREFIX)) return [];
+      if (isInjectedId(m.id)) return [];
       const id = m.id || (m.model ? `custom:${m.model}` : "");
       if (!id) return [];
       return [{ id, label: m.displayName || m.model || id, custom: true as const }];

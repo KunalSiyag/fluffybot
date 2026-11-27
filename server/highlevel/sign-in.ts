@@ -70,7 +70,7 @@ export class HighLevelSignIn {
   }
 
   close(): void {
-    this.cancelActive("Dotbox stopped.");
+    this.cancelActive("FluffyBot stopped.");
   }
 
   private cancelActive(message: string): void {

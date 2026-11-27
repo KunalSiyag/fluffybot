@@ -8,6 +8,7 @@
 import { readFileSync, rmSync } from "node:fs";
 import type { IncomingHttpHeaders, ServerResponse } from "node:http";
 import { join } from "node:path";
+import { legacyHeaderName, withLegacyHeaders } from "../shared/product-headers.ts";
 import { writeFileAtomic } from "./atomic.ts";
 
 /** Why a home is not idle, as fixed codes (the Admin keeps the latest one for its operator page). */
@@ -57,7 +58,7 @@ export const WOKE_BY_MS = 30_000;
 /** Each kind of request, as a fixed code, by its path: never more of the request than that. Anything else is a page. */
 const WAKE_CODES: readonly [RegExp, string][] = [
   [/^\/api\/events$/, "events"], [/^\/api\/sync(\/|$)/, "sync"], [/^\/api\/shared-computers(\/|$)/, "lending"],
-  [/^\/\.well-known\/openmausbot\/environment$/, "version"], [/^\/api\/phones(\/|$)/, "phone"], [/^\/api\/presence(\/|$)/, "presence"],
+  [/^\/\.well-known\/fluffybot\/environment$/, "version"], [/^\/api\/phones(\/|$)/, "phone"], [/^\/api\/presence(\/|$)/, "presence"],
   [/^\/api\/auth\/session$/, "session"], [/^\/(?:api\/)?(?:auth\/)?pair(?:ing)?(?:\/|$)/, "pair"], [/^\/api\/cloud\//, "admin"],
   [/^\/api\/health$/, "health"], [/^\/hooks(\/|$)/, "webhook"], [/^\/mcp-oauth\//, "sign-in"], [/^\/api\//, "api"],
 ];
@@ -68,22 +69,22 @@ export const wakeCode = (path: string) => WAKE_CODES.find(([pattern]) => pattern
 const BACKGROUND = [/^\/api\/events$/, /^\/api\/health$/, /^\/api\/sync(\/|$)/, /^\/api\/shared-computers(\/|$)/, /^\/api\/cloud\/power(\/|$)/];
 export const CLOUD_POWER_PATH = "/api/cloud/power";
 export const CLOUD_POWER_SLEEP_PATH = "/api/cloud/power/sleep";
-export const CLOUD_BACKGROUND_HEADER = "x-omb-background";
-export const CLOUD_POWER_HEADER = "x-omb-cloud-power";
+export const CLOUD_BACKGROUND_HEADER = "x-fluffybot-background";
+export const CLOUD_POWER_HEADER = "x-fluffybot-cloud-power";
 const MARKER = "cloud-sleep.json";
 /** Long-polls and streams that stay open by design: never "in flight" work. */
 const HELD = [/^\/api\/events$/, /^\/api\/sync\/changes$/, /^\/api\/shared-computers\/asks$/, /^\/api\/shared-computers\/[\w-]+\/(?:poll|link)$/];
 
 /** The answer a held poll (Files sync, lending) gets once the home agreed to sleep: the desktop pauses until it wakes. */
 export function answerAsleep(res: ServerResponse, json: (res: ServerResponse, status: number, body: unknown) => void) {
-  res.setHeader(CLOUD_POWER_HEADER, "asleep");
+  for (const [name, value] of Object.entries(withLegacyHeaders({ [CLOUD_POWER_HEADER]: "asleep" }))) res.setHeader(name, value);
   json(res, 503, { error: "asleep" });
 }
 
 /** A request counts as someone using the home unless it is a background path or the client marked it as background. */
 export function countsAsActivity(path: string, headers: Record<string, string | string[] | undefined>): boolean {
   if (BACKGROUND.some((pattern) => pattern.test(path))) return false;
-  const marked = headers[CLOUD_BACKGROUND_HEADER];
+  const marked = headers[CLOUD_BACKGROUND_HEADER] ?? headers[legacyHeaderName(CLOUD_BACKGROUND_HEADER)];
   return !(marked === "1" || (Array.isArray(marked) && marked.includes("1")));
 }
 

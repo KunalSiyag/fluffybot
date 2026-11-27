@@ -40,10 +40,11 @@ function nodes(value: ReactNode): Node[] {
   if (node.type === CompanyModels) return [node, ...nodes(CompanyModels(node.props as Parameters<typeof CompanyModels>[0]))];
   return [node, ...Children.toArray(node.props.children).flatMap(nodes)];
 }
-function render() {
+const DEFAULT_ADMIN = "https://default-admin.example.test";
+function render(defaultAdmin = DEFAULT_ADMIN) {
   fixture.index = 0; fixture.effects = [];
   let tree: ReactNode;
-  function Capture() { tree = OrganizationSettings(); return tree; }
+  function Capture() { tree = OrganizationSettings({ defaultAdmin }); return tree; }
   const html = renderToStaticMarkup(createElement(Capture));
   return { html, nodes: nodes(tree) };
 }
@@ -69,7 +70,7 @@ beforeEach(() => {
     disconnect: vi.fn().mockResolvedValue({ status: "signed-out" }),
     onState: vi.fn(callback => { push = callback; return unsubscribe; }),
   };
-  vi.stubGlobal("window", { ogb: { organization: bridge } });
+  vi.stubGlobal("window", { fluffybot: { organization: bridge } });
   vi.stubGlobal("fetch", vi.fn());
   setLocale("en");
 });
@@ -90,7 +91,7 @@ describe("optional desktop Organisation settings", () => {
   });
 
   it("does not acknowledge local Settings from a companion renderer", async () => {
-    vi.stubGlobal("window", { ogb: { organization: bridge, remoteClient: { active: true } } });
+    vi.stubGlobal("window", { fluffybot: { organization: bridge, remoteClient: { active: true } } });
     render(); fixture.effects[0](); await flush();
     expect(bridge.settingsOpened).not.toHaveBeenCalled();
     expect(bridge.state).not.toHaveBeenCalled();
@@ -106,7 +107,7 @@ describe("optional desktop Organisation settings", () => {
   it("uses the default portal from one sign-in action and keeps custom setup advanced", async () => {
     await ready();
     let view = render();
-    expect(view.html).toContain("https://admin.openmausbot.com");
+    expect(view.html).toContain(DEFAULT_ADMIN);
     expect(view.html).toContain("Sign in with your organization");
     expect(view.html).toContain("<summary");
     expect(view.html).toContain("Advanced");
@@ -116,7 +117,7 @@ describe("optional desktop Organisation settings", () => {
     expect(bridge.begin).not.toHaveBeenCalled();
     const signIn = () => view.nodes.find(node => node.type === "button" && node.props.children === "Sign in with your organization")!.props.onClick!();
     signIn(); signIn(); await flush();
-    expect(bridge.begin).toHaveBeenCalledExactlyOnceWith({ portalOrigin: "https://admin.openmausbot.com" });
+    expect(bridge.begin).toHaveBeenCalledExactlyOnceWith({ portalOrigin: DEFAULT_ADMIN });
     expect(fetch).not.toHaveBeenCalled();
     const progress = render().html;
     expect(progress).toContain("Finish signing in through your browser");
@@ -130,6 +131,19 @@ describe("optional desktop Organisation settings", () => {
     view = render();
     view.nodes.find(node => node.type === "form")!.props.onSubmit!({ preventDefault: vi.fn() }); await flush();
     expect(bridge.begin).toHaveBeenNthCalledWith(2, { portalOrigin: "https://admin.example.test" });
+  });
+
+  it("with no default Admin, as FluffyBot ships, offers only the organization's own address", async () => {
+    await ready();
+    let view = render("");
+    expect(view.html).not.toContain("Sign in with your organization");
+    expect(view.html).not.toContain("fluffybot");
+    expect(view.html).toMatch(/<details[^>]*\bopen/);
+    expect(view.html).toContain('placeholder="https://admin.example.com"');
+    view.nodes.find(node => node.type === "input")!.props.onChange!({ target: { value: "https://admin.example.test" } });
+    view = render("");
+    view.nodes.find(node => node.type === "form")!.props.onSubmit!({ preventDefault: vi.fn() }); await flush();
+    expect(bridge.begin).toHaveBeenCalledExactlyOnceWith({ portalOrigin: "https://admin.example.test" });
   });
 
   it("shows company model counts, refreshes, and requires a separate disconnect confirmation", async () => {
@@ -196,7 +210,7 @@ describe("optional desktop Organisation settings", () => {
   it("explains a lapsed Admin licence without a sign-in loop and shows Company models unavailable", async () => {
     await ready({ ...connected, status: "license-expired" });
     const html = render().html;
-    expect(html).toContain("Your organization&#x27;s OpenMaus Admin license has expired. Contact your admin.");
+    expect(html).toContain("Your organization&#x27;s admin license has expired. Contact your admin.");
     expect(html).not.toContain("Disconnect below, then sign in again");
     expect(html).not.toContain("Sign in with your organization");
     expect(html).toContain("Unavailable until the licence is renewed");
@@ -277,7 +291,7 @@ describe("optional desktop Organisation settings", () => {
     expect(render().html).toContain("Sign in with your organization");
   });
 
-  it.each([{}, { ogb: { remoteClient: { active: true } } }])("has no sign-in controls without the local desktop bridge", (windowState) => {
+  it.each([{}, { fluffybot: { remoteClient: { active: true } } }])("has no sign-in controls without the local desktop bridge", (windowState) => {
     vi.stubGlobal("window", windowState);
     expect(render().html).toContain("desktop app on this computer");
     expect(render().html).not.toContain("Sign in with your organization");

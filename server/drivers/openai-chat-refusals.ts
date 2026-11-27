@@ -21,10 +21,16 @@ function providerError(json: ProviderBody): string | null {
 
 const MACHINE_CODE = /^[a-z][a-z0-9_]*$/;
 
+/** Google's OpenAI-compatible endpoint wraps its error in a one-element array: `[{"error": {...}}]`. */
+function errorEnvelope(body: string): Record<string, unknown> | undefined {
+  let parsed: unknown;
+  try { parsed = JSON.parse(body); } catch { return undefined; }
+  return object(Array.isArray(parsed) && parsed.length === 1 ? parsed[0] : parsed);
+}
+
 /** A failed response's own error message, then its machine code (trial-credit.ts parses it), else the raw body. */
 export function httpErrorDetail(body: string, limit = 500): string {
-  let json: ProviderBody | undefined;
-  try { json = object(JSON.parse(body)); } catch { json = undefined; }
+  const json: ProviderBody | undefined = errorEnvelope(body);
   const message = json ? providerError(json) : null;
   if (!message || message === "unknown error") return body.slice(0, limit);
   const code = object(json?.error)?.code;
@@ -34,10 +40,20 @@ export function httpErrorDetail(body: string, limit = 500): string {
 
 export class UnsupportedChatToolsError extends Error {}
 
+/** An HTTP refusal no narrower class read: the provider ran nothing for this request. */
+export class ProviderRefusal extends Error {
+  readonly status: number;
+  readonly body: string;
+  constructor(message: string, status: number, body: string) {
+    super(message);
+    this.status = status;
+    this.body = body;
+  }
+}
+
 export function rejectsToolsParameter(status: number, body: string): boolean {
   if (status !== 400 && status !== 422) return false;
-  let envelope: Record<string, unknown> | undefined;
-  try { envelope = object(JSON.parse(body)); } catch { return false; }
+  const envelope = errorEnvelope(body);
   const error = object(envelope?.error);
   if (error?.param === "tools" && error.code === "unsupported_parameter") return true;
   const message = error?.message ?? envelope?.error;
@@ -53,8 +69,7 @@ export class UnsupportedReasoningReplayError extends Error {}
 /** DeepSeek-style providers need `reasoning_content` echoed on a tool-call message; Groq rejects it. */
 export function rejectsReasoningReplay(status: number, body: string): boolean {
   if (status !== 400 && status !== 422) return false;
-  let envelope: Record<string, unknown> | undefined;
-  try { envelope = object(JSON.parse(body)); } catch { return false; }
+  const envelope = errorEnvelope(body);
   const message = object(envelope?.error)?.message ?? envelope?.error;
   return typeof message === "string" && /\breasoning_content\b/.test(message) &&
     /\b(?:unsupported|not supported|unknown|unrecognized|unexpected|not permitted|not allowed)\b/i.test(message);

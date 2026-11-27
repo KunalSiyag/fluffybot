@@ -5,14 +5,14 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { setLocale } from "@/lib/i18n";
 import type { WhatsNewAction, WhatsNewSlide, WhatsNewView } from "@/lib/whats-new";
 
-vi.mock("@/components/Avatar", () => ({ MausAvatar: ({ color }: { color: string }) => createElement("i", { "data-maus": color }) }));
+vi.mock("@/components/Avatar", () => ({ MascotAvatar: ({ color }: { color: string }) => createElement("i", { "data-maus": color }) }));
 const { WhatsNewPopup } = await import("./WhatsNewPopup");
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
-const BOTH: WhatsNewView = { slides: ["pro", "team"], audience: "none", signedIn: true, staging: false,
+const BOTH: WhatsNewView = { slides: ["pro", "team"], audience: "none", signedIn: true, site: "https://cloud.example.test",
   plans: { pro: { name: "Pro", terms: "Pro · $49/month + tax · 14-day money-back" }, team: { name: "Team", terms: "Free for 3 days, then $169/month + tax" } } };
 const TEAM_ONLY: WhatsNewView = { ...BOTH, slides: ["team"], audience: "own", plans: { team: BOTH.plans.team } };
-const PRO = "Meet the new Dotbox Cloud", TEAM = "Shared bots for your whole team";
+const PRO = "Meet the new FluffyBot Cloud", TEAM = "Shared bots for your whole team";
 
 let host: HTMLDivElement, root: Root, opener: HTMLButtonElement;
 let steps: Array<[WhatsNewAction, WhatsNewSlide]>;
@@ -36,12 +36,11 @@ beforeEach(() => {
   setLocale("en"); vi.clearAllMocks(); steps = [];
   opener = document.body.appendChild(document.createElement("button")); opener.textContent = "composer"; opener.focus();
   host = document.body.appendChild(document.createElement("div")); root = createRoot(host);
-  (window as { ogb?: unknown }).ogb = { openExternal: vi.fn(async () => true) };
+  (window as { fluffybot?: unknown }).fluffybot = { openExternal: vi.fn(async () => true) };
 });
 afterEach(async () => {
   await act(async () => root.unmount());
-  document.body.replaceChildren(); delete (window as { ogb?: unknown }).ogb;
-  document.documentElement.style.removeProperty("--code-color-scheme");
+  document.body.replaceChildren(); delete (window as { fluffybot?: unknown }).fluffybot;
 });
 
 describe("the What's new popup", () => {
@@ -59,21 +58,15 @@ describe("the What's new popup", () => {
     expect(document.activeElement).toBe(opener);
   });
 
-  it("the first slide: the new Cloud's picture, its words and price, Get Pro and See the new Cloud", async () => {
+  it("the first slide: the mascot in the brand colour for a picture, its words and price, Get Pro and See the new Cloud", async () => {
     await show();
     const slide = live();
     expect(slide.textContent).toContain("Your bots keep working when this computer is off. The new Cloud website puts your Clouds, team, billing and usage in one place.");
     expect(slide.textContent).toContain("Pro · $49/month + tax · 14-day money-back");
-    const picture = slide.querySelector("img")!;
-    expect(picture.getAttribute("alt")).toBe("The new Cloud website's Home: each Cloud with its plan and status, this month's usage and the apps signed in.");
-    expect(picture.getAttribute("src"), "dark skins get the dark picture").toMatch(/cloud-home-dark\.webp/);
+    const picture = slide.querySelector('[data-whats-new-picture="pro"]')!;
+    expect([...picture.querySelectorAll<HTMLElement>("[data-maus]")].map(node => node.dataset.maus)).toEqual(["chrome"]);
+    expect(host.querySelector("img"), "no screenshot on any slide").toBeNull();
     expect([...slide.querySelectorAll("button")].map(item => item.textContent)).toEqual(["Get Pro", "See the new Cloud"]);
-  });
-
-  it("a light skin gets the light picture", async () => {
-    document.documentElement.style.setProperty("--code-color-scheme", "light");
-    await show();
-    expect(live().querySelector("img")!.getAttribute("src")).toMatch(/cloud-home-light\.webp/);
   });
 
   it("Next, Back, the dots and the arrow keys move between the slides; each slide is counted seen once, and each move from where it was", async () => {
@@ -116,16 +109,16 @@ describe("the What's new popup", () => {
     await click("Get Pro");
     expect(props.onBuy).toHaveBeenCalledExactlyOnceWith("pro"); expect(props.onDone).toHaveBeenCalledOnce();
     expect(steps.at(-1)).toEqual(["get_pro", "pro"]);
-    expect(window.ogb!.openExternal, "Get Pro stays in the app").not.toHaveBeenCalled();
+    expect(window.fluffybot!.openExternal, "Get Pro stays in the app").not.toHaveBeenCalled();
 
     vi.clearAllMocks(); await show();
     await click("See the new Cloud"); await flush();
-    expect(window.ogb!.openExternal).toHaveBeenCalledWith("https://cloud.openmausbot.com/cloud?src=app_whats_new_pro");
+    expect(window.fluffybot!.openExternal).toHaveBeenCalledWith("https://cloud.example.test/cloud?src=app_whats_new_pro");
     expect(props.onDone).toHaveBeenCalledOnce(); expect(steps.at(-1)).toEqual(["see_cloud", "pro"]);
 
     vi.clearAllMocks(); await show(); await click("Next");
     await click("Start a Team"); await flush();
-    expect(window.ogb!.openExternal).toHaveBeenCalledWith("https://cloud.openmausbot.com/pro/buy?plan=team&src=app_whats_new_team");
+    expect(window.fluffybot!.openExternal).toHaveBeenCalledWith("https://cloud.example.test/pro/buy?plan=team&src=app_whats_new_team");
     expect(props.onDone).toHaveBeenCalledOnce(); expect(steps.at(-1)).toEqual(["start_team", "team"]);
     expect(props.onBuy).not.toHaveBeenCalled();
   });
@@ -134,18 +127,18 @@ describe("the What's new popup", () => {
     await show(TEAM_ONLY);
     await click("Start a Team"); await flush();
     expect(props.onBuy).toHaveBeenCalledExactlyOnceWith("team"); expect(props.onDone).toHaveBeenCalledOnce();
-    expect(window.ogb!.openExternal).not.toHaveBeenCalled();
+    expect(window.fluffybot!.openExternal).not.toHaveBeenCalled();
     expect(steps.at(-1)).toEqual(["start_team", "team"]);
   });
 
   it("an app on the staging Admin opens the staging Cloud website", async () => {
-    await show({ ...BOTH, staging: true }); await click("Next");
+    await show({ ...BOTH, site: "https://staging.cloud.example.test" }); await click("Next");
     await click("Start a Team"); await flush();
-    expect(window.ogb!.openExternal).toHaveBeenCalledWith("https://omb-cloud-staging.fly.dev/pro/buy?plan=team&src=app_whats_new_team");
+    expect(window.fluffybot!.openExternal).toHaveBeenCalledWith("https://staging.cloud.example.test/pro/buy?plan=team&src=app_whats_new_team");
   });
 
   it("a browser that won't open keeps it up and says so", async () => {
-    vi.mocked(window.ogb!.openExternal!).mockRejectedValueOnce(new Error("no browser"));
+    vi.mocked(window.fluffybot!.openExternal!).mockRejectedValueOnce(new Error("no browser"));
     await show();
     await click("See the new Cloud"); await flush();
     expect(props.onDone).not.toHaveBeenCalled();

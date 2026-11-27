@@ -1,17 +1,3 @@
-/**
- * Flattening, bounds and the fit transform into the mascot's face box. Loaded
- * by `node --experimental-strip-types`, so only erasable type syntax.
- */
-
-import { FACE_BOX } from "../../src/components/cursor-face-data.ts"
-
-export interface Bounds {
-  minX: number
-  minY: number
-  maxX: number
-  maxY: number
-}
-
 type Point = [number, number]
 
 
@@ -113,51 +99,4 @@ export function flatten(d: string, tolerance = 0.05): Point[][] {
   }
   if (current.length > 0) polylines.push(current)
   return polylines
-}
-
-
-export function boundsOf(polylines: Point[][]): Bounds {
-  let minX = Infinity
-  let minY = Infinity
-  let maxX = -Infinity
-  let maxY = -Infinity
-  for (const line of polylines) {
-    for (const [x, y] of line) {
-      if (x < minX) minX = x
-      if (y < minY) minY = y
-      if (x > maxX) maxX = x
-      if (y > maxY) maxY = y
-    }
-  }
-  return { minX, minY, maxX, maxY }
-}
-
-
-/** Rounds to `digits` decimal places (not fixed-point string formatting). */
-function round(n: number, digits: number): number {
-  const f = 10 ** digits
-  return Math.round(n * f) / f
-}
-
-/**
- * Fills FACE_BOX on the tighter axis and centres the other, as Blob Studio's
- * `measureFit`. Returns the transform string the renderer parses and its rounded
- * components.
- */
-export function fitTransform(bounds: Bounds): { transform: string; scale: number; tx: number; ty: number } {
-  const width = bounds.maxX - bounds.minX
-  const height = bounds.maxY - bounds.minY
-  const rawScale = FACE_BOX / Math.max(width, height)
-  const scale = round(rawScale, 6)
-  const tx = round(-bounds.minX * scale + (FACE_BOX - width * scale) / 2, 4)
-  const ty = round(-bounds.minY * scale + (FACE_BOX - height * scale) / 2, 4)
-  const transform = `translate(${tx} ${ty}) scale(${scale})`
-  return { transform, scale, tx, ty }
-}
-
-/** Maps every point through `[x * scale + tx, y * scale + ty]`. */
-export function applyFit(
-  polylines: Point[][], fit: { scale: number; tx: number; ty: number }
-): Point[][] {
-  return polylines.map(line => line.map(([x, y]): Point => [x * fit.scale + fit.tx, y * fit.scale + fit.ty]))
 }

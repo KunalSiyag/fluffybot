@@ -88,12 +88,26 @@ function harness(doc: AppDocument = botDoc(), context: AppHostContext = { theme:
 const methods = (messages: JsonRpcMessage[]) => messages.flatMap((message) => ("method" in message ? [message.method] : []));
 
 describe("handshake", () => {
+  it("answers a page an older server made, whose request ids and app name carry the old names", async () => {
+    for (const name of ["dotbox", "mausbot"]) {
+      const h = harness();
+      h.send({ jsonrpc: "2.0", id: `${name}:1`, method: "ui/initialize", params: { appInfo: { name: `${name}-page`, version: "1.0.0" }, appCapabilities: {}, protocolVersion: "2026-01-26" } });
+      await h.flush();
+      expect(h.sent[0]).toMatchObject({ jsonrpc: "2.0", id: `${name}:1`, result: { hostInfo: { name: "fluffybot" } } });
+      h.notify("ui/notifications/initialized");
+      h.send({ jsonrpc: "2.0", id: `${name}:2`, method: "ui/message", params: { role: "user", content: [{ type: "text", text: "Book the 3pm slot" }] } });
+      await h.flush();
+      expect(h.calls.messages).toEqual(["Book the 3pm slot"]);
+      expect(h.sent.at(-1)).toEqual({ jsonrpc: "2.0", id: `${name}:2`, result: {} });
+    }
+  });
+
   it("answers ui/initialize with the protocol, host, capabilities and context", async () => {
     const h = harness(mcpDoc());
     const answer = await h.request("ui/initialize", { appInfo: { name: "x", version: "1" }, appCapabilities: {}, protocolVersion: "2025-06-18" });
     expect(answer?.result).toEqual({
       protocolVersion: "2026-01-26",
-      hostInfo: { name: "mausbot", version: "0.1.108" },
+      hostInfo: { name: "fluffybot", version: "0.1.108" },
       hostCapabilities: {
         openLinks: {}, logging: {}, updateModelContext: { text: {}, structuredContent: {} }, message: { text: {} },
         serverTools: {}, serverResources: {},

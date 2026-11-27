@@ -25,14 +25,14 @@ the conservative per-bot lane described here.
 - Memory is per bot, files per user; no concurrent-write semantics are published — the product
   pushes conflicts to "a single owner at each stage".
 
-## Decision for OpenMausBot
+## Decision for FluffyBot
 
 1. **Default stays serial per bot; membership fans out; a busy bot is *woken later*, never
    skipped.** Ordinary room turns join the same bounded wait that goals use (`waitForGroupGoalBot`
    → a shared member wait): a responder busy elsewhere takes its turn when it frees, with a visible
    "finishing another conversation" note; past the wait cap the round moves on with a chip that says
    so. Stop on the room releases the wait. This closes the "busy member → skipped/failed" fragility
-   for chat rooms the way #702 closed it for goals.
+   for chat rooms the way it was closed for goals.
 2. **A user's DM outranks background work** (Grok Bot's rule): the steer queue already holds it for
    the next settle; Stop remains the redirect.
 3. **Parallel turns for one bot are an explicit opt-in, not the default** — the channels plan's
@@ -46,7 +46,7 @@ the conservative per-bot lane described here.
 - `unattendedBots` is keyed per bot on the stated assumption of one turn at a time. Under two live
   turns an attended chat turn would clear a concurrently running webhook turn's unattended mark and
   hand it auto-approve. Rekey it per thread first — a privilege fix, not a UX one.
-- `MEMORY.md` writes go through the atomic temp→rename helper (#703); a per-bot single-writer path
+- `MEMORY.md` writes go through the atomic temp→rename helper; a per-bot single-writer path
   is required before two turns of one bot may both "remember".
 - The 409 text "already working" is string-matched as control flow in three retry paths (delegation
   wake, connector resume, secret resume). Introduce a typed error code before changing any gate.

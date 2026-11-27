@@ -1,5 +1,6 @@
 import { cloneAttachments } from "./routine-attachments.ts";
 import type { Routine, RoutineManagerOptions, RoutineRun } from "./routines.ts";
+import { RUN_ON_BOT } from "../shared/legacy-names.ts";
 
 export type ResultsThreadAllocation = { botId: string; threadId: string };
 
@@ -33,7 +34,7 @@ export function routineRunDefinition(routine: Routine): Pick<RoutineRun,
     target: routine.target,
     groupId: routine.groupId,
     botId: routine.botId,
-    runOn: routine.runOn ?? "maus",
+    runOn: routine.runOn ?? RUN_ON_BOT,
     access: routine.access,
     deliver: routine.deliver,
   };

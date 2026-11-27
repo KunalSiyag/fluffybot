@@ -2,7 +2,7 @@
 
 ## Integration verification — 2026-09-26
 
-Updated against main `f2e450726`. The MCP definitions and handlers now live
+Updated at commit `f2e450726`. The MCP definitions and handlers now live
 in the existing catalog/call modules; the proxy remains unchanged. File
 attachments coexist with voice notes, including in rooms. VM commands and
 exports use the existing computer gate: lazy Auto claims work, and person
@@ -28,7 +28,7 @@ Cloud/VPS file transfer and mobile file rendering are outside this change.
 
 Captured on 2026-09-19 against upstream `main` (v0.1.84) with a real Claude Code CLI
 (2.1.251) running Z.ai `glm-5.3`, a per-bot Podman Local VM desktop, and the
-production build served by the real `server/index.ts` (`OMB_STATIC_DIR`) on a
+production build served by the real `server/index.ts` (`FLUFFYBOT_STATIC_DIR`) on a
 disposable data directory. Every assistant message in the session transcript records
 `glm-5.3`.
 
@@ -39,7 +39,7 @@ A bot working in its own Local VM had two problems:
 1. **It could not hand over its work.** The only way to put a file in the chat was a
    Markdown link, and a link to `/home/cua/workspace/...` cannot be opened by the
    server (the VM home is a bind mount outside every allowed root). The chat showed
-   nothing usable. See #1548.
+   nothing usable.
 2. **It could only run commands by typing into a terminal window and reading
    screenshots.** Cua Driver exposes no shell tool, so a first real run took about 9
    minutes and then reported success although the PDF did not exist.
@@ -66,7 +66,7 @@ A bot working in its own Local VM had two problems:
   attachments per turn, and refusals that name the supported types.
 
 Documents (pdf, xlsx, pptx) appear as download chips on `main`; in-chat previews for
-them come with #959 and need nothing further from this change.
+them are separate work and need nothing further from this change.
 
 ## The original request, done by the bot
 
@@ -137,7 +137,7 @@ What happened that is not a clean pass:
 - Wall-clock times are not a benchmark: the two bots ran at the same time, and the English
   chart turn includes the time the card waited for me (about 7 minutes). The Japanese PDF
   turn took 5 minutes 16 seconds this time (about 70 seconds in the first run).
-- On this branch a PDF appears as a save chip; the in-chat preview comes with #959.
+- On this branch a PDF appears as a save chip; the in-chat preview is separate work.
 
 ## A clip the browser cannot decode
 

@@ -1,5 +1,6 @@
 // A stdio bridge into Cua Driver's MCP server in the Local VM. It defines no tools; the shared bridge only answers ping,
 // makes tool schemas provider-safe and keeps error results text-only.
+import "./legacy-env.ts";
 import { cuaExecArgs } from "./container-computer.ts";
 import { runMcpBridge } from "./mcp-bridge.ts";
 
@@ -14,8 +15,8 @@ if (!container || !/^[a-zA-Z0-9_.-]+$/.test(container) || !socket?.startsWith("/
 }
 
 // The who-is-driving pair rides in env, not argv, which `ps` shows to everyone; the token guards a loopback endpoint.
-const controlUrl = process.env.OMB_CONTROL_URL ?? "";
-const controlToken = process.env.OMB_CONTROL_TOKEN ?? "";
+const controlUrl = process.env.FLUFFYBOT_CONTROL_URL ?? "";
+const controlToken = process.env.FLUFFYBOT_CONTROL_TOKEN ?? "";
 
 runMcpBridge({
   command: runtime,

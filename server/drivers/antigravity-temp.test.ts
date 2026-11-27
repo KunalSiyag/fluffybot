@@ -39,7 +39,7 @@ afterEach(async () => {
 });
 
 function tempRoot(label: string): string {
-  const directory = mkdtempSync(join(tmpdir(), `omb-agy-temp-${label}-`));
+  const directory = mkdtempSync(join(tmpdir(), `fluffybot-agy-temp-${label}-`));
   scratch.push(directory);
   return directory;
 }
@@ -70,7 +70,7 @@ const linkType = process.platform === "win32" ? "junction" : "dir";
 
 describe("Antigravity's temp folder", () => {
   it("is one short, stable folder per instance under tmp/agy", () => {
-    const dataDir = join("C:", "Users", "ada", ".openmausbot");
+    const dataDir = join("C:", "Users", "ada", ".fluffybot");
     const work = antigravityTempDir(dataDir, "work");
     expect(work).toBe(antigravityTempDir(dataDir, "work"));
     expect(dirname(work)).toBe(join(dataDir, "tmp", "agy"));
@@ -83,11 +83,11 @@ describe("Antigravity's temp folder", () => {
   it("replaces every spelling of TEMP and TMP on Windows and changes nothing elsewhere", () => {
     const inherited = { Temp: "C:\\Users\\ada\\AppData\\Local\\Temp", tmp: "C:\\Temp", Path: "C:\\bin" };
     const windows: NodeJS.ProcessEnv = { ...inherited };
-    setAntigravityTempEnvironment(windows, "C:\\Users\\ada\\.openmausbot\\tmp\\agy\\0123456789ab", "win32");
+    setAntigravityTempEnvironment(windows, "C:\\Users\\ada\\.fluffybot\\tmp\\agy\\0123456789ab", "win32");
     expect(windows).toEqual({
       Path: "C:\\bin",
-      TEMP: "C:\\Users\\ada\\.openmausbot\\tmp\\agy\\0123456789ab",
-      TMP: "C:\\Users\\ada\\.openmausbot\\tmp\\agy\\0123456789ab",
+      TEMP: "C:\\Users\\ada\\.fluffybot\\tmp\\agy\\0123456789ab",
+      TMP: "C:\\Users\\ada\\.fluffybot\\tmp\\agy\\0123456789ab",
     });
     for (const platform of ["darwin", "linux"] as const) {
       const posix: NodeJS.ProcessEnv = { ...inherited };
@@ -109,7 +109,7 @@ describe("reading an unpack folder's process ID", () => {
   });
 
   it("ignores anything that is not a PyInstaller unpack folder", () => {
-    for (const name of ["_MEI", "_MEI0", "_MEIabc", "MEI12342", "tmpabc123", ".omb-removing-_MEI173482-1"]) {
+    for (const name of ["_MEI", "_MEI0", "_MEIabc", "MEI12342", "tmpabc123", ".fluffybot-removing-_MEI173482-1"]) {
       expect(unpackFolderOwnerPids(name)).toBeNull();
     }
   });
@@ -134,15 +134,17 @@ describe("the automatic sweep", () => {
     const deadDecimal = unpackFolder(directory, decimalName(20004));
     const live = unpackFolder(directory, hexName(0x1111));
     const liveDecimal = unpackFolder(directory, decimalName(17348));
-    const claimed = unpackFolder(directory, `.omb-removing-${hexName(0x3333)}-abcdef12`);
+    const claimed = unpackFolder(directory, `.fluffybot-removing-${hexName(0x3333)}-abcdef12`);
+    const claimedEarlier = unpackFolder(directory, `.omb-removing-${hexName(0x5555)}-abcdef12`);
     mkdirSync(join(directory, "keep-me"));
     writeFileSync(join(directory, hexName(0x4444)), "a file, not an unpack folder");
     writeFileSync(join(directory, "tmp_python_scratch"), "the runtime's own temp file");
 
-    expect(await sweepAntigravityTemp("work", { dataDir, isAlive: (pid) => alive.has(pid) })).toBe(3);
+    expect(await sweepAntigravityTemp("work", { dataDir, isAlive: (pid) => alive.has(pid) })).toBe(4);
     expect(existsSync(dead)).toBe(false);
     expect(existsSync(deadDecimal)).toBe(false);
     expect(existsSync(claimed)).toBe(false);
+    expect(existsSync(claimedEarlier)).toBe(false);
     expect(existsSync(live)).toBe(true);
     expect(existsSync(liveDecimal)).toBe(true);
     expect(readdirSync(directory).sort()).toEqual([hexName(0x1111), hexName(0x4444), decimalName(17348), "keep-me", "tmp_python_scratch"].sort());
@@ -168,7 +170,7 @@ describe("the automatic sweep", () => {
     expect(existsSync(system)).toBe(true);
   });
 
-  it("never follows a link out of OMB's own folder", async () => {
+  it("never follows a link out of FluffyBot's own folder", async () => {
     const dataDir = tempRoot("links");
     const outside = tempRoot("outside");
     const precious = unpackFolder(outside, hexName(0x2222));
@@ -182,7 +184,7 @@ describe("the automatic sweep", () => {
     expect(existsSync(join(precious, "google3", "payload.bin"))).toBe(true);
   });
 
-  it("never follows a linked tmp folder out of OMB's own folder", async () => {
+  it("never follows a linked tmp folder out of FluffyBot's own folder", async () => {
     const dataDir = tempRoot("linked-tmp");
     const outside = tempRoot("outside-tmp");
     const precious = unpackFolder(join(outside, "agy", antigravityTempDir(dataDir, "work").slice(-12)), hexName(0x2222));
@@ -217,7 +219,7 @@ describe("Free up space", () => {
       appLive: unpackFolder(antigravityTempDir(dataDir, "work"), hexName(0x1111)),
       leftover: unpackFolder(systemTemp, hexName(0x2222, 3), { markers: "both", ageMs: OLD, bytes: 10_000 }),
       leftoverDecimal: unpackFolder(systemTemp, decimalName(20004), { markers: "both", ageMs: OLD, bytes: 20_000 }),
-      claimed: unpackFolder(systemTemp, `.omb-removing-${hexName(0x5555)}-abcdef12`, { ageMs: OLD }),
+      claimed: unpackFolder(systemTemp, `.fluffybot-removing-${hexName(0x5555)}-abcdef12`, { ageMs: OLD }),
       recent: unpackFolder(systemTemp, hexName(0x3333), { markers: "both", ageMs: 60_000 }),
       running: unpackFolder(systemTemp, hexName(0x1111), { markers: "both", ageMs: OLD }),
       // Another PyInstaller app: only one of the two marker files.
@@ -249,7 +251,7 @@ describe("Free up space", () => {
     });
     for (const gone of [folders.app, folders.leftover, folders.leftoverDecimal, folders.claimed]) expect(existsSync(gone)).toBe(false);
     for (const kept of [folders.appLive, folders.recent, folders.running, folders.otherApp]) expect(existsSync(kept)).toBe(true);
-    expect(readdirSync(options.systemTemp).some((name) => name.startsWith(".omb-removing-"))).toBe(false);
+    expect(readdirSync(options.systemTemp).some((name) => name.startsWith(".fluffybot-removing-"))).toBe(false);
   });
 
   it("searches the system temp folder only on Windows", async () => {
@@ -273,7 +275,7 @@ describe("Free up space", () => {
     const racedDir = tempRoot("race-claimed");
     const raced = unpackFolder(antigravityTempDir(racedDir, "work"), hexName(0x2222));
     beforeRename.run = (from) => {
-      if (from === raced) renameSync(raced, join(dirname(raced), `.omb-removing-${hexName(0x2222)}-0therone`));
+      if (from === raced) renameSync(raced, join(dirname(raced), `.fluffybot-removing-${hexName(0x2222)}-0therone`));
     };
     expect(await removeAntigravityLeftovers({ dataDir: racedDir, isAlive: () => false, platform: "linux" }))
       .toEqual({ removed: 0, remaining: 0, freedBytes: 0 });

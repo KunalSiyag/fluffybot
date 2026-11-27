@@ -1,27 +1,33 @@
-# OMB Cloud: the home machine
+# FluffyBot Cloud: the home machine
 
-OMB Cloud (the Starter, Pro and Max plans) gives one person an always-on
-OpenMausBot server of their own (a plan may instead sleep when idle: see
+> **Switched off in FluffyBot.** This service's Admin (its account, billing and provisioning side) is not part of this
+> repository and FluffyBot runs none, so the desktop app shows no Cloud account, plan or offer unless it is started with
+> `FLUFFYBOT_UPSTREAM_CLOUD=1` ([fluffybot/BRANDING.md](fluffybot/BRANDING.md), "What was switched off"). A hosted FluffyBot is
+> a FluffyBot in your own GMI account instead: [fluffybot/DEPLOY.md](fluffybot/DEPLOY.md). This page documents the
+> home-machine code that remains here: the `cloud-home` image, `server/cloud-home*.ts` and the desktop's
+> `electron/cloud-*.mjs`. Where it writes `https://<admin>`, that is the Admin's origin: `FLUFFYBOT_CLOUD_ADMIN_URL` on a
+> home machine, `CLOUD_ORIGIN` in `electron/cloud-account.mjs` on the desktop.
+
+FluffyBot Cloud (the Starter, Pro and Max plans) gives one person an always-on
+FluffyBot server of their own (a plan may instead sleep when idle: see
 [Sleeping homes](#sleeping-homes-the-power-read-and-the-sleep-handshake)). The plans differ in machine size, disk and
 included allowances; everything on this page applies to all of them. Each
 customer gets one Fly app with one `home` machine that is always on, a volume
 at `/data`, and TLS at `https://<app>.fly.dev`. The desktop app, the phone and
 the web are windows onto it. Local use of the app is unchanged and free.
-Customers read its name as **MausBot Cloud** wherever they meet it (the
-app, the Admin's pages, emails); "OMB Cloud" is this page's shorthand, and
-the app itself is still OpenMausBot.
+The app's copy names it **FluffyBot Cloud**.
 
-OMB Cloud includes no AI usage. The person signs in on their machine with their
+FluffyBot Cloud includes no AI usage. The person signs in on their machine with their
 own Claude or ChatGPT subscription, or an API key, through the same sign-in
-flows as any OpenMausBot server. Nothing on a Cloud home is routed to a
+flows as any FluffyBot server. Nothing on a Cloud home is routed to a
 platform model gateway. The one exception is a free trial's Claude credit, a
 small one-time amount the Admin meters on its own relay, used only until the
 person connects their own AI ([Trial Claude credit](#trial-claude-credit)).
 
-This page is the OpenMausBot half of a contract with three parties:
+This page is the FluffyBot half of a contract with three parties:
 
 - **the home machine**: this repository's `cloud-home` image (`Dockerfile`, `deploy/fly/`);
-- **the Admin** (openmaus-cloud, `docs/consumer-cloud.md` there): provisions
+- **the Admin** (the account and provisioning side, which is not in this repository): provisions
   the app, holds the machine's signing secret, and answers the desktop's Cloud
   session;
 - **the desktop app**: signs in to Cloud, lists the machine under Servers,
@@ -32,7 +38,7 @@ Contract version: `1` (`cloudContractVersion` on the wire).
 ## What the person sees
 
 1. They subscribe on the Cloud site. The Admin creates the Fly app and machine.
-2. They open the desktop app, go to **Settings → MausBot Cloud** and sign in (the
+2. They open the desktop app, go to **Settings → FluffyBot Cloud** and sign in (the
    existing device sign-in). A **Your Cloud** card says **Setting up** until
    the machine is up.
 3. When it is ready, the machine appears under **Servers** as **My Cloud**, and
@@ -65,7 +71,7 @@ Contract version: `1` (`cloudContractVersion` on the wire).
       credit lasts and nothing of the person's own can run, a line says so
       (with the amount where the desktop app knows it), and **Use my credit for
       now** moves on.
-   3. **Files and apps**, optional: **Share folders** opens Settings → MausBot
+   3. **Files and apps**, optional: **Share folders** opens Settings → FluffyBot
       Cloud in this computer's window, one click from Files (a browser is told
       to use the desktop app), and **Connect apps** opens Connected apps on the
       Cloud.
@@ -79,7 +85,7 @@ Contract version: `1` (`cloudContractVersion` on the wire).
    good at its last step or with **Skip setup** (`cloud-welcome-done`), and
    with Hide setup. A save the Cloud refuses (a 409 while provider settings
    are being changed, say) is tried once more; an end that still cannot be
-   saved is kept on this device (`omb.cloudWelcome.done`), so the welcome does
+   saved is kept on this device (`fluffybot.cloudWelcome.done`), so the welcome does
    not come back on the next launch, and a small keeper beside the setup card
    (`WelcomeKeeper.tsx`) sends it again when the Cloud answers.
    The main pane and the setup card read the record the same way, with the
@@ -100,7 +106,7 @@ Contract version: `1` (`cloudContractVersion` on the wire).
    itself up for the job in the chat. With an engine already able to run, it
    is sent at once; the box becomes the composer on the way (a named View
    Transition) and the request is the chat's first message. Otherwise the job
-   waits on this device (`omb.cloudIntent.pending` in browser storage) and
+   waits on this device (`fluffybot.cloudIntent.pending` in browser storage) and
    the engine sign-in shows it at the top, with **Edit**. The Cloud keeps
    that the question was answered (`cloud-intent-asked`) and that a job was
    given (`cloud-intent-given`) in its onboarding record.
@@ -142,7 +148,7 @@ sign-in instead of the welcome flow, which describes the person's own computer
 1. Get the phone app: the menu under your name → **Get the phone app** (App
    Store for iPhone, APK for Android).
 2. The same menu → **Connect your phone · to your Cloud (always on)**, or
-   **Settings → MausBot Cloud → Use My Cloud on your phone**. The Cloud opens in
+   **Settings → FluffyBot Cloud → Use My Cloud on your phone**. The Cloud opens in
    the app window at its phone pairing.
 3. **Create pairing code**, and scan the QR code with the phone app.
 
@@ -159,14 +165,14 @@ How it fits together (`src/lib/phone-pairing.ts`):
   Cloud (always on)* first, which does what **Use My Cloud on your phone**
   does, then *to this computer*. A paid plan whose Cloud is not Ready keeps
   the single *to this computer* line, with a note that the Cloud will show
-  there. A failed switch opens Settings → MausBot Cloud.
+  there. A failed switch opens Settings → FluffyBot Cloud.
 - **Use My Cloud on your phone** shows for a paid plan. With a Ready Cloud it
   calls `cloud-account:connectHomeForPhone`, which takes no arguments and
   connects as **Open My Cloud** does, adding the one fixed request
   `?desktop-settings=phone` (on `/pair` too, which carries it on once paired).
   The Cloud's page opens Settings on its phone pairing. It never makes a code
   by itself. Before the Cloud is Ready, or if opening it failed, the card
-  lists the two steps instead. On the Cloud itself, Settings → MausBot Cloud
+  lists the two steps instead. On the Cloud itself, Settings → FluffyBot Cloud
   offers the same button and opens the pairing directly.
 
 ### Only your own devices
@@ -320,7 +326,7 @@ welcome flow. The step to do now leads the card, with its explanation and
 action, under a segment per step that fills as each finishes. Every other step
 sits below it on one line; one not done becomes the lead with a click. The
 chevron minimizes the card to its segments on this device only
-(`omb.cloudSetup.collapsed` in browser storage), which is not hiding it. When
+(`fluffybot.cloudSetup.collapsed` in browser storage), which is not hiding it. When
 the last required step finishes in the session that is open,
 the card gives way once to **Your Cloud is ready**, with the guide mascot;
 a Cloud that opens already done shows nothing. Each step's state comes from
@@ -354,7 +360,7 @@ bot has finished a turn there) keeps the first-job checklist:
 4. **Approve its plan**: listed once a first job is given. The bot asks its
    questions in the chat and proposes a routine; done once that routine
    exists, the job's bot's and made after the job was sent (this device
-   remembers which bot got it, `omb.cloudIntent.sent`; another device counts
+   remembers which bot got it, `fluffybot.cloudIntent.sent`; another device counts
    any routine). **Open the chat** goes to that bot.
 
 A job counts as given the moment it is sent, before the Cloud's record
@@ -392,10 +398,10 @@ shared-computer tools.
   Auto never lands on either.
 - A bot still set to either (an older or imported setting) has each task
   refused with a sentence saying so, suggesting Auto, Cloud or Browser and,
-  for This computer, the person's own computer while OpenMausBot is open on it.
+  for This computer, the person's own computer while FluffyBot is open on it.
 - Every turn's system prompt says the bot runs in the cloud. Asked about the
   person's own computer, a bot with the shared-computer tools checks for a lent
-  Mac and, finding none, says so and asks them to open OpenMausBot on it; a bot
+  Mac and, finding none, says so and asks them to open FluffyBot on it; a bot
   without them says it cannot reach it. Either offers the browser and cloud computers, never a
   place that cannot exist.
 - The built-in browser is on unless the person switches it off in Settings.
@@ -429,7 +435,7 @@ says "sign in again on your computer". A check that names no machine for the
 account ends it (a stopped machine named without its address does not). A
 call placed while a saved sign-in is still restoring, in the first seconds
 after launch, waits for it (at most 5 seconds) rather than being refused.
-Signing out of MausBot Cloud takes it away at once, and so do another
+Signing out of FluffyBot Cloud takes it away at once, and so do another
 account, companion client mode and restarting the app before a check succeeds
 (the last verified Cloud is kept in memory only); every other server's page
 stays refused. In a web browser, the browser asks for the microphone for
@@ -457,12 +463,12 @@ the Cloud's address.
   the call with one bot is a Live call, and a room has no call
   (`effectiveCallMode` in `src/lib/call-mode.ts`, `GroupCallButton`).
 
-### Open in the app: `openmausbot://cloud`
+### Open in the app: `fluffybot://cloud`
 
-The Cloud page (`https://cloud.openmausbot.com/cloud`) can offer **Open in the
-app** as a link to exactly `openmausbot://cloud`. The app accepts that string
+The Cloud page (`https://<admin>/cloud`) can offer **Open in the
+app** as a link to exactly `fluffybot://cloud`. The app accepts that string
 and nothing else: no path, query, fragment or trailing slash, and it ignores
-any other form. Like `openmausbot://organization`, it is an action, not a
+any other form. Like `fluffybot://organization`, it is an action, not a
 router. It never carries an address, a pairing code or a credential; the app
 decides everything from its own verified state (`electron/cloud-entry.mjs`).
 
@@ -471,7 +477,7 @@ decides everything from its own verified state (`electron/cloud-entry.mjs`).
    that arrives before the app is ready). If the window already shows
    **My Cloud**, coming forward is all it does.
 2. Otherwise the window returns to this computer (a hosted server that was
-   showing stays saved under **Servers**) and opens **Settings → MausBot Cloud**.
+   showing stays saved under **Servers**) and opens **Settings → FluffyBot Cloud**.
    Before that view acts, the app gives a saved Cloud sign-in up to five
    seconds to finish restoring, so it is never mistaken for signed out.
 3. Opened this way, the view acts on its own, with no confirmation:
@@ -489,11 +495,11 @@ sign-out in that view starts nothing) and one automatic connection per link.
 A failed connection shows the card's error; clicking the link again retries.
 Closing Settings or choosing another section ends it. While it is open, the
 first-run welcome waits, as it does for Organization settings. A normal visit
-to **Settings → MausBot Cloud** never signs in or connects by itself.
+to **Settings → FluffyBot Cloud** never signs in or connects by itself.
 
 The link does nothing in development builds, and in companion client mode it
 explains that the app must be disconnected from the other computer first.
-The `openmausbot` scheme belongs to the installed app: on macOS through the
+The `fluffybot` scheme belongs to the installed app: on macOS through the
 app bundle, on Linux through the `.deb`'s desktop entry, and on Windows (and
 for an AppImage) once the installed app has started at least once, since it
 registers itself at startup. Before that, or if the app is not installed, the
@@ -514,7 +520,7 @@ a new tab, signed in after one **Continue**, with nothing to copy.
    scopes, at most two minutes, redeemable only by its 256-bit credential
    through a browser sign-in, and recording its owner. The answer has no
    typeable code and says `"purpose":"browser"` back.
-3. The tab goes to `https://<app>.fly.dev/pair#signin=omb_pair_…`. The
+3. The tab goes to `https://<app>.fly.dev/pair#signin=fluffybot_pair_…`. The
    credential is only in the fragment, which never reaches a server, a proxy
    log or a `Referer`.
 4. Before anything renders, the web UI takes the fragment off the address bar
@@ -615,7 +621,7 @@ The grant (`automaticGrant`) is the same for every Cloud of the person's own:
   a drive) stay lent as they were, by the same ids, so Files keeps their copies
   (`docs/files.md`); one deleted since is left out.
 - **Apps and screen**, once computer control works here: on macOS once the
-  person allowed OpenMausBot Accessibility and Screen Recording. macOS asks
+  person allowed FluffyBot Accessibility and Screen Recording. macOS asks
   through the app's own permission flow: at start-up, from Settings' Retry, and
   the first time a Cloud's bot needs apps and screen, when main starts computer
   control again (at most every 10 minutes), which asks macOS for what it never
@@ -733,8 +739,8 @@ the names in `server/browser/egress/home-sites.ts`):
   of Google in every country (sign-in refuses a data centre and search answers
   it with "unusual traffic"; a Google account signed in from home stays on
   home). Every other site loads straight from My Cloud: through a home
-  connection on the other side of the world it is much slower (measured in
-  PR #3201: in India with My Cloud in Frankfurt, BBC News took 58 s instead of
+  connection on the other side of the world it is much slower (measured
+  in India with My Cloud in Frankfurt: BBC News took 58 s instead of
   2 s and the Python docs 3.6 s instead of 0.6 s), and a site that answers a
   data centre gains nothing from it. The list is My Cloud's alone, so a new
   site needs only a Cloud update.
@@ -779,7 +785,7 @@ Cloud every profile stays built-in.
   connection is dropped, and each of its calls gets "Someone else wrote in this
   conversation, so it can't use your Chrome. Start a new conversation to use it."
 - **When it can't**, the call says why in one line the bot can pass on: the
-  computer is offline, no computer lends Chrome (open OpenMausBot there), Chrome
+  computer is offline, no computer lends Chrome (open FluffyBot there), Chrome
   isn't open with remote debugging on, or Chrome did not accept the connection
   (it may be waiting for Allow). It never falls back to the built-in browser,
   whose sign-ins differ. A connection no bot has used for the desktop's browser
@@ -797,7 +803,7 @@ On the Mac (the authority; `electron/computer-sharing.mjs`,
 - **Bound to the account and the machine.** The grant records the Cloud
   account id and the machine's origin from the verified Cloud session
   (`cloud-account.mjs`), and the Cloud home's environment id on first contact.
-  Signing out of OMB Cloud, another account signing in, the Cloud moving to
+  Signing out of FluffyBot Cloud, another account signing in, the Cloud moving to
   another machine, or another server answering at that address ends that
   grant; a new one is made only once the verified session lists that Cloud as
   the person's own again. A Cloud
@@ -852,14 +858,14 @@ On the Cloud home (`server/shared-computers.ts`, `server/index.ts`):
   apps and screen or a terminal, when it was last online (written at most once
   a minute) and last used (a page opened through its internet connection
   counts, at most once a minute), and whether it stopped lending (paused there,
-  or signed out of MausBot Cloud). Never a
+  or signed out of FluffyBot Cloud). Never a
   folder name or path, a secret or anything a job carried; kept 90 days.
 - **What bots are told.** `list_shared_computers` lists online computers with
   their `device` ("PC", "Mac" or "computer"). When none is online it adds
   `offline` and a `say` sentence naming the computer, its kind and when it was
   last online ("Their PC ASH-PC is lent to My Cloud but offline (last online
   …)"), or that it no longer lends itself (paused there, or signed out of
-  MausBot Cloud, and how to resume). The Cloud prompt names the
+  FluffyBot Cloud, and how to resume). The Cloud prompt names the
   person's computer the same way and tells bots never to call a PC a Mac; an
   offline `shared_computer` call says the same.
 - The server refuses operations outside the scopes the Mac registered before
@@ -889,7 +895,7 @@ On the Cloud home (`server/shared-computers.ts`, `server/index.ts`):
   named) is never the owner's, whoever writes in it. Whenever a computer is lent but a turn can't use it,
   `list_shared_computers` answers why in `unavailable` and `say` (`cloudLendingRefusalText` in
   `server/cloud-lending.ts`), and a refused `shared_computer` call answers the same, so the bot says the reason instead
-  of asking the person to open OpenMausBot: lines from before My Cloud carried the owner's name, someone else's words ("Someone else
+  of asking the person to open FluffyBot: lines from before My Cloud carried the owner's name, someone else's words ("Someone else
   wrote in this conversation, so it can't use your Mac. Start a new conversation to use it."; in a room, "Start a new
   thread in this group chat to use it."), a changed memory, a room turn no line of the owner's started, or any other
   turn that isn't provably the owner's. A move marks the lines and answers the owner wrote in a room as theirs, as in
@@ -948,7 +954,7 @@ On the Cloud home (`server/shared-computers.ts`, `server/index.ts`):
   conversations someone else's. A guest never carries it.
 - On a Cloud home a request from the machine itself without a session (a
   bot's shell, any local process) is only a service, whatever
-  `OMB_LOOPBACK_TRUST` says: it may reach the health check, the Slack
+  `FLUFFYBOT_LOOPBACK_TRUST` says: it may reach the health check, the Slack
   worker's guarded routes and a turn's own capability routes, decline a card
   and nothing else. It cannot open a pairing window, change a setting or a
   bot, answer a card or review memory.
@@ -1035,7 +1041,7 @@ layers (Node, Chrome's libraries, agent-browser and its Chrome) and adds:
   any file under `/app`, or Caddy, is not root's or is writable by others.
 
 ```sh
-docker build --target cloud-home -t omb-cloud-home .
+docker build --target cloud-home -t fluffybot-cloud-home .
 ```
 
 The app files are the last layers, so an image built from a later commit
@@ -1043,28 +1049,28 @@ differs from the previous one only in those (a few MB) unless Chrome, an
 engine, Grok's pin, or the Node base image changed in between.
 
 At boot the launcher, running as root, hands the volume's mount point to the
-`maus` user, locks the volume for as long as it runs (`flock` on the volume's
+`fluffy` user, locks the volume for as long as it runs (`flock` on the volume's
 root: a second home on a volume a live home holds refuses to start, which
 Docker on your own server does not prevent by itself), binds the volume to
-this machine as `maus` (`/data/.omb-cloud-home.json`; another machine's
+this machine as `fluffy` (`/data/.fluffybot-cloud-home.json`; another machine's
 volume, or an unmarked volume with data on it, is refused), clears the
 data-directory lease records another machine or container left on it (a home
 killed uncleanly leaves one, and on one Docker host every container shares the
 boot id while its pids start again from 1, so the lease names its pid
-namespace and its process's start time too), and runs two children as `maus`: the
+namespace and its process's start time too), and runs two children as `fluffy`: the
 server on `127.0.0.1:8799` (webhooks on `127.0.0.1:8800`) and Caddy on
 `:8080`. It stays a small root supervisor: if either child exits, both stop
 and Fly restarts the machine. The one exception: after a restore commits
 (a backup restored in Settings), the server exits with code 75
 (`server/restart.ts`) and the launcher starts only the server again.
 
-The machine's secrets (`OMB_CLOUD_BOOTSTRAP_SECRET` and the relay tokens
-`OMB_CLOUD_BOAT_TOKEN`, `OMB_CLOUD_VOICE_TOKEN`, `OMB_CLOUD_DECIDER_TOKEN`, `OMB_CLOUD_X_TOKEN`)
+The machine's secrets (`FLUFFYBOT_CLOUD_BOOTSTRAP_SECRET` and the relay tokens
+`FLUFFYBOT_CLOUD_BOAT_TOKEN`, `FLUFFYBOT_CLOUD_VOICE_TOKEN`, `FLUFFYBOT_CLOUD_DECIDER_TOKEN`, `FLUFFYBOT_CLOUD_X_TOKEN`)
 arrive as the launcher's environment, from the Fly app secrets the Admin
 sets. The launcher never puts them in a child's environment, because
 `/proc/<pid>/environ` keeps a process's starting environment for anything
 running as the same user to read. It writes them to the server over an
-inherited pipe (`OMB_CLOUD_SECRETS_FD`). The server reads it and closes it
+inherited pipe (`FLUFFYBOT_CLOUD_SECRETS_FD`). The server reads it and closes it
 as its very first step (`server/cloud-secrets-boot.ts`, its first import),
 before any other module loads, so no process it starts inherits the pipe.
 The server's environment is built from an allow-list: the process basics,
@@ -1072,17 +1078,17 @@ what the image sets and the parts of the boot contract that are not secret
 (`serverEnvironmentAllowed`). Anything else, a secret the platform adds
 later included, never reaches it; the launcher logs the names it left out,
 never their values. The launcher's own environment and memory belong to
-root, out of `maus`'s reach. A server started without the pipe (tests,
+root, out of `fluffy`'s reach. A server started without the pipe (tests,
 development) reads them from its environment and says so in its log.
 
-The launcher runs and trusts only code `maus` cannot change: the image
+The launcher runs and trusts only code `fluffy` cannot change: the image
 makes `/app` root's and not writable by anyone else, and the launcher
 refuses to start if Node, itself, the server's entry point, Caddy or its
 config (or any folder above them) is not root's, is writable by others, or
-is on the volume. Only the `/data` volume is `maus`'s.
+is on the volume. Only the `/data` volume is `fluffy`'s.
 
-`HOME=/data`, so `~/.claude`, `~/.codex`, `~/.grok` and OpenMausBot's own
-data (`/data/.openmausbot`) persist on the volume.
+`HOME=/data`, so `~/.claude`, `~/.codex`, `~/.grok` and FluffyBot's own
+data (`/data/.fluffybot`) persist on the volume.
 
 ### Memory
 
@@ -1134,7 +1140,7 @@ provider outage. So on a Cloud home (`server/engine-memory.ts`):
   server is -800 and Caddy -900, so the health check is the last to go, and
   the root supervisor that restarts them is -1000, never picked. When memory
   runs out the kernel takes a bot's process, never the workspace.
-- **OpenCode reaches OpenMausBot's own tools over HTTP.** The agents,
+- **OpenCode reaches FluffyBot's own tools over HTTP.** The agents,
   browser, computer, Data and HighLevel servers are endpoints of this server
   (`/api/internal/mcp-http/<name>`, `server/routes/own-mcp-http.ts`) with the
   turn's capability in the Authorization header, instead of a Node proxy
@@ -1158,8 +1164,7 @@ provider outage. So on a Cloud home (`server/engine-memory.ts`):
 - **The day's pressure is reported** (`room` in the health report, below):
   tasks that waited for memory and how long, turns stopped for it, processes
   the kernel stopped, and minutes the machine stalled on memory (its `full
-  avg10` at 20% or more). The Admin offers a bigger plan from it
-  (openmaus-cloud `server/cloud-room.ts`).
+  avg10` at 20% or more). The Admin offers a bigger plan from it.
 
 ### Why the server stays on loopback
 
@@ -1175,20 +1180,20 @@ server, where any local process can reach the published port, it trusts
 tunnel connects from, and ignores a client-address header from any other peer
 (the launcher sets both: `edgeClientAddress`). That address feeds the pairing
 lockout, never authorization. Apart from `/api/health`, Caddy answers only for
-the machine's own name (`OMB_PUBLIC_URL`) and refuses any other `Host`.
+the machine's own name (`FLUFFYBOT_PUBLIC_URL`) and refuses any other `Host`.
 
 ### Fly
 
 The Admin creates the machine through the Machines API; `deploy/fly/fly.toml`
 is the same shape for a manual deploy: `internal_port = 8080`, `force_https`,
-no auto-stop, one machine always running, a volume `omb_home` at `/data`,
+no auto-stop, one machine always running, a volume `fluffybot_home` at `/data`,
 restart policy `always`, and an HTTP check on `GET /api/health` (it answers
-`{"app":"openmausbot"}` with no session). Each customer's app lives in its
+`{"app":"fluffybot"}` with no session). Each customer's app lives in its
 own Fly private network, so no machine can reach another's over 6PN.
 
 ## Boot contract
 
-Set by openmaus-cloud's provisioner (`server/cloud-machines.ts`). Any of the
+Set by the Admin's provisioner. Any of the
 first four switches the server into Cloud home mode; then all of them are
 required and the whole contract is validated. A partial or invalid contract
 stops the server before it serves, with a message that names the variable and
@@ -1196,24 +1201,24 @@ never echoes a secret.
 
 | Variable | Fly | Value |
 | --- | --- | --- |
-| `OMB_CLOUD_ROLE` | env | `home`. (`desktop` belongs to the Cloud desktop image and is refused here.) |
-| `OMB_CLOUD_MACHINE_ID` | env | The Admin's machine id (a UUID). Binds the volume. |
-| `OMB_CLOUD_ADMIN_URL` | secret | The Cloud origin, exact `https://`, e.g. `https://cloud.openmausbot.com`. |
-| `OMB_CLOUD_BOOTSTRAP_SECRET` | secret | 43 base64url characters (256 bits): the key the Admin signs pairing requests with. |
-| `OMB_PUBLIC_URL` | env | The machine's exact `https://` origin, `https://<app>.fly.dev`. |
+| `FLUFFYBOT_CLOUD_ROLE` | env | `home`. (`desktop` belongs to the Cloud desktop image and is refused here.) |
+| `FLUFFYBOT_CLOUD_MACHINE_ID` | env | The Admin's machine id (a UUID). Binds the volume. |
+| `FLUFFYBOT_CLOUD_ADMIN_URL` | secret | The Cloud origin, exact `https://`, e.g. `https://<admin>`. |
+| `FLUFFYBOT_CLOUD_BOOTSTRAP_SECRET` | secret | 43 base64url characters (256 bits): the key the Admin signs pairing requests with. |
+| `FLUFFYBOT_PUBLIC_URL` | env | The machine's exact `https://` origin, `https://<app>.fly.dev`. |
 
-- The machine must not also carry `OMB_ADMIN_URL`, `OMB_ADMIN_WORKSPACE` or
-  `OMB_ADMIN_MEMBERSHIP`: a Cloud home is a personal server with pairing codes
+- The machine must not also carry `FLUFFYBOT_ADMIN_URL`, `FLUFFYBOT_ADMIN_WORKSPACE` or
+  `FLUFFYBOT_ADMIN_MEMBERSHIP`: a Cloud home is a personal server with pairing codes
   on, not a hosted team workspace with portal membership.
-- `HOME=/data` and `OMB_DATA_DIR=/data/.openmausbot` are set by the image.
+- `HOME=/data` and `FLUFFYBOT_DATA_DIR=/data/.fluffybot` are set by the image.
 - The server keeps the secret in memory and removes it from its environment at
   startup; no engine or tool it starts ever inherits it.
 
 ### No model gateway
 
-OMB Cloud includes no AI, so the contract has no model gateway. If a Cloud
-home is ever given `OMB_HOSTED_MODEL_URL`, `OMB_HOSTED_MODEL_TOKEN` or
-`OMB_HOSTED_MODELS` (an Admin from before this decision set all three), it
+FluffyBot Cloud includes no AI, so the contract has no model gateway. If a Cloud
+home is ever given `FLUFFYBOT_HOSTED_MODEL_URL`, `FLUFFYBOT_HOSTED_MODEL_TOKEN` or
+`FLUFFYBOT_HOSTED_MODELS` (an Admin from before this decision set all three), it
 still boots, logs one warning naming the variables (never their values), and
 ignores them:
 
@@ -1233,15 +1238,15 @@ For each service the Admin has configured, it also sets:
 
 | Variable | Fly | Value |
 | --- | --- | --- |
-| `OMB_CLOUD_BOAT_URL` | env | `https://cloud.openmausbot.com/api/cloud/services/boat/api/box/v1`, the Admin's Boat relay. The app speaks Boat's public API v1 (`/sandboxes`, `sandbox` envelopes); this relay still serves Boat's retired box API (`/boxes`, `box` envelopes), so for a base ending in `/api/box/v1` the app translates paths and answers in one place, `server/boat-relay.ts`. A base ending in `/api/v1` gets v1 as it is. Bots use it only for cloud computers, as a tool on their own engine; no turn runs on Boat's own agent, so nothing calls its `/prompt`, `/events`, `/prompts/{id}` or `/interrupt` routes. |
-| `OMB_CLOUD_BOAT_TOKEN` | secret | This machine's Boat relay token (`box_omb_…`). It is not a Boat key and works only through the relay. |
-| `OMB_CLOUD_VOICE_URL` | env | `https://cloud.openmausbot.com/api/cloud/services/voice/v1`, the Admin's voice relay. |
-| `OMB_CLOUD_VOICE_TOKEN` | secret | This machine's voice relay token (`omb_voice_…`). |
-| `OMB_TTS_DEFAULT_VOICE` | env | An ElevenLabs voice id, used until the person picks a voice or another speech provider in Settings. |
-| `OMB_CLOUD_DECIDER_URL` | env | `https://cloud.openmausbot.com/api/cloud/services/decider`, the Admin's Jev relay. It is a Jev base URL, used as it is: the decider adds `/v1/systemone`, the relay's only route, so every included decision goes to exactly `<OMB_CLOUD_DECIDER_URL>/v1/systemone`. |
-| `OMB_CLOUD_DECIDER_TOKEN` | secret | This machine's decision relay token (`omb_decide_…`). It is not a Jev key and works only through the relay. |
-| `OMB_CLOUD_X_URL` | env | `https://cloud.openmausbot.com/api/cloud/services/x`, the Admin's treg relay; the client calls `<OMB_CLOUD_X_URL>/call/<endpoint>` for the X tools' eight endpoints, `/research/search`, `/research/endpoints/<id>` and `/research/call/<id>` for the research tools, and `GET /usage` for the month's calls on the Apps page's X card (`GET /api/x/status`). The home asks `GET /research/search` with no job at start, which spends nothing: a 400 means research is on, an off answer hides the research tools (x_search stays) until an hour later or a restart, and a research call refused as off does the same. A person's own treg key (Settings → API keys) wins over it and goes straight to treg. |
-| `OMB_CLOUD_X_TOKEN` | secret | This machine's X research relay token (`omb_x_…`). Not a treg key; it works only through the relay, within the plan's monthly X research calls. A signed-in desktop gets its own (`omb_xd_…`) from `POST /api/cloud/desktop/services/x` and hands it to its server in memory. |
+| `FLUFFYBOT_CLOUD_BOAT_URL` | env | `https://<admin>/api/cloud/services/boat/api/box/v1`, the Admin's Boat relay. The app speaks Boat's public API v1 (`/sandboxes`, `sandbox` envelopes); this relay still serves Boat's retired box API (`/boxes`, `box` envelopes), so for a base ending in `/api/box/v1` the app translates paths and answers in one place, `server/boat-relay.ts`. A base ending in `/api/v1` gets v1 as it is. Bots use it only for cloud computers, as a tool on their own engine; no turn runs on Boat's own agent, so nothing calls its `/prompt`, `/events`, `/prompts/{id}` or `/interrupt` routes. |
+| `FLUFFYBOT_CLOUD_BOAT_TOKEN` | secret | This machine's Boat relay token (`box_fluffybot_…`). It is not a Boat key and works only through the relay. |
+| `FLUFFYBOT_CLOUD_VOICE_URL` | env | `https://<admin>/api/cloud/services/voice/v1`, the Admin's voice relay. |
+| `FLUFFYBOT_CLOUD_VOICE_TOKEN` | secret | This machine's voice relay token (`fluffybot_voice_…`). |
+| `FLUFFYBOT_TTS_DEFAULT_VOICE` | env | An ElevenLabs voice id, used until the person picks a voice or another speech provider in Settings. |
+| `FLUFFYBOT_CLOUD_DECIDER_URL` | env | `https://<admin>/api/cloud/services/decider`, the Admin's Jev relay. It is a Jev base URL, used as it is: the decider adds `/v1/systemone`, the relay's only route, so every included decision goes to exactly `<FLUFFYBOT_CLOUD_DECIDER_URL>/v1/systemone`. |
+| `FLUFFYBOT_CLOUD_DECIDER_TOKEN` | secret | This machine's decision relay token (`fluffybot_decide_…`). It is not a Jev key and works only through the relay. |
+| `FLUFFYBOT_CLOUD_X_URL` | env | `https://<admin>/api/cloud/services/x`, the Admin's treg relay; the client calls `<FLUFFYBOT_CLOUD_X_URL>/call/<endpoint>` for the X tools' eight endpoints, `/research/search`, `/research/endpoints/<id>` and `/research/call/<id>` for the research tools, and `GET /usage` for the month's calls on the Apps page's X card (`GET /api/x/status`). The home asks `GET /research/search` with no job at start, which spends nothing: a 400 means research is on, an off answer hides the research tools (x_search stays) until an hour later or a restart, and a research call refused as off does the same. A person's own treg key (Settings → API keys) wins over it and goes straight to treg. |
+| `FLUFFYBOT_CLOUD_X_TOKEN` | secret | This machine's X research relay token (`fluffybot_x_…`). Not a treg key; it works only through the relay, within the plan's monthly X research calls. A signed-in desktop gets its own (`fluffybot_xd_…`) from `POST /api/cloud/desktop/services/x` and hands it to its server in memory. |
 
 A service is included only when both its URL and its token are set
 (`server/included-services.ts`). The real Boat, ElevenLabs and Jev keys stay
@@ -1250,14 +1255,14 @@ computers belong to this machine on every request.
 
 - **The person's own key always wins.** An included token is a fallback, used
   only while the person has no key of their own: none saved in Settings
-  (`box.token`, `tts.key`, `decider.key`) and no `BOX_TOKEN`, `OMB_TTS_KEY`
-  or `OMB_JEV_API_KEY` in the environment. Adding a key switches to it at
+  (`box.token`, `tts.key`, `decider.key`) and no `BOX_TOKEN`, `FLUFFYBOT_TTS_KEY`
+  or `FLUFFYBOT_JEV_API_KEY` in the environment. Adding a key switches to it at
   once; removing it falls back to the included service again (for Boat, once
   that key's cloud computers are deleted: removing a Boat key that still has
   computers is refused). The choice is made on every request.
 - **Each credential goes to one place.** The relays know only the Admin's
-  accounts, so an own key goes only to the provider (`OMB_BOAT_API`,
-  `OMB_ELEVENLABS_API` or `decider.baseUrl` when set, for development and
+  accounts, so an own key goes only to the provider (`FLUFFYBOT_BOAT_API`,
+  `FLUFFYBOT_ELEVENLABS_API` or `decider.baseUrl` when set, for development and
   tests, else Boat's, ElevenLabs' and Jev's own APIs) and an included token
   only to its relay, whatever those settings say.
 - **The decision relay takes two requests, and the app sends it nothing
@@ -1296,11 +1301,11 @@ computers belong to this machine on every request.
   starts inherits them, including tools that copy its environment as it is
   (the browser, docker, ssh, MCP bridges), and no process finds them in the
   server's `/proc/<pid>/environ`. They are still in the server's memory, and
-  that is the remaining exposure: the server runs as `maus`, like every
+  that is the remaining exposure: the server runs as `fluffy`, like every
   engine, so a process running as the same user that may trace it (the
   kernel's ptrace policy, `kernel.yama.ptrace_scope`, decides) could read
   them there. That is why a guest's turn gets no shell (above); the complete
-  fix is engines under a user of their own. A relay token is only this customer's own OMB Cloud
+  fix is engines under a user of their own. A relay token is only this customer's own FluffyBot Cloud
   allowance: it works only through the Admin, only on this machine's cloud
   computers, voice and decisions, and only up to the monthly caps.
 - A refusal from the Boat or voice relay (for example, the month's cloud
@@ -1320,17 +1325,17 @@ computers belong to this machine on every request.
 ### Included connected apps
 
 Connected apps (Gmail, Outlook, Slack, LinkedIn, Calendly and the rest of the
-catalog) come with the plan through OpenMausBot's managed connection service,
-the same one the packaged desktop app uses. The Admin sets nothing for it: at
+catalog) come with the plan through the managed connection service
+`FLUFFYBOT_COMPOSIO_BROKER_URL` names (FluffyBot runs none by default), the same one
+the packaged desktop app uses. The Admin sets nothing for it: at
 every start the server registers the Cloud's own installation if it has none,
-keeps the token owner-only in `/data/.openmausbot/connected-apps-installation.json`
+keeps the token owner-only in `/data/.fluffybot/connected-apps-installation.json`
 (never in a backup, a move or `config.json`), checks it with the service, and
 retries with backoff while the service is down, without holding up the start.
 An owner's own Composio project key still wins. The details are in
-[composio.md](composio.md#mausbot-cloud). `OMB_COMPOSIO_BROKER_URL` (env, not
-secret, optional) points a Cloud at another service, such as a staging one.
+[composio.md](composio.md#the-hosted-cloud).
 
-For a paid plan the Admin also sets `OMB_CLOUD_CONNECTED_APPS_GRANT` (secret):
+For a paid plan the Admin also sets `FLUFFYBOT_CLOUD_CONNECTED_APPS_GRANT` (secret):
 a grant it signs for the machine id, which the server presents to the service
 once it holds its token. The service then gives this installation a paid
 Cloud's app-event limit (2,000 a day instead of a desktop's 500). Without it a
@@ -1340,17 +1345,17 @@ Cloud gets the desktop limit. The grant's format is in
 ### Trial Claude credit
 
 A free trial may come with a one-time Claude credit (the Admin's
-`OMB_CLOUD_TRIAL_CREDIT_USD`). While it lasts, and only while the person has
+`FLUFFYBOT_CLOUD_TRIAL_CREDIT_USD`). While it lasts, and only while the person has
 no AI of their own on My Cloud, bots run on Claude through the Admin's relay,
 which holds the provider key and meters the credit. For an account with a
 credit, the Admin also sets:
 
 | Variable | Fly | Value |
 | --- | --- | --- |
-| `OMB_CLOUD_AI_URL` | env | `https://cloud.openmausbot.com/api/cloud/services/ai/v1`, an OpenAI-compatible base URL with its `/v1` (as the Admin sends it): `POST {url}/chat/completions` and `GET {url}/models` only. Nothing Anthropic-shaped (no `/v1/messages`) answers a credit token. |
-| `OMB_CLOUD_AI_TOKEN` | secret | This machine's credit token (`omb_ai_…`), sent as `Authorization: Bearer`. It works only through the relay, only for this account's credit, and not at all once it is spent or the Cloud is deleted. |
+| `FLUFFYBOT_CLOUD_AI_URL` | env | `https://<admin>/api/cloud/services/ai/v1`, an OpenAI-compatible base URL with its `/v1` (as the Admin sends it): `POST {url}/chat/completions` and `GET {url}/models` only. Nothing Anthropic-shaped (no `/v1/messages`) answers a credit token. |
+| `FLUFFYBOT_CLOUD_AI_TOKEN` | secret | This machine's credit token (`fluffybot_ai_…`), sent as `Authorization: Bearer`. It works only through the relay, only for this account's credit, and not at all once it is spent or the Cloud is deleted. |
 
-- **OpenMausBot's own chat engine, nothing else.** `server/cloud-credit-provider.ts`
+- **FluffyBot's own chat engine, nothing else.** `server/cloud-credit-provider.ts`
   adds one read-only **Trial credit · Claude** engine: the OpenAI-compatible
   driver (`openai-compat`, the same chat engine and tools as any API key) with
   the relay as its address and the token as its own key, on the models the
@@ -1418,11 +1423,11 @@ credit, the Admin also sets:
 ```http
 POST /api/cloud/pairing
 Content-Type: application/json
-x-omb-cloud-timestamp: 1790000000
-x-omb-cloud-nonce: <base64url, 16–128 characters>
-x-omb-cloud-signature: v1=<base64url HMAC-SHA256(OMB_CLOUD_BOOTSTRAP_SECRET, canonical)>
+x-fluffybot-cloud-timestamp: 1790000000
+x-fluffybot-cloud-nonce: <base64url, 16–128 characters>
+x-fluffybot-cloud-signature: v1=<base64url HMAC-SHA256(FLUFFYBOT_CLOUD_BOOTSTRAP_SECRET, canonical)>
 
-{"label":"OpenMausBot app (Cloud)","ttlSeconds":300}
+{"label":"FluffyBot app (Cloud)","ttlSeconds":300}
 ```
 
 where `canonical` is
@@ -1434,7 +1439,7 @@ v1\n<timestamp>\n<nonce>\nPOST\n/api/cloud/pairing\n<base64url SHA-256 of the ra
 `200`:
 
 ```json
-{ "code": "ABCD-EFGH-JKLM", "credential": "omb_pair_…", "expiresAt": 1790000300000 }
+{ "code": "ABCD-EFGH-JKLM", "credential": "fluffybot_pair_…", "expiresAt": 1790000300000 }
 ```
 
 `code` and `credential` are two encodings of **one ordinary pairing window**
@@ -1446,7 +1451,7 @@ With `"purpose":"browser"` and `"owner":"<the account's email>"` in the body
 sign-in window for that owner instead and answers
 
 ```json
-{ "credential": "omb_pair_…", "expiresAt": 1790000120000, "purpose": "browser" }
+{ "credential": "fluffybot_pair_…", "expiresAt": 1790000120000, "purpose": "browser" }
 ```
 
 `ttlSeconds` then defaults to and is capped at 120. Only
@@ -1587,7 +1592,7 @@ calls these routes, and nothing below changes how a home behaves.
 - nobody used the home for 10 minutes (the Admin may ask for another window).
   A use is an authenticated request, except the event stream, `/api/health`,
   `/api/sync/…`, `/api/shared-computers/…` and requests the page marks
-  `x-omb-background: 1` (its own polls). A request with no mark counts, so an
+  `x-fluffybot-background: 1` (its own polls). A request with no mark counts, so an
   older client can only keep a home awake, never let it sleep under someone;
 - work ended 2 minutes ago, the home has been awake 2 minutes, and the next
   scheduled run is at least 5 minutes away.
@@ -1634,7 +1639,7 @@ resume, someone's use, or 120 s (a sleep the Admin never carried out):
   hidden tab whose stream dropped (the laptop slept) can't wake a sleeping home
   every minute;
 - held `GET /api/sync/changes` and `POST /api/shared-computers/<id>/poll`
-  answer `503 {"error":"asleep"}` with `x-omb-cloud-power: asleep`, and new
+  answer `503 {"error":"asleep"}` with `x-fluffybot-cloud-power: asleep`, and new
   ones get the same, so the desktop's Files sync and lending pause instead of
   waking it;
 - `cloud-sleep.json` in the data folder marks the sleep. A boot that finds it
@@ -1642,7 +1647,7 @@ resume, someone's use, or 120 s (a sleep the Admin never carried out):
   startup" routines don't fire. Any other boot removes nothing and runs them as
   before.
 
-**The edge on a cold wake.** `OMB_CLOUD_EDGE_HOLD` (whole seconds, at most
+**The edge on a cold wake.** `FLUFFYBOT_CLOUD_EDGE_HOLD` (whole seconds, at most
 120, such as `30s`; unset: `0s`, today's edge) makes Caddy hold a request while
 the server starts instead of answering 502, so a webhook or the app's first
 request after a stop is answered late rather than refused; Caddy dials the
@@ -1687,7 +1692,7 @@ The desktop polls `GET /api/cloud/desktop/session` with its personal device
 token (`Authorization: Bearer omc_…`). Contract version 1 adds:
 
 ```json
-"cloud": { "state": "ready", "origin": "https://omb-u-1a2b3c4d5e6f.fly.dev", "pairingAvailable": true }
+"cloud": { "state": "ready", "origin": "https://fluffybot-u-1a2b3c4d5e6f.fly.dev", "pairingAvailable": true }
 ```
 
 - `null` or absent when the account has no machine; the app then shows nothing new.
@@ -1788,7 +1793,7 @@ notice queue (below), on this computer's page and on My Cloud's own page.
 Customers couldn't find how to cancel: the plan card only said **Manage in
 your browser**. Now, while the session's `renewal` says this account pays for a
 plan that runs, the plan card in Settings (Usage & billing → Plan in Simple
-mode, MausBot Cloud in Advanced) and on the Cloud's own page in home mode
+mode, FluffyBot Cloud in Advanced) and on the Cloud's own page in home mode
 (`CloudPlanOnCloud`) shows **Cancel trial** during a free trial and **Cancel
 plan** otherwise (`src/components/CloudCancelPlan.tsx`). Someone in a team's
 Cloud never sees it: the Admin sends no `renewal` for a Cloud they don't pay
@@ -1797,8 +1802,8 @@ for.
 Its sheet asks "Before you go: what's the main reason?" with one-tap chips
 (Missing a feature, Too expensive, Hard to set up, Didn't work as I expected,
 Not using it right now, Something else; tap again to let one go), two optional
-boxes ("What did you expect MausBot to do?", "What could we have done
-better?"), "Rather talk it through? Book 30 minutes with Milind", and **Keep my
+boxes ("What did you expect FluffyBot to do?", "What could we have done
+better?"), and **Keep my
 plan** and **Cancel my trial** / **Cancel my plan**. Cancelling never needs an
 answer. The page sends only the survey's words: `cloudAccount.cancelPlan` on
 this computer's page, `cloudPlan.cancel` on the Cloud's page (only from the
@@ -1846,11 +1851,11 @@ launch: What's new comes first, and the Boat card waits for a later one.
    or a desktop signed in with an organization), never during setup (the welcome,
    the tour), a call, another dialog, busy work or an update being offered,
    never in the launch whose welcome finished or before a new install's first
-   reply, and after MausBot's first-launch card. `lib/whats-new.ts` decides the
+   reply, and after Fluffy's first-launch card. `lib/whats-new.ts` decides the
    slides from the account the app already holds (its plan, its trial, its
    teams and its Clouds list):
    - **No Cloud plan** (signed out, or signed in with none): **Meet the new
-     MausBot Cloud**, the Cloud website's Home pictured in the skin's light or
+     FluffyBot Cloud**, the Cloud website's Home pictured in the skin's light or
      dark, then **Team**.
    - **A Cloud plan of one's own**, in no team: the Team slide only.
    - **In a team** (any role, a Team or Business plan, or a team's Cloud in the
@@ -1863,9 +1868,9 @@ launch: What's new comes first, and the Boat card waits for a later one.
    button carries the slide's tag on the Cloud's funnel (`app_whats_new_pro`,
    `app_whats_new_team`): **Get Pro** opens the Add a Cloud dialog with
    `source: app_whats_new_pro`, which its checkout sends; **See the new Cloud**
-   opens `https://cloud.openmausbot.com/cloud?src=app_whats_new_pro` (the plans,
+   opens `https://<admin>/cloud?src=app_whats_new_pro` (the plans,
    for someone without one); **Start a Team** opens
-   `https://cloud.openmausbot.com/pro/buy?plan=team&src=app_whats_new_team`, the
+   `https://<admin>/pro/buy?plan=team&src=app_whats_new_team`, the
    website's Get Team with this slide's tag (the staging Admin's site for an app
    on staging), and for someone with a plan of their own, whom that page would
    only tell to write in, the Add a Cloud dialog with `source:
@@ -1877,10 +1882,10 @@ launch: What's new comes first, and the Boat card waits for a later one.
    unless focus has moved on. `whats_new` ([docs/analytics.md](analytics.md))
    counts each slide seen and each step.
 2. **The card after the update** (`CloudTrialIntro`, id `cloud-trial-intro-v1`):
-   MausBot Cloud's free trial for someone signed out or with no plan who
+   FluffyBot Cloud's free trial for someone signed out or with no plan who
    has used the app before this launch, only while the Admin offers a trial
    (it waits for one), and never on a desktop whose first-run welcome
-   showed its MausBot Cloud step. Its numbers are the Admin's: the trial's
+   showed its FluffyBot Cloud step. Its numbers are the Admin's: the trial's
    days, the lowest monthly price, the Claude credit and money-back. At most
    once a calendar day, on at most three days (one for someone who closed the
    earlier Pro card), kept in browser storage and the workspace's hint record;
@@ -1922,15 +1927,15 @@ restoring or connecting.
 
 In the Server menu, **My Cloud** goes through the same connection as
 **Open My Cloud** (no pairing code to type); when it cannot, the app
-opens **Settings → MausBot Cloud**, which says the next step. In the desktop app a
+opens **Settings → FluffyBot Cloud**, which says the next step. In the desktop app a
 `/pair#code=` link connects without a second click; a browser still asks. On a
 Cloud home the pairing page says where its connection starts (the environment
 descriptor's `capabilities.cloudHome`).
 
-On the person's own Cloud, open in the app's window, **Settings → MausBot Cloud**
+On the person's own Cloud, open in the app's window, **Settings → FluffyBot Cloud**
 shows the plan read only (`cloud-plan:*`: its name and whether it is active,
 **Manage in your browser** and **Switch to this computer**). It is listed only
-on an OMB Cloud home (`config.cloudHome`), never on another server open in the
+on a FluffyBot Cloud home (`config.cloudHome`), never on another server open in the
 window. Main answers it for the Cloud this account verified, or last verified
 while a check is failing or the sign-in has ended (`myCloudOrigin`, the rule
 the Cloud's microphone uses too), so that page says
@@ -1955,7 +1960,7 @@ its proxy). The session's `cloud.power` (additive, only for such a plan) says `{
 sleeps: true}`; `cloud.state` stays `ready`. Without `cloud.power`, nothing below happens (`electron/cloud-power.mjs`).
 
 - **Files sync and lending pause** while the session says `asleep`, and also at once when My Cloud answers a held poll
-  `503` with `x-omb-cloud-power: asleep` (it does just before it sleeps). They make no request to My Cloud then, not even
+  `503` with `x-fluffybot-cloud-power: asleep` (it does just before it sleeps). They make no request to My Cloud then, not even
   a retry, and the session is read every 15 s instead of 60 s while they wait. They resume when it says awake. Files and
   lending show "My Cloud is asleep" meanwhile.
 - **Opening My Cloud while it sleeps** asks the Admin to wake it first (`POST /api/cloud/desktop/wake`), shows "Waking
@@ -1973,10 +1978,10 @@ ready: the plan (`tier`), when the monthly allowances start over (`resetsAt`, th
 during a free trial), each included allowance as `{kind, used, max, usedUp?}` (`computerHours` in hours, `voice` in
 characters, `decisions`, `x` in calls, `research` in dollars, `storage` in GB of the most the disk grows to), and the bigger
 plans the app can move to itself (`upgrades: [{tier, amount}]`, US cents a month; empty on Max, a team's plan, or while
-the Admin's `OMB_CLOUD_APP_UPGRADES` is off). `electron/cloud-home.mjs` `parseCloudUsage` drops anything malformed (an
+the Admin's `FLUFFYBOT_CLOUD_APP_UPGRADES` is off). `electron/cloud-home.mjs` `parseCloudUsage` drops anything malformed (an
 unknown kind, an allowance of nothing, a plan it doesn't know); it is display only and never grants or limits anything.
 Main keeps it on the account's state, and `cloudPlanSnapshot` hands it to this computer's page and the person's own Cloud
-page alike (`ogb.cloudPlan`), so the meter reads the same on both (`src/components/CloudUsageMeter.tsx`,
+page alike (`fluffybot.cloudPlan`), so the meter reads the same on both (`src/components/CloudUsageMeter.tsx`,
 `src/lib/usage-meter.ts`).
 
 - **The sidebar card**, above the person's name (not in the icon rail), only while an allowance is at 80% or more: the
@@ -1985,16 +1990,16 @@ page alike (`ogb.cloudPlan`), so the meter reads the same on both (`src/componen
   month at this level: it comes back when one reaches 100%, and next month. Never shown in a browser, without a paid plan,
   or on a Team Cloud unless the plan whose usage it is is that team's (only the person who pays for a team sees its usage;
   its members never do).
-- **Settings → General → MausBot Cloud usage**, while there is a paid plan: every allowance with its meter, when they
+- **Settings → General → FluffyBot Cloud usage**, while there is a paid plan: every allowance with its meter, when they
   start over, and Upgrade to the next plan (the others as links), "You're on the top plan" on Max, or "To change your
   team's plan, write to us" on a team's plan.
-- **Upgrade, one tap and a confirm.** Upgrade asks main for a preview (`ogb.cloudPlan.upgradePreview(plan, source)`,
+- **Upgrade, one tap and a confirm.** Upgrade asks main for a preview (`fluffybot.cloudPlan.upgradePreview(plan, source)`,
   only from a click, only for a plan the verified session lists), which asks the Admin
   (`POST /api/cloud/desktop/upgrade/preview`): Dodo's own numbers for this change, nothing changed. The confirm says them
   in plain words: "Max is $99 a month and starts right away. Today you pay $23.40, the difference for the rest of this
   billing month. From Nov 18 it's $99 a month, plus any tax." (a free trial: nothing today, the new price at its first
   payment). The preview's confirmation stays in main, never in a page. Only the confirm's own **Upgrade to Max**
-  (`ogb.cloudPlan.upgrade(plan, source)`, which needs a click) sends `POST /api/cloud/desktop/upgrade` with it; without a
+  (`fluffybot.cloudPlan.upgrade(plan, source)`, which needs a click) sends `POST /api/cloud/desktop/upgrade` with it; without a
   preview of that very plan, still good (ten minutes), main sends nothing. The Admin changes the plan in Dodo (the prorated
   difference now, the billing date kept; `on_payment_failure: prevent_change`), refuses if Dodo would now charge more than
   the confirm said, and reads the plan back, so the session (read again at once) shows the new plan and allowances. Plain
@@ -2005,7 +2010,7 @@ page alike (`ogb.cloudPlan`), so the meter reads the same on both (`src/componen
 ### Room card: short on memory or disk, and the plan that fixes it
 
 The session's `cloud.room` (additive, only beside `cloud.usage`; the Admin's `server/cloud-room.ts`, behind its
-`OMB_CLOUD_ROOM_OFFERS`) says this Cloud is short on room, from its health report's `room` and disk: `cause` is
+`FLUFFYBOT_CLOUD_ROOM_OFFERS`) says this Cloud is short on room, from its health report's `room` and disk: `cause` is
 `{kind: "memory", waits, waitMinutes, stopped}` (the last day) or `{kind: "disk", usedGb, capGb}`, then either `plan`
 (the next plan up that fixes it: `tier`, `amount` in US cents a month, `memoryMb`/`fromMemoryMb`, `diskGb`/`fromDiskGb`)
 or `tip: true` on the top plan, and `id`. `electron/cloud-home.mjs` `parseCloudRoom` drops anything malformed; it is display
@@ -2018,18 +2023,18 @@ only.
   the memory. $49 a month. Today you pay only for the rest of this month."), **Upgrade** and **Not now**; on the top plan
   a tip ("run fewer bots at once and close browsers you're not using") and **Got it**.
 - **Upgrade** is the usual one: the preview, then the person's confirm, with source `app_room`. After it the card offers
-  **Restart now** (`ogb.cloudPlan.restartNow()`, `POST /api/cloud/desktop/resize-now`, "Takes about a minute, and stops anything
+  **Restart now** (`fluffybot.cloudPlan.restartNow()`, `POST /api/cloud/desktop/resize-now`, "Takes about a minute, and stops anything
   running now"); otherwise the Cloud gets its new size the next time it's not busy.
-- **Not now** (`ogb.cloudPlan.roomNotNow(id)`, `POST /api/cloud/desktop/room`) hides it here at once and the Admin offers
+- **Not now** (`fluffybot.cloudPlan.roomNotNow(id)`, `POST /api/cloud/desktop/room`) hides it here at once and the Admin offers
   nothing for two weeks. A new offer comes at most once a week. Both channels act only on the session's own Cloud, only from
   a click.
 
 ## Add a Cloud
 
-The one way to buy MausBot Cloud in the app, the same for every way in:
+The one way to buy FluffyBot Cloud in the app, the same for every way in:
 What's new, the card after the update, **Show me how**, **Add a
 Cloud…** in the server menu (the sidebar's and the menu bar's Server menu),
-Settings (the Cloud card in General, and MausBot Cloud), and the routine
+Settings (the Cloud card in General, and FluffyBot Cloud), and the routine
 screen's note.
 
 - **The menu item.** Main adds **Add a Cloud…** under the saved servers only
@@ -2052,7 +2057,7 @@ screen's note.
   the menu is.
 - **The dialog** (`components/CloudAddDialog.tsx`, one state→view function,
   `lib/cloud-plan` `cloudAddView`) covers the buying journey only: the offer
-  (the night card: MausBot Cloud's name and one line over a linocut night sky
+  (the night card: FluffyBot Cloud's name and one line over a linocut night sky
   where the three bots ride a cloud while this computer's laptop sleeps, with
   Compare plans in the card; then one card
   per plan the Admin sells, side by side on a wide sheet and stacked in a
@@ -2085,7 +2090,7 @@ screen's note.
   checkout already being prepared), the offer says why. A screen reader
   hears each card's button with its plan's name, and each new step takes
   focus at its heading. A payment problem, an ended sign-in or a Cloud that can't
-  be reached go to Settings → MausBot Cloud instead.
+  be reached go to Settings → FluffyBot Cloud instead.
 - **Checkout runs in the default browser, never the app.** Signed in, main
   asks the Admin for this account's checkout (`POST /api/cloud/desktop/checkout`
   with the plan and where it was opened) and opens the address only when it is
@@ -2097,7 +2102,7 @@ screen's note.
   with `&next=checkout&plan=<plan>&src=<source>` added (older Admins ignore it).
   The app follows its own session, never the return page: every 15 seconds
   for 30 minutes after it opened a checkout, and at once when the window comes
-  back or `openmausbot://cloud` arrives (which then opens the dialog).
+  back or `fluffybot://cloud` arrives (which then opens the dialog).
 - **Ready.** When My Cloud is ready after a checkout this app opened and the
   window is elsewhere, one system notification says so.
 
@@ -2130,7 +2135,7 @@ screen's note.
   `app_onboarding` (main refuses any other, and any plan the offer doesn't
   sell).
 - **Interest** `POST /api/cloud/desktop/interest` `{kind: "another_cloud"}` → `{ok: true}`.
-- Every signed-in request carries this app's version in `x-openmausbot-version`.
+- Every signed-in request carries this app's version in `x-fluffybot-version`.
 
 Nothing in the app is a price: with the Admin's trial switch off, no card is
 shown, and the dialog offers today's plans at the Admin's prices, charged
@@ -2148,7 +2153,7 @@ itself, and from then on opens the Cloud as its only home
 thing by id over one owner session (`electron/cloud-send.mjs`), checks that it
 all arrived, and freezes this computer's copy so nothing runs in two places
 (`server/move-freeze.ts`). An older desktop's Copy this computer here gets
-`410` with "Update OpenMausBot to bring your bots here by itself."
+`410` with "Update FluffyBot to bring your bots here by itself."
 (`server/cloud-move-http.ts`); a backup file still restores from Settings →
 Backups. [docs/verification/cloud-send.md](verification/cloud-send.md) has the
 tests.
@@ -2169,7 +2174,7 @@ tests.
   characters.
 - The signing secret is removed from the server's environment at startup and
   is never passed to engines or to Caddy.
-- There is no platform model gateway: stray `OMB_HOSTED_*` settings are
+- There is no platform model gateway: stray `FLUFFYBOT_HOSTED_*` settings are
   ignored with one warning and never reach the server's environment or an
   engine. Every model call uses the person's own sign-in or key.
 - A volume binds to one machine and is never adopted by another.
@@ -2180,9 +2185,9 @@ tests.
 
 ## Published image
 
-Every push to `main` and every release tag publishes the home machine image as
-`ghcr.io/milind-soni/openmausbot-cloud-home`, tagged `latest` (main only), `sha-<commit>` and the release tag.
+The Docker workflow (`.github/workflows/docker.yml`) publishes the home machine image as
+`ghcr.io/<owner>/<repository>-cloud-home`, tagged `latest` (main only), `sha-<commit>` and the release tag.
 It is the `Dockerfile`'s `cloud-home` target for the same commit, with Grok and the current Claude Code and
 Codex installed. The Docker workflow's summary prints the digest. Set it in the Admin as
-`OMB_CLOUD_HOME_IMAGE=ghcr.io/milind-soni/openmausbot-cloud-home@sha256:…`; changing it rolls the new image
+`FLUFFYBOT_CLOUD_HOME_IMAGE=ghcr.io/<owner>/<repository>-cloud-home@sha256:…`; changing it rolls the new image
 out to existing machines one at a time, reverting automatically on a failed health check.

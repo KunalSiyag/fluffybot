@@ -289,7 +289,7 @@ export function PendingApprovalActions({
     if (!showPrimary) return null;
     return (
       <>
-        {turnOn.getApp && (
+        {turnOn.getApp && DESKTOP_DOWNLOAD_URL && (
           <a key="get" {...marked("get-app")} href={DESKTOP_DOWNLOAD_URL} target="_blank" rel="noreferrer" className={ASK_SECONDARY_BUTTON}>{turnOn.getApp}</a>
         )}
         <button key="deny" {...marked("deny")} type="button" onClick={() => decide("deny")} className={turnOn.turnOn ? ASK_SECONDARY_BUTTON : ASK_QUIET_ANSWER}>

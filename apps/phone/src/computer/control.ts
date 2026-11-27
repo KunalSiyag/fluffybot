@@ -1,8 +1,9 @@
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { changeControl, newControlLeaseId } from "../api-computer";
+import { PLAIN_NAMES, storageKey } from "../stored-keys";
 import type { Session } from "../types";
 
-const STORAGE_KEY = "dotbox.computer.leases.v1";
+const STORAGE_KEY = storageKey(PLAIN_NAMES.computerLeases);
 
 type Leases = Record<string, string>;
 
@@ -33,7 +34,7 @@ export async function takeControl(session: Session, botId: string): Promise<Held
   await writeLease(botId, leaseId);
   try {
     const snapshot = await changeControl(session, botId, "take", leaseId);
-    if (!snapshot.held) throw new Error("Dotbox could not confirm computer control.");
+    if (!snapshot.held) throw new Error("FluffyBot could not confirm computer control.");
     if (!snapshot.owned) await writeLease(botId, null);
     return { leaseId: snapshot.owned ? leaseId : null };
   } catch (cause) {

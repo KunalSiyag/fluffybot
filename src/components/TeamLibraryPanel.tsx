@@ -21,7 +21,9 @@ import { OrgLibraryTab } from "./TeamLibraryPanelOrg";
 import { MAX_TEAM_BACKUP_BYTES } from "../../shared/team-backup";
 import { takeImportName } from "../../shared/import-name";
 import { isGrokLink } from "../../shared/grok-import";
-const COMMUNITY_TEAMS_REPOSITORY = "https://github.com/milind-soni/openmausbot-teams";
+import { LEGACY_PACKAGE_FILE_SUFFIXES, LEGACY_TEAM_FILE_SUFFIXES } from "../../shared/legacy-names.ts";
+
+const TEAM_FILE_ACCEPT = [".md", ".json", ".fluffybot.json", ...LEGACY_TEAM_FILE_SUFFIXES, ...LEGACY_PACKAGE_FILE_SUFFIXES, "text/markdown", "application/json"].join(",");
 
 export { TeamImportDetails };
 
@@ -59,8 +61,8 @@ interface DirectoryCandidate {
 const DIRECTORY_COLORS = ["cyan", "red", "purple", "green", "orange"] as const;
 
 async function openExternal(url: string): Promise<void> {
-  if (window.ogb?.openExternal) {
-    await window.ogb.openExternal(url);
+  if (window.fluffybot?.openExternal) {
+    await window.fluffybot.openExternal(url);
     return;
   }
   const opened = window.open(url, "_blank", "noopener,noreferrer");
@@ -143,10 +145,10 @@ export function TeamLibraryPanel({
 
   const loadCatalog = useCallback(async () => {
     setCatalogLoading(true);
-    setCatalogError("");
     try {
       // SAFETY: this endpoint is owned by the app and returns TeamCatalog.
       setCatalog((await api("/api/team-library/catalog")) as TeamCatalog);
+      setCatalogError("");
     } catch (cause) {
       setCatalogError(cause instanceof Error ? cause.message : String(cause));
     } finally {
@@ -391,7 +393,7 @@ export function TeamLibraryPanel({
   };
 
   const pickScoutFolder = async () => {
-    const chosen = await window.ogb?.pickFolder?.(scoutTarget || undefined);
+    const chosen = await window.fluffybot?.pickFolder?.(scoutTarget || undefined);
     if (!chosen) return;
     setScoutFolder(chosen);
     await runScout(chosen);
@@ -445,6 +447,14 @@ export function TeamLibraryPanel({
 
   const normalizedSearch = search.trim().toLowerCase();
   const visibleTeams = (catalog?.teams ?? []).filter((entry) => !normalizedSearch || catalogMatches(entry, normalizedSearch));
+  // A server with no community catalog answers an empty one: the section is then left out.
+  const communityShown = catalogError !== "" || (catalog?.teams.length ?? 0) > 0;
+  const noneFound = (
+    <div className="flex min-h-56 flex-col items-center justify-center text-center">
+      <div className="text-[14px] font-medium text-ink">{t("templates.noneFound")}</div>
+      <div className="mt-1 text-[13px] text-ink-secondary">{t("templates.tryDifferentSearch")}</div>
+    </div>
+  );
 
   return createPortal(
     <div
@@ -495,9 +505,9 @@ export function TeamLibraryPanel({
             </p>
           </div>
           <div className="flex shrink-0 items-center gap-1">
-            {!pending && (
+            {!pending && catalog?.repositoryUrl && (
               <button
-                onClick={() => void openExternal(catalog?.repositoryUrl ?? COMMUNITY_TEAMS_REPOSITORY)}
+                onClick={() => void openExternal(catalog.repositoryUrl)}
                 className="flex items-center gap-1.5 rounded-lg px-2.5 py-2 text-[13px] text-ink-secondary hover:bg-raised hover:text-ink"
                 title={t("templates.openRepository")}
               >
@@ -672,22 +682,22 @@ export function TeamLibraryPanel({
               )}
               {tab === "explore" && (
                 <div>
-                  <ReadyBotGallery search={search} onDialog={setNestedDialog} onAdded={onClose} />
-                  <div className="mb-3 text-[12px] font-medium text-ink-secondary">
-                    {search ? t("templates.searchResults") : t("templates.communityTemplates")}
-                  </div>
-                  {catalogLoading && (
-                    <div className="flex items-center justify-center gap-2 py-24 text-[13px] text-ink-secondary">
-                      <Loader2 size={16} className="animate-spin" /> {t("templates.loading")}
+                  <ReadyBotGallery search={search} onDialog={setNestedDialog} onAdded={onClose} whenNoMatch={communityShown || catalogLoading ? null : noneFound} />
+                  {communityShown && (
+                    <div className="mb-3 text-[12px] font-medium text-ink-secondary">
+                      {search ? t("templates.searchResults") : t("templates.communityTemplates")}
                     </div>
                   )}
-                  {!catalogLoading && catalogError && (
+                  {catalogError && (
                     <div className="rounded-xl bg-danger/10 p-4 text-[13px] text-danger">
                       <p>{catalogError}</p>
-                      <button onClick={() => void loadCatalog()} className="mt-3 rounded-full bg-raised px-3.5 py-2 text-ink hover:bg-raised-hover">{t("common.tryAgain")}</button>
+                      <button onClick={() => void loadCatalog()} disabled={catalogLoading} className="mt-3 flex items-center gap-1.5 rounded-full bg-raised px-3.5 py-2 text-ink hover:bg-raised-hover disabled:opacity-60">
+                        {catalogLoading && <Loader2 size={13} className="animate-spin" />}
+                        {catalogLoading ? t("templates.loading") : t("common.tryAgain")}
+                      </button>
                     </div>
                   )}
-                  {!catalogLoading && catalog && (
+                  {communityShown && !catalogError && visibleTeams.length > 0 && (
                     <div className="grid grid-cols-1 gap-x-10 md:grid-cols-2">
                       {visibleTeams.map((entry, index) => {
                         const copy = catalogCopy(entry);
@@ -716,12 +726,7 @@ export function TeamLibraryPanel({
                       })}
                     </div>
                   )}
-                  {!catalogLoading && catalog && visibleTeams.length === 0 && (
-                    <div className="flex min-h-56 flex-col items-center justify-center text-center">
-                      <div className="text-[14px] font-medium text-ink">{t("templates.noneFound")}</div>
-                      <div className="mt-1 text-[13px] text-ink-secondary">{t("templates.tryDifferentSearch")}</div>
-                    </div>
-                  )}
+                  {communityShown && !catalogError && visibleTeams.length === 0 && noneFound}
                 </div>
               )}
 
@@ -730,7 +735,7 @@ export function TeamLibraryPanel({
                   <input
                     ref={fileInputRef}
                     type="file"
-                    accept=".md,.json,.mausbackup.json,.mausteam.json,text/markdown,application/json"
+                    accept={TEAM_FILE_ACCEPT}
                     className="hidden"
                     onChange={(event) => {
                       const file = event.currentTarget.files?.[0];
@@ -838,7 +843,7 @@ export function TeamLibraryPanel({
                       aria-label={t("templates.projectFolder")}
                       className="min-w-0 flex-1 rounded-xl bg-raised/80 px-3 py-2.5 text-[13px] text-ink placeholder:text-ink-secondary focus:outline-none"
                     />
-                    {Boolean(window.ogb?.pickFolder) && (
+                    {Boolean(window.fluffybot?.pickFolder) && (
                       <button
                         onClick={() => void pickScoutFolder()}
                         disabled={scouting}

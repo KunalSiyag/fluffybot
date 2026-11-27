@@ -3,7 +3,6 @@ import { useCallback, useState } from "react";
 import {
   ActionSheetIOS,
   Alert,
-  KeyboardAvoidingView,
   Linking,
   Modal,
   Platform,
@@ -20,12 +19,15 @@ import { BotAvatar } from "../components/Avatar";
 import { Button, CircleButton, tap } from "../components/Buttons";
 import { EmptyState, Group, Note, Row, SectionLabel } from "../components/List";
 import { Screen } from "../components/Screen";
+import { KeyboardAvoid } from "../components/KeyboardAvoid";
 import { useComputerStatus } from "../computer/status";
 import type { ScreenProps } from "../navigation";
 import { errorText, isAdmin, mergeBot, removeBot, requireSession, useApp, useBot, useSession } from "../store";
 import { colors, styles } from "../theme";
 import { formatInboxTime } from "../time";
+import { instructionsPreview } from "./bot/InstructionsScreen";
 import { approvalLabel } from "./bot/PermissionsScreen";
+import { BotEmail } from "./bot/BotEmail";
 
 export function BotScreen({ navigation, route }: ScreenProps<"Bot">) {
   const { botId } = route.params;
@@ -108,6 +110,16 @@ export function BotScreen({ navigation, route }: ScreenProps<"Bot">) {
       mergeBot(await patchBot(session, bot.id, { chiefOfStaff: value }));
     } catch (cause) {
       Alert.alert("Couldn't change the Chief of Staff", errorText(cause));
+    }
+  };
+
+  const setFallback = async (value: boolean) => {
+    mergeBot({ ...bot, fallbackOnFailure: value });
+    try {
+      mergeBot(await patchBot(session, bot.id, { fallbackOnFailure: value }));
+    } catch (cause) {
+      mergeBot({ ...bot, fallbackOnFailure: !value });
+      Alert.alert("Couldn't change the fallback setting", errorText(cause));
     }
   };
 
@@ -211,7 +223,7 @@ export function BotScreen({ navigation, route }: ScreenProps<"Bot">) {
       </View>
       <ScrollView contentContainerStyle={botStyles.content}>
         <View style={botStyles.identity}>
-          <BotAvatar bot={bot} session={session} size={128} />
+          <BotAvatar bot={bot} session={session} size={128} mood={bot.activity === "waiting-on-you" ? "alert" : bot.busy ? "working" : "idle"} playful />
           <Text style={botStyles.name}>{bot.title ? `${bot.name} · ${bot.title}` : bot.name}</Text>
           {!!bot.description && <Text style={botStyles.description} numberOfLines={3}>{bot.description}</Text>}
           <Pressable accessibilityRole="button" onPress={startEdit} style={({ pressed }) => [botStyles.edit, pressed && { backgroundColor: colors.pressed }]}>
@@ -227,6 +239,13 @@ export function BotScreen({ navigation, route }: ScreenProps<"Bot">) {
         <View>
           <SectionLabel>Configure bot</SectionLabel>
           <Group>
+            <Row
+              icon="document-text-outline"
+              title="Instructions"
+              subtitle={instructionsPreview(bot.soul)}
+              value={bot.soul?.trim() ? undefined : "Add"}
+              onPress={() => navigation.navigate("Instructions", { botId })}
+            />
             <Row icon="time-outline" title="Routines" value={routinesOn === null ? undefined : routinesOn > 0 ? `${routinesOn} on` : "Off"} onPress={() => navigation.navigate("Routines", { botId })} />
             <Row icon="shield-checkmark-outline" title="Permissions" value={approvalLabel(bot.approvalMode, bot.autoApprove)} onPress={() => navigation.navigate("Permissions", { botId })} />
             <Row icon="hardware-chip-outline" title="Model" value={bot.modelSelection?.model ?? "Choose"} onPress={() => navigation.navigate("Model", { botId, threadId: bot.threadId })} />
@@ -241,6 +260,8 @@ export function BotScreen({ navigation, route }: ScreenProps<"Bot">) {
             {slackUrl ? <Row icon="logo-slack" title="Add to Slack" onPress={() => void Linking.openURL(slackUrl)} /> : null}
           </Group>
         </View>
+
+        {admin && session ? <BotEmail session={session} botId={botId} botName={bot.name} /> : null}
 
         <View>
           <SectionLabel>Chats</SectionLabel>
@@ -274,12 +295,23 @@ export function BotScreen({ navigation, route }: ScreenProps<"Bot">) {
           <Note>Get notified when this bot finishes or is waiting for you.</Note>
         </View>
 
+        <View>
+          <Group>
+            <Row
+              title="Fall back to another AI"
+              disabled={!admin}
+              toggle={{ value: bot.fallbackOnFailure !== false, onChange: (value) => void setFallback(value), disabled: !admin }}
+            />
+          </Group>
+          <Note>When this bot's AI is out of credit, signed out or at its limit, its work carries on with another connected AI. The chat says when it does.</Note>
+        </View>
+
         {bot.defaultBot ? (
           <View>
             <Group>
               <Row title="Show in inbox" toggle={{ value: !bot.sidebarHidden, onChange: (value) => void setShown(value) }} />
             </Group>
-            <Note>{`${bot.name} is Dotbox's built-in helper, so it can't be deleted — hide it instead. Search for it to bring it back.`}</Note>
+            <Note>{`${bot.name} is your built-in helper, so it can't be deleted — hide it instead. Search for it to bring it back.`}</Note>
           </View>
         ) : (
           <View>
@@ -293,7 +325,7 @@ export function BotScreen({ navigation, route }: ScreenProps<"Bot">) {
 
       <Modal visible={editing} animationType="slide" presentationStyle="pageSheet" onRequestClose={() => setEditing(false)}>
         <View style={[styles.screen, { paddingTop: 12 }]}>
-          <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === "ios" ? "padding" : undefined}>
+          <KeyboardAvoid>
             <View style={botStyles.sheetHeader}>
               <CircleButton icon="close" accessibilityLabel="Cancel" onPress={() => setEditing(false)} />
               <Text style={botStyles.sheetTitle}>Edit bot</Text>
@@ -304,20 +336,21 @@ export function BotScreen({ navigation, route }: ScreenProps<"Bot">) {
                 <BotAvatar bot={bot} session={session} size={88} />
               </View>
               <TextInput style={styles.input} value={name} onChangeText={setName} placeholder="Name" placeholderTextColor={colors.muted} maxLength={80} />
-              <TextInput style={styles.input} value={title} onChangeText={setTitle} placeholder="Title" placeholderTextColor={colors.muted} maxLength={120} />
+              <TextInput style={styles.input} value={title} onChangeText={setTitle} placeholder="Role, shown next to the name (optional)" placeholderTextColor={colors.muted} maxLength={60} />
               <TextInput
                 style={[styles.input, { minHeight: 110, textAlignVertical: "top" }]}
                 value={description}
                 onChangeText={setDescription}
-                placeholder="What this bot is for"
+                placeholder="A short description, shown to you and other bots"
                 placeholderTextColor={colors.muted}
                 multiline
                 maxLength={600}
               />
+              <Note>How the bot should work belongs in Instructions, on the bot's page.</Note>
               {!!error && <Text style={styles.error}>{error}</Text>}
               <Button label="Save" primary loading={saving} disabled={!name.trim()} onPress={() => void save()} />
             </ScrollView>
-          </KeyboardAvoidingView>
+          </KeyboardAvoid>
         </View>
       </Modal>
     </Screen>
@@ -331,7 +364,7 @@ const botStyles = StyleSheet.create({
   identity: { alignItems: "center", gap: 12, paddingTop: 8 },
   name: { color: colors.text, fontSize: 26, lineHeight: 32, fontWeight: "700", textAlign: "center", marginTop: 6 },
   description: { color: colors.muted, fontSize: 15, lineHeight: 21, textAlign: "center" },
-  edit: { backgroundColor: colors.raised, borderRadius: 20, paddingHorizontal: 20, paddingVertical: 9, borderWidth: 1, borderColor: "#ffffff14" },
+  edit: { backgroundColor: colors.raised, borderRadius: 20, paddingHorizontal: 20, paddingVertical: 9, borderWidth: 1, borderColor: colors.edge },
   editText: { color: colors.text, fontSize: 16, fontWeight: "500" },
   task: { flexDirection: "row", alignItems: "center", gap: 12, paddingHorizontal: 18, paddingVertical: 12, minHeight: 60 },
   taskTitle: { color: colors.text, fontSize: 16.5 },

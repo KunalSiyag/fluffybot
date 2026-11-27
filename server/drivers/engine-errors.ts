@@ -20,6 +20,16 @@ const TOOL_SCHEMA = /moonshot flavou?red json schema|schema exceeds maximum allo
 const SCHEMA_TOOL_NAME = /\b(?:function|tool) ['"`]([\w.:-]{1,128})['"`]/i;
 const SCHEMA_TOO_LARGE = /exceeds maximum allowed size|\btoo (?:large|long|big)\b/i;
 
+/** The tool a refused schema names, by name or by its place in the request's tool list (Gemini's
+ * `function_declarations[3]`, Anthropic's `tools.3.custom`, OpenAI's `tools[3]`). */
+export function refusedSchemaTool(text: string): { name: string } | { index: number } | null {
+  const name = SCHEMA_TOOL_NAME.exec(text)?.[1];
+  if (name) return { name };
+  const index = /\bfunction_declarations\[(\d{1,4})\]/.exec(text) ?? /\btools(?:\[(\d{1,4})\]|\.(\d{1,4})\.)/.exec(text);
+  const at = Number(index?.[1] ?? index?.[2]);
+  return index && Number.isSafeInteger(at) ? { index: at } : null;
+}
+
 /** Grok Build's "API error (status 402 Payment Required): …" (inside ACP's "Internal error: …"), the chat-completions
  * drivers' "xAI HTTP 402: …", and Claude Code's "API Error: 529 …". */
 const STATUS = /\(status (\d{3})\b[^)]*\)|\bHTTP (\d{3})\b|^API Error:? (\d{3})\b/i;

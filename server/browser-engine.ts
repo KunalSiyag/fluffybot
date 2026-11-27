@@ -5,6 +5,7 @@ import { chmodSync, constants, copyFileSync, existsSync, mkdirSync, readFileSync
 import { homedir, tmpdir } from "node:os";
 import { delimiter, dirname, join, resolve } from "node:path";
 
+import { LEGACY_BROWSER_RESTORE_KEY_PREFIX } from "../shared/legacy-names.ts";
 import { writeFileAtomic } from "./atomic.ts";
 import { DATA_DIR } from "./config.ts";
 import { browserBundlePaths } from "./browser-bundle-release.ts";
@@ -28,8 +29,17 @@ const DOWNLOAD_TIMEOUT_MS = 10 * 60_000;
 
 /** agent-browser's restore looks up a filename prefix; fixed-length keys keep `work` from restoring `work-client`. */
 export function browserRestoreKey(session: string): string {
+  return `fluffybot-${restoreDigest(session)}`;
+}
+
+function restoreDigest(session: string): string {
   if (!/^[A-Za-z0-9_.-]{1,96}$/.test(session)) throw new Error("Invalid browser session.");
-  return `omb-${createHash("sha256").update(session).digest("hex")}`;
+  return createHash("sha256").update(session).digest("hex");
+}
+
+/** The saved-state names a session's logins may sit under before it first runs on this install, newest first. */
+function earlierStateBases(session: string): string[] {
+  return [`${LEGACY_BROWSER_RESTORE_KEY_PREFIX}${restoreDigest(session)}-${session}`, `${session}-${session}`];
 }
 
 const PROFILES_DIR = "agent-browser-profiles";
@@ -56,7 +66,7 @@ export function browserSessionsDirectory(env: NodeJS.ProcessEnv): string {
 }
 
 function managedBrowserConfigPath(env: NodeJS.ProcessEnv): string {
-  return join(browserSessionsDirectory(env), "..", "omb-managed-config.json");
+  return join(browserSessionsDirectory(env), "..", "fluffybot-managed-config.json");
 }
 
 function ensureManagedBrowserConfig(env: NodeJS.ProcessEnv): string {
@@ -210,7 +220,7 @@ function portInFile(path: string): number[] {
 }
 
 /** The stream servers of this machine's agent-browser daemons: agent-browser 0.37 upgrades a WebSocket from any origin. */
-export function agentBrowserStreamPorts(env: NodeJS.ProcessEnv = browserRuntimeEnv({ AGENT_BROWSER_SESSION: "omb" })): number[] {
+export function agentBrowserStreamPorts(env: NodeJS.ProcessEnv = browserRuntimeEnv({ AGENT_BROWSER_SESSION: "fluffybot" })): number[] {
   const directory = dirname(browserDaemonFile(env, ".stream"));
   try { return readdirSync(directory).filter((name) => name.endsWith(".stream")).flatMap((name) => portInFile(join(directory, name))); }
   catch { return []; }
@@ -255,8 +265,8 @@ export async function prepareBrowserSessionState(
       }
       check();
       if (hasTarget()) return;
-      const candidates = [".json.enc", ".json"].flatMap((suffix) => {
-        const path = join(directory, `${session}-${session}${suffix}`);
+      const candidates = earlierStateBases(session).flatMap((base) => [".json.enc", ".json"].flatMap((suffix) => {
+        const path = join(directory, `${base}${suffix}`);
         try {
           const stat = statSync(path);
           if (!stat.isFile()) throw new Error("Saved browser state is not a file.");
@@ -265,7 +275,7 @@ export async function prepareBrowserSessionState(
           if ((error as NodeJS.ErrnoException).code === "ENOENT") return [];
           throw error;
         }
-      }).sort((a, b) => b.modified - a.modified);
+      })).sort((a, b) => b.modified - a.modified);
       const source = candidates[0];
       if (!source) return;
       try {
@@ -282,7 +292,7 @@ export async function prepareBrowserSessionState(
 }
 
 export type BrowserEngineStatus =
-  /** `managed`: the engine OMB installed (bundled or pinned), not one named by OMB_AGENT_BROWSER_PATH or found on PATH. */
+  /** `managed`: the engine FluffyBot installed (bundled or pinned), not one named by FLUFFYBOT_AGENT_BROWSER_PATH or found on PATH. */
   | { kind: "ready"; binaryPath: string; version: string; managed: boolean; warning?: string }
   | { kind: "unavailable"; reason: string; installable: boolean };
 
@@ -373,7 +383,7 @@ interface BrowserLookupOptions {
 }
 
 function packagedBrowser(options: BrowserLookupOptions) {
-  const resources = (options.env ?? process.env).OMB_RESOURCES_PATH;
+  const resources = (options.env ?? process.env).FLUFFYBOT_RESOURCES_PATH;
   if (!resources) return null;
   try {
     return browserBundlePaths(join(resolve(resources), "browser-engine"), `${options.platform ?? process.platform}-${options.arch ?? process.arch}`);
@@ -390,7 +400,7 @@ export function resolveAgentBrowserBinary(options: BrowserLookupOptions = {}): s
   const env = options.env ?? process.env;
   const platform = options.platform ?? process.platform;
   const exists = options.exists ?? existsSync;
-  const override = env.OMB_AGENT_BROWSER_PATH?.trim();
+  const override = env.FLUFFYBOT_AGENT_BROWSER_PATH?.trim();
   if (override) return resolve(override) && exists(resolve(override)) ? resolve(override) : null;
   const bundle = packagedBrowser(options);
   if (bundle && exists(bundle.directory)) return completePackage(bundle, exists) ? bundle.engine : null;
@@ -539,7 +549,7 @@ export function browserEngineStatus(options: BrowserLookupOptions = {}): Browser
     return { kind: "ready", binaryPath, version, managed, ...(warning ? { warning } : {}) };
   }
   if (bundle && (options.exists ?? existsSync)(bundle.directory)) {
-    return { kind: "unavailable", reason: "The desktop browser bundle is incomplete. Reinstall or update Dotbox to repair it.", installable: false };
+    return { kind: "unavailable", reason: "The desktop browser bundle is incomplete. Reinstall or update FluffyBot to repair it.", installable: false };
   }
   const platform = options.platform ?? process.platform;
   const arch = options.arch ?? process.arch;
@@ -578,7 +588,7 @@ export function agentBrowserIntegration(input: {
   /** The person's own Chrome: agent-browser auto-connects (DevToolsActivePort, then ports 9222/9229) or uses `cdpUrl`, which
    * comes only from workspace config, never the ambient environment. */
   attach?: { cdpUrl?: string };
-  /** The Chrome OMB prepared for the engine to start (server/browser/chrome/launcher.ts); unused when attaching. */
+  /** The Chrome FluffyBot prepared for the engine to start (server/browser/chrome/launcher.ts); unused when attaching. */
   launcher?: Record<string, string>;
   dataDir?: string;
 }): { command: string; args: string[]; env: Record<string, string> } {
@@ -597,7 +607,7 @@ export function agentBrowserIntegration(input: {
   // Headless on a displayless Linux host; an explicit AGENT_BROWSER_HEADED=0 also brings back headless a daemon that kept a headed launch config.
   const displayless = (input.platform ?? process.platform) === "linux" && !sourceEnv.DISPLAY && !sourceEnv.WAYLAND_DISPLAY;
   if (input.attach) {
-    // The person's Chrome keeps its own sign-ins: restoring or saving would copy cookies between it and OMB's store.
+    // The person's Chrome keeps its own sign-ins: restoring or saving would copy cookies between it and FluffyBot's store.
     if (input.attach.cdpUrl) env.AGENT_BROWSER_CDP = input.attach.cdpUrl;
     else env.AGENT_BROWSER_AUTO_CONNECT = "1";
     env.AGENT_BROWSER_RESTORE_SAVE = "never";
@@ -704,7 +714,7 @@ export async function clearBrowserSessionState(
   if (options.encryptionKey) env.AGENT_BROWSER_ENCRYPTION_KEY = options.encryptionKey;
   // A failed close can still autosave later, so the state stays rather than reporting a reset that comes back.
   if (!await closeBrowserSession(binaryPath, env, options.timeoutMs)) return false;
-  const bases = [`${session}-${session}`, `${browserRestoreKey(session)}-${session}`];
+  const bases = [`${browserRestoreKey(session)}-${session}`, ...earlierStateBases(session)];
   const remove = (path: string) => {
     try { unlinkSync(path); }
     catch (error) { if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error; }

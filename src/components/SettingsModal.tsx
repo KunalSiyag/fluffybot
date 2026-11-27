@@ -178,7 +178,7 @@ export const openKeyResult = (entry: KeyEntry) => entry.uses ? openKeySettings(e
 export function SettingsModal() {
   const { state, dispatch } = useStore();
   const advanced = useAdvancedMode();
-  const remoteActive = window.ogb?.remoteClient?.active === true;
+  const remoteActive = window.fluffybot?.remoteClient?.active === true;
   const requested = state.appSettingsSection;
   const section: AppSettingsSection =
     (remoteActive && !["appearance", "desktopWorkspaces"].includes(requested)) || requested === "remote"
@@ -188,17 +188,17 @@ export function SettingsModal() {
   const scrollRef = useRef<HTMLDivElement>(null);
   const searchFirst = useRef(advanced);
   const [query, setQuery] = useState("");
-  useEffect(() => window.ogb?.environments?.onOpenSettings?.(() => setQuery("")), []);
-  useEffect(() => window.ogb?.onOpenAppSettings?.(() => setQuery("")), []);
+  useEffect(() => window.fluffybot?.environments?.onOpenSettings?.(() => setQuery("")), []);
+  useEffect(() => window.fluffybot?.onOpenAppSettings?.(() => setQuery("")), []);
   const q = query.trim().toLowerCase();
   const ownerOrAdmin = useOwnerOrAdmin();
   const baseSections = SECTIONS.filter((entry) => !remoteActive || entry.id === "companion" || entry.id === "appearance" || entry.id === "desktopWorkspaces")
-    .filter((entry) => entry.id !== "desktopWorkspaces" || Boolean(window.ogb?.environments))
-    .filter((entry) => entry.id !== "organization" || Boolean(window.ogb?.organization)).filter((entry) => entry.id !== "import" || Boolean(window.ogb))
-    .filter((entry) => entry.id !== "cloudAccount" || Boolean(window.ogb?.cloudAccount || (window.ogb?.cloudPlan && state.config?.cloudHome === true)))
+    .filter((entry) => entry.id !== "desktopWorkspaces" || Boolean(window.fluffybot?.environments))
+    .filter((entry) => entry.id !== "organization" || Boolean(window.fluffybot?.organization)).filter((entry) => entry.id !== "import" || Boolean(window.fluffybot))
+    .filter((entry) => entry.id !== "cloudAccount" || Boolean(window.fluffybot?.cloudAccount || (window.fluffybot?.cloudPlan && state.config?.cloudHome === true)))
     .filter((entry) => entry.id !== "workspaces" || workspacesAvailable(state.config))
-    .filter((entry) => entry.id !== "people" || (!window.ogb && state.config?.cloudHome !== true))
-    .filter((entry) => entry.id !== "activity" || (!window.ogb && ownerOrAdmin === true))
+    .filter((entry) => entry.id !== "people" || (!window.fluffybot && state.config?.cloudHome !== true))
+    .filter((entry) => entry.id !== "activity" || (!window.fluffybot && ownerOrAdmin === true))
     .filter((entry) => entry.id !== "botAccess" || (Boolean(state.config?.team) && ownerOrAdmin === true));
   const availableSections = baseSections.filter((entry) => entry.id !== "skills" || skillsLibraryEnabled(state.config));
   const visibleSections = availableSections.filter((entry) => sectionMatches(entry, q));
@@ -323,9 +323,9 @@ export function SettingsModal() {
       case "desktopWorkspaces":
         return <ConnectedWorkspacesSettings />;
       case "organization":
-        return window.ogb?.organization && !remoteActive ? <OrganizationSettings /> : null;
+        return window.fluffybot?.organization && !remoteActive ? <OrganizationSettings /> : null;
       case "cloudAccount":
-        return (window.ogb?.cloudAccount || (window.ogb?.cloudPlan && state.config?.cloudHome === true)) && !remoteActive
+        return (window.fluffybot?.cloudAccount || (window.fluffybot?.cloudPlan && state.config?.cloudHome === true)) && !remoteActive
           ? <CloudAccountSettings linkRequest={state.appSettingsCloudLink} cloudHome={state.config?.cloudHome === true} teamHome={state.config?.team}
             onConnectPhone={() => dispatch(phonePairingSettingsAction())} onAddCloud={advanced ? () => dispatch({ type: "openCloudAdd", source: "app_settings" }) : undefined}
             onSignIn={() => dispatch({ type: "openCloudAdd", source: "app_settings", signIn: true })} />

@@ -26,15 +26,15 @@ import {
 
 const service: ServiceInfo = {
   name: "Milind's computer",
-  type: "_openmausbot._tcp",
+  type: "_fluffybot._tcp",
   port: 8800,
-  host: "openmausbot-1a2b3c4d.local",
+  host: "fluffybot-1a2b3c4d.local",
   addresses: ["192.168.1.42"],
   txt: ["v=1", "name=Milind's computer"],
 };
 
-const INSTANCE = "Milind's computer._openmausbot._tcp.local";
-const SERVICE_NAME = "_openmausbot._tcp.local";
+const INSTANCE = "Milind's computer._fluffybot._tcp.local";
+const SERVICE_NAME = "_fluffybot._tcp.local";
 
 function query(name: string, type: number, opts: { id?: number; unicast?: boolean } = {}): Buffer {
   const header = Buffer.alloc(12);
@@ -224,6 +224,23 @@ describe("answersFor", () => {
     expect(ask(SERVICE_NAME.toUpperCase(), TYPE.PTR).answers).toHaveLength(1);
   });
 
+  it("is found under the service type older apps browse for too, as one instance on one host", () => {
+    const both: ServiceInfo = { ...service, alsoTypes: ["_openmausbot._tcp"] };
+    const askBoth = (name: string, type: number) => answersFor(decodeMessage(query(name, type))!, both);
+    const older = askBoth("_openmausbot._tcp.local", TYPE.PTR);
+    expect(older.answers).toEqual([{ name: "_openmausbot._tcp.local", type: TYPE.PTR, data: "Milind's computer._openmausbot._tcp.local" }]);
+    expect(older.additionals).toEqual(expect.arrayContaining([
+      { name: "Milind's computer._openmausbot._tcp.local", type: TYPE.SRV, data: { port: 8800, target: service.host } },
+      { name: service.host, type: TYPE.A, data: "192.168.1.42" },
+    ]));
+    expect(askBoth(SERVICE_NAME, TYPE.PTR).answers[0]).toMatchObject({ data: INSTANCE });
+    expect(askBoth(SERVICE_ENUMERATION, TYPE.PTR).answers.map((record) => record.data)).toEqual([SERVICE_NAME, "_openmausbot._tcp.local"]);
+    expect(askBoth(service.host, TYPE.A).answers).toHaveLength(1);
+    const announced = announcement(both);
+    expect(announced.filter((record) => record.type === TYPE.PTR).map((record) => record.name)).toEqual([SERVICE_NAME, "_openmausbot._tcp.local"]);
+    expect(announced.filter((record) => record.type === TYPE.A)).toHaveLength(1);
+  });
+
   it("stays silent about anything that is not ours", () => {
     expect(ask("_ssh._tcp.local", TYPE.PTR).answers).toEqual([]);
     expect(ask("someone-else.local", TYPE.A).answers).toEqual([]);
@@ -238,13 +255,13 @@ describe("naming", () => {
     expect(dnsLabel("Dr. Smith's computer")).toBe("Dr  Smith's computer");
     expect(dnsLabel("x".repeat(200)).length).toBeLessThanOrEqual(63);
     expect(Buffer.byteLength(dnsLabel("é".repeat(60)), "utf8")).toBeLessThanOrEqual(63);
-    expect(dnsLabel("")).toBe("Dotbox");
-    expect(dnsLabel("   ")).toBe("Dotbox");
+    expect(dnsLabel("")).toBe("FluffyBot");
+    expect(dnsLabel("   ")).toBe("FluffyBot");
   });
 
   it("claims a host name the system responder will not fight us for", () => {
     const name = defaultHostName("Milinds-MacBook-Pro");
-    expect(name).toMatch(/^openmausbot-[0-9a-f]{8}\.local$/);
+    expect(name).toMatch(/^fluffybot-[0-9a-f]{8}\.local$/);
     expect(defaultHostName("Milinds-MacBook-Pro")).toBe(name);
     expect(defaultHostName("another-machine")).not.toBe(name);
     expect(name).not.toContain("Milinds-MacBook-Pro");

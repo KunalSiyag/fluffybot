@@ -2,7 +2,11 @@
 import { existsSync } from "node:fs";
 import { join, sep } from "node:path";
 
-export const LATEST_RELEASE_URL = "https://api.github.com/repos/milind-soni/OpenMausBot/releases/latest";
+/** A GitHub "latest release" API address for this product's own releases. Without one the server never asks anyone. */
+export function releaseFeed(env: NodeJS.ProcessEnv = process.env): string | undefined {
+  const feed = env.FLUFFYBOT_RELEASE_FEED?.trim();
+  return feed && /^https:\/\/api\.github\.com\/repos\/[\w.-]+\/[\w.-]+\/releases\/latest$/.test(feed) ? feed : undefined;
+}
 const CACHE_MS = 60 * 60_000;
 
 /** "managed" is a hosted or Cloud server that is updated for its owner. */
@@ -10,9 +14,8 @@ export type InstallKind = "desktop" | "managed" | "docker" | "podman" | "npm" | 
 
 /** As docs/self-hosting.md and deploy/podman/README.md give them. */
 export const UPDATE_COMMANDS: Partial<Record<InstallKind, { command: string; restart: boolean }>> = {
-  docker: { command: "docker compose pull omb && docker compose up -d", restart: false },
+  docker: { command: "docker compose pull fluffybot && docker compose up -d", restart: false },
   podman: { command: "git pull && cd deploy/podman && PODMAN_COMPOSE_PROVIDER=podman-compose podman compose --env-file .env -f compose.yaml up -d --build", restart: false },
-  npm: { command: "npm install -g openmausbot@latest", restart: true },
   git: { command: "git pull && pnpm install", restart: true },
 };
 
@@ -73,6 +76,7 @@ export interface UpdateCheck {
 export function createUpdateChecker(options: {
   current: string;
   install: InstallKind;
+  feed: string | undefined;
   fetch?: typeof fetch;
   now?: () => number;
 }) {
@@ -88,12 +92,13 @@ export function createUpdateChecker(options: {
   });
 
   return async function check(): Promise<UpdateCheck> {
-    if (options.install === "desktop" || options.install === "managed") return base();
+    const feed = options.feed;
+    if (!feed || options.install === "desktop" || options.install === "managed") return base();
     if (cached && now() - cached.at < CACHE_MS) return cached.result;
     inflight ??= (async () => {
       try {
-        const response = await fetchRelease(LATEST_RELEASE_URL, {
-          headers: { accept: "application/vnd.github+json", "user-agent": "openmausbot-update-check" },
+        const response = await fetchRelease(feed, {
+          headers: { accept: "application/vnd.github+json", "user-agent": "fluffybot-update-check" },
           signal: AbortSignal.timeout(8_000),
         });
         if (!response.ok) throw new Error(`GitHub answered ${response.status}`);

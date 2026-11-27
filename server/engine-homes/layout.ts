@@ -2,9 +2,10 @@
 // that audience's turn gets as HOME, so a conversation's transcript and session files never sit where another audience's
 // turn can list them. Only the engines' sign-ins are the team's, reached from every audience's home (sign-ins.ts).
 import { createHash } from "node:crypto";
-import { readdirSync } from "node:fs";
+import { existsSync, readdirSync, renameSync } from "node:fs";
 import { isAbsolute, join, relative, resolve } from "node:path";
 
+import { LEGACY_MOVED_FOLDERS } from "../../shared/legacy-names.ts";
 import type { Audience } from "../audience.ts";
 import { under } from "../bot-box/plan.ts";
 import { audienceBrowserSuffix } from "../browser/audience.ts";
@@ -13,7 +14,21 @@ export const ENGINE_HOMES_DIR = "engine-homes";
 /** Unmatched engine state from before the split; nothing serves it, no box binds it, and it is deleted after HELD_DAYS. */
 export const HELD_DIR = ".held";
 export const HELD_DAYS = 30;
-const MOVED_FOLDERS = ".omb-folders";
+const MOVED_FOLDERS = ".fluffybot-folders";
+
+/** Gives each engine home's moved-folders folder, made under an earlier name, its current one. */
+export function adoptLegacyMovedFolders(dataDir: string): void {
+  for (const home of audienceHomes(dataDir)) {
+    const current = join(home, MOVED_FOLDERS);
+    for (const name of LEGACY_MOVED_FOLDERS) {
+      if (existsSync(current)) break;
+      try {
+        renameSync(join(home, name), current);
+      } catch {
+      }
+    }
+  }
+}
 
 /** `team`, `room-<16 hex>` or `member-<16 hex>`: the browsers' keys, short enough for a socket path inside the home. */
 export function audienceHomeKey(audience: Audience): string {

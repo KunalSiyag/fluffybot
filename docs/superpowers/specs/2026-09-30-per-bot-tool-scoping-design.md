@@ -1,7 +1,5 @@
 # Per-bot tool selection for local models
 
-Design for [#2047](https://github.com/milind-soni/OpenMausBot/issues/2047).
-
 ## Purpose and acceptance
 
 A Pi or Grok CLI bot using a local model should receive only the tools its
@@ -34,9 +32,7 @@ completion or closing the issue.
 
 ## Current evidence
 
-- Upstream base: `90ffde779f787617d5d7b571e8c06646d09d7eb2`.
-- Issue #2047 is open. No active overlapping implementation was found in
-  the open-PR search on 2026-09-30. Recheck before publishing.
+- Base commit: `90ffde779f787617d5d7b571e8c06646d09d7eb2`.
 - Pi's adapter assembles the built-in MCP descriptors but omits
   `integrations.custom`; its extension registers every listed tool.
 - Grok CLI mounts custom servers through ACP. Its native selection must
@@ -217,7 +213,7 @@ paths, not completed support for the proposed setting:
 
 | Adapter(s) | Existing tool path | Required selection boundary |
 | --- | --- | --- |
-| Pi | RPC CLI plus the OMB MCP extension | Active native/package tools, native call hook, filtered custom and built-in MCP registration and execution |
+| Pi | RPC CLI plus the FluffyBot MCP extension | Active native/package tools, native call hook, filtered custom and built-in MCP registration and execution |
 | Grok CLI | ACP core plus Grok session/model configuration | Verified ACP native filter, fresh/resumed session checks, scoped MCP descriptors and calls |
 | OpenAI compatible, Grok API, Mistral, MiniMax | Shared `openai-chat.ts` executor | Filter definitions before provider serialization, including the executor's question tool and leased cloud-computer tools; check calls before approval/execution |
 | Claude | Per-process CLI native `tools` / `disallowedTools`, MCP configuration and permission callbacks | Intersect owner, instance, guest, and bot restrictions; filter all mounted MCP transports; reject excluded native calls |

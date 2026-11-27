@@ -1,6 +1,6 @@
 {
   "$schema": "../../node_modules/wrangler/config-schema.json",
-  "name": "openmausbot-control-plane",
+  "name": "fluffybot-control-plane",
   "main": "src/index.ts",
   "account_id": "0c92969a82eb9e173b013a7e7a02333d",
   "compatibility_date": "2026-08-25",
@@ -52,17 +52,17 @@
     // them equal to Cloudflare's real quotas. They never refuse an
     // allocation on their own. The openmausbot.com zone is on Pro: 3,500
     // DNS records.
-    "OMB_TUNNEL_LIMIT": "1000",
-    "OMB_DNS_RECORD_LIMIT": "3500",
+    "FLUFFYBOT_TUNNEL_LIMIT": "1000",
+    "FLUFFYBOT_DNS_RECORD_LIMIT": "3500",
     // "on" marks idle tunnels for cleanup; "observe" only logs candidates.
-    "OMB_TUNNEL_RECLAIM": "on",
+    "FLUFFYBOT_TUNNEL_RECLAIM": "on",
     // Days a tunnel must have been offline (and its installation quiet)
     // before reclaim (minimum 3). Never-connected tunnels use a fixed two days.
     // A reclaimed installation gets its same hostname back when it returns.
-    "OMB_TUNNEL_OFFLINE_RECLAIM_DAYS": "3",
+    "FLUFFYBOT_TUNNEL_OFFLINE_RECLAIM_DAYS": "3",
     // Cleanup rows per five-minute cron run. 20 needs Workers Paid; use 4 on
     // Workers Free (50 subrequests per invocation).
-    "OMB_CLEANUP_SWEEP_LIMIT": "20",
+    "FLUFFYBOT_CLEANUP_SWEEP_LIMIT": "20",
     // HighLevel OAuth relay (README "HighLevel OAuth relay"). The client id
     // is public (it is in the authorization URL); the secret is
     // HIGHLEVEL_CLIENT_SECRET, set with `wrangler secret put` and deliberately
@@ -79,7 +79,7 @@
   "d1_databases": [
     {
       "binding": "DB",
-      "database_name": "openmausbot-control-plane",
+      "database_name": "fluffybot-control-plane",
       "database_id": "8a7c34ed-5428-4ae2-8722-fef2fe9bf160",
       "migrations_dir": "migrations"
     }

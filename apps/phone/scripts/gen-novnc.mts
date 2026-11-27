@@ -39,7 +39,7 @@ const result = await build({
   stdin: {
     contents: `import RFB from "@novnc/novnc";\nimport { startViewer } from ${JSON.stringify(viewerEntry)};\nstartViewer(RFB);\n`,
     resolveDir: repo,
-    sourcefile: "dotbox-viewer.ts",
+    sourcefile: "fluffybot-viewer.ts",
     loader: "ts",
   },
   bundle: true,

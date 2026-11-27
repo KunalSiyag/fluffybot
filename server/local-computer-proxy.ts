@@ -1,16 +1,17 @@
 // The descriptor and turn token travel in environment variables, never argv or logs.
+import "./legacy-env.ts";
 import { runMcpBridge } from "./mcp-bridge.ts";
 import { augmentedPath } from "./env-path.ts";
 import { localComputerCallQuery, localComputerRelay, localComputerResultLine } from "./local-computer-guidance.ts";
 import { journalUrl } from "./saved-steps/journal-tap.ts";
 
 const {
-  OMB_CUA_COMMAND: command,
-  OMB_CUA_ARGS: encodedArgs,
-  OMB_CUA_PLATFORM: platform,
-  OMB_CONTROL_URL: url,
-  OMB_CONTROL_TOKEN: token,
-  OMB_COMPUTER_JOURNAL: journal,
+  FLUFFYBOT_CUA_COMMAND: command,
+  FLUFFYBOT_CUA_ARGS: encodedArgs,
+  FLUFFYBOT_CUA_PLATFORM: platform,
+  FLUFFYBOT_CONTROL_URL: url,
+  FLUFFYBOT_CONTROL_TOKEN: token,
+  FLUFFYBOT_COMPUTER_JOURNAL: journal,
   ...childEnv
 } = process.env;
 

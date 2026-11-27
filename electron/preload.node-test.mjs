@@ -6,7 +6,7 @@ import { createRequire } from "node:module";
 const require = createRequire(import.meta.url);
 
 const listeners = new Map();
-const exposed = { name: null, api: null };
+const exposed = { name: null, api: null, all: new Map() };
 const invocations = [];
 const fakeIpcRenderer = {
   on: (channel, handler) => {
@@ -23,6 +23,8 @@ const fakeElectron = {
   ipcRenderer: fakeIpcRenderer,
   contextBridge: {
     exposeInMainWorld: (name, api) => {
+      exposed.all.set(name, api);
+      if (exposed.name !== null) return;
       exposed.name = name;
       exposed.api = api;
     },
@@ -44,10 +46,16 @@ const emit = (channel, ...args) => {
 };
 const subscriberCount = (channel) => listeners.get(channel)?.size ?? 0;
 
-test("exposes the full local-shell bridge on window.ogb", () => {
-  assert.equal(exposed.name, "ogb");
+test("exposes the full local-shell bridge on window.fluffybot", () => {
+  assert.equal(exposed.name, "fluffybot");
   assert.equal(typeof exposed.api, "object");
   assert.equal(typeof exposed.api.onOpenAppSettings, "function");
+});
+
+test("pages served by older boxes find the same bridge as window.ogb", async () => {
+  const { LEGACY_DESKTOP_BRIDGE_NAMES } = await import("./legacy-names.generated.mjs");
+  assert.deepEqual([...exposed.all.keys()], ["fluffybot", ...LEGACY_DESKTOP_BRIDGE_NAMES]);
+  assert.equal(exposed.all.get("ogb"), exposed.api);
 });
 
 test("desktopNotices keeps shown() for a Cloud page on an older release, and asks main nothing", async () => {
@@ -146,7 +154,7 @@ test("native Settings requests accept only the fixed organisation section, Cloud
   emit("app:open-settings", "cloud-settings");
   emit("app:open-settings", "https://other.example");
   emit("app:open-settings", "cloudAccount");
-  emit("app:open-settings", "openmausbot://cloud");
+  emit("app:open-settings", "fluffybot://cloud");
   emit("app:open-settings", { section: "organization", url: "https://other.example" });
   emit("app:open-settings", ["cloud"]);
   assert.deepEqual(calls, ["organization", "cloud", "cloud-settings", undefined, undefined, undefined, undefined, undefined]);

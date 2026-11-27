@@ -9,5 +9,5 @@ export interface GmiSignInDeps {
   timeoutMs?: number;
 }
 
-export function discoverDotboxEndpoint(key: string, deps?: GmiSignInDeps): Promise<string>;
+export function discoverFluffyBotEndpoint(key: string, deps?: GmiSignInDeps): Promise<string>;
 export function gmiPairingLink(key: string, deps?: GmiSignInDeps): Promise<string>;

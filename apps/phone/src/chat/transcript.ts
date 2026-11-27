@@ -1,7 +1,7 @@
 import type { LiveThread, Thought } from "../live";
 import { splitAttachedTags, type AttachedRef } from "../markdown/parse";
 import { messageTime } from "../time";
-import type { Message } from "../types";
+import type { Message, TurnRecovery } from "../types";
 
 export interface Speaker { botId: string; name: string; color: string }
 
@@ -11,14 +11,14 @@ export type ChatItem =
   | { kind: "card"; id: string; message: Message; speaker?: Speaker }
   | { kind: "work"; id: string; steps: Message[]; running: boolean; durationMs: number | null; speaker?: Speaker }
   | { kind: "goal"; id: string; message: Message }
-  | { kind: "notice"; id: string; tone: "error" | "muted"; text: string }
+  | { kind: "notice"; id: string; tone: "error" | "muted"; text: string; recovery?: TurnRecovery }
   | { kind: "thought"; id: string; thought: Thought; thinking: boolean }
   | { kind: "streaming"; id: string; text: string; speaker?: Speaker }
   | { kind: "divider"; id: string; text: string };
 
 const STATUS_PREFIXES = ["notice:", "recovery:", "stopped:", "retrying"];
 
-function noticeText(message: Message): { tone: "error" | "muted"; text: string } | null {
+function noticeText(message: Message): { tone: "error" | "muted"; text: string; recovery?: TurnRecovery } | null {
   const tool = message.tool;
   if (!tool) return null;
   if (tool.name.startsWith("error:")) {
@@ -28,7 +28,8 @@ function noticeText(message: Message): { tone: "error" | "muted"; text: string }
   if (!prefix) return null;
   const rest = tool.name.slice(prefix.length).replace(/^[\s—:-]+/, "").trim();
   if (prefix === "stopped:") return { tone: "muted", text: tool.label || tool.summary || "Stopped" };
-  return { tone: "muted", text: tool.label || tool.summary || rest || "Notice" };
+  const text = tool.label || tool.summary || rest || "Notice";
+  return tool.recovery ? { tone: "muted", text, recovery: tool.recovery } : { tone: "muted", text };
 }
 
 export function buildTranscript(messages: Message[], live: LiveThread, liveSpeaker?: Speaker): ChatItem[] {
@@ -91,7 +92,10 @@ export function buildTranscript(messages: Message[], live: LiveThread, liveSpeak
     }
     closeGroup(at);
     maybeThought(message);
-    if (message.kind === "options" && message.card) {
+    if ((message.kind === "options" && message.card)
+      || (message.kind === "connector" && message.connector)
+      || (message.kind === "secret" && message.secret)
+      || (message.kind === "signin" && message.signIn)) {
       items.push({ kind: "card", id: message.id, message, speaker: label(message) });
     } else if (message.kind === "goal.run" && message.goalRun) {
       items.push({ kind: "goal", id: message.id, message });

@@ -50,7 +50,7 @@ function entry(packageId: string, rel: { document: any; bytes: string; sha256: s
 }
 
 function catalog(packages: unknown[], extra: Record<string, unknown> = {}) {
-  return { format: "openmaus.org-library", version: 1, libraryVersion: 3, organization: { id: ORG, name: "Customer Co" }, packages, ...extra };
+  return { format: "fluffybot.org-library", version: 1, libraryVersion: 3, organization: { id: ORG, name: "Customer Co" }, packages, ...extra };
 }
 
 function relay(body: unknown, overrides: Record<string, unknown> = {}) {
@@ -59,7 +59,7 @@ function relay(body: unknown, overrides: Record<string, unknown> = {}) {
 }
 
 function snapshot(): string {
-  const copy = mkdtempSync(join(tmpdir(), "omb-org-library-crash-"));
+  const copy = mkdtempSync(join(tmpdir(), "fluffybot-org-library-crash-"));
   homes.push(copy);
   cpSync(home, copy, { recursive: true });
   return copy;
@@ -70,13 +70,13 @@ async function installation(from?: string) {
     (await import("./message-db.ts")).closeMessageDb();
     home = from;
   } else {
-    home = mkdtempSync(join(tmpdir(), "omb-org-library-"));
+    home = mkdtempSync(join(tmpdir(), "fluffybot-org-library-"));
     homes.push(home);
   }
   vi.resetModules();
   vi.stubEnv("HOME", home);
   vi.stubEnv("USERPROFILE", home);
-  vi.stubEnv("OMB_DATA_DIR", join(home, ".openmausbot"));
+  vi.stubEnv("FLUFFYBOT_DATA_DIR", join(home, ".fluffybot"));
   const { Store } = await import("./store.ts");
   const { RoutineManager } = await import("./routines.ts");
   const skills = await import("./skills.ts");
@@ -136,6 +136,22 @@ afterEach(async () => {
 });
 
 describe("the catalog", () => {
+  it("adds a release an earlier Admin published under openmaus ids, checked against its bytes as they arrived", async () => {
+    const app = await installation();
+    const library = app.open();
+    const team = release("full-team.v2.json", (document) => { document.format = "openmaus.package"; });
+    expect(team.bytes).toContain('"format":"openmaus.package"');
+    app.writeBlob(team.bytes);
+    const earlier = catalog([entry(TEAM_ID, team)], { format: "openmaus.org-library" });
+    expect(app.parseOrgLibraryCatalog(earlier)?.format).toBe("fluffybot.org-library");
+    library.applyRelay(relay(earlier));
+    await library.settled();
+    expect(library.list().packages[0]).toMatchObject({ blob: "ready", installed: null });
+    const outcome = library.add(TEAM_ID, app.importDeps);
+    if (!outcome.ok || outcome.value.alreadyAdded) throw new Error(JSON.stringify(outcome));
+    expect(outcome.value.result.bots.map((bot) => app.store.bot(bot.id)!.installedPackage!.sha256)).toEqual([team.sha256, team.sha256, team.sha256]);
+  });
+
   it("ignores unknown fields, drops a bad entry, and refuses a bad envelope", async () => {
     const app = await installation();
     const team = release("full-team.v2.json");
@@ -178,7 +194,7 @@ describe("the catalog", () => {
     await library.settled();
     const readBlob = vi.spyOn(library, "readBlob");
     expect(library.list().packages[0]).toMatchObject({ blob: "unsupported", installed: null });
-    expect(library.add(TEAM_ID, app.importDeps)).toMatchObject({ ok: false, status: 409, code: "newer_app_required", error: "Update Dotbox to add this package." });
+    expect(library.add(TEAM_ID, app.importDeps)).toMatchObject({ ok: false, status: 409, code: "newer_app_required", error: "Update FluffyBot to add this package." });
     expect(readBlob).not.toHaveBeenCalled();
     expect(app.store.bots).toHaveLength(0);
   });
@@ -238,7 +254,7 @@ describe("the relay", () => {
     expect(existsSync(app.statePath)).toBe(false);
     await library.settled();
     expect(Date.now() - started).toBeLessThan(15_000);
-    expect(app.posted).toEqual([{ type: "openmausbot:managed-library-state", digest: sha(JSON.stringify(body)), packages: [] }]);
+    expect(app.posted).toEqual([{ type: "fluffybot:managed-library-state", digest: sha(JSON.stringify(body)), packages: [] }]);
     expect(app.readState()).toMatchObject({ version: 1, source: { adminOrigin: ADMIN, organizationId: ORG }, appliedDigest: sha(JSON.stringify(body)), installs: {} });
   });
 });

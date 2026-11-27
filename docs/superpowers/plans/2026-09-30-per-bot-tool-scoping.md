@@ -21,8 +21,8 @@
 - No new runtime dependency, branding change, generated `dist-server` edits, or release changes.
 - Node 24 and portable process launching; no shell commands in production process launches.
 - All verification uses disposable fixtures and explicit isolated targets.
-- Leave other projects and live OpenMausBot data untouched.
-- No new upstream submission until behavior and validation are reviewable; never merge.
+- Leave other projects and live FluffyBot data untouched.
+- No submission until behavior and validation are reviewable; never merge.
 
 ## Review Focus
 
@@ -66,7 +66,7 @@
 
 **Files:** Modify `server/mcp-gate.ts`, `server/mcp-gate.test.ts`, `server/mcp-gate-config.ts`; create `server/mcp-gate-config.test.ts`.
 
-**Consumes:** Task 1 parser/matcher. **Produces:** `gateServer` accepts optional scope; private `OMB_GATE_TOOL_SCOPE` config enforces lists and calls even at budget zero.
+**Consumes:** Task 1 parser/matcher. **Produces:** `gateServer` accepts optional scope; private `FLUFFYBOT_GATE_TOOL_SCOPE` config enforces lists and calls even at budget zero.
 
 - [x] Add real-process tests with two tools and an upstream call log: filtered paginated discovery, allowed execution, no blocked execution marker, malformed scope exit before upstream startup, malformed frames fail closed, legacy pass-through, budget-zero enforcement, typed request-ID correlation and scope env not leaked upstream.
 - [x] Run the two gate test files; expect behavioral failures on current code.
@@ -148,7 +148,7 @@
 - [x] Run focused tests and locale generation/check; capture after screenshots and verify persisted state in the real fixture.
 - [x] Commit UI, docs and screenshots needed for review.
 
-### Task 9: Live model proof and upstream submission
+### Task 9: Live model proof and submission
 
 **Files:** Verification scripts/docs, PR body and external screenshots; no unrelated source changes.
 
@@ -160,13 +160,8 @@
 - [x] Recheck issue and overlapping PRs, then open the authorized draft PR with screenshots, exact checks and live-device/model evidence.
 - [x] Attach every created PR to this Codex task; report its URL, validation and remaining limitations. Never merge.
 
-Submitted drafts: [tool selection #2101](https://github.com/milind-soni/OpenMausBot/pull/2101)
-and [Windows fixture cleanup #2100](https://github.com/milind-soni/OpenMausBot/pull/2100).
-The feature diff excludes its CI prerequisites, maintainer PR #2088 and the
-separate cleanup PR. The full composed fork run passed all 26 selected checks;
-the [verification record](../../verification/tool-selection.md#completed-contribution-checks)
-identifies the tested commits and the local suite's limits.
-
-Maintainer agreement on the approach and engine support boundary, prerequisite
-merges, and green upstream CI on the clean feature branch remain required before
-presenting the draft as merge ready. No whole-issue closure or merge is claimed.
+The work was submitted as two changes: tool selection, and a Windows fixture
+cleanup. The feature diff excludes its CI prerequisites and the separate
+cleanup. The
+[verification record](../../verification/tool-selection.md#required-repository-checks-and-limits)
+lists the required checks and the local suite's limits.

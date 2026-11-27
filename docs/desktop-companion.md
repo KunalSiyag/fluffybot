@@ -1,6 +1,6 @@
 # Desktop-to-desktop companion mode
 
-Every OpenMausBot desktop build can play either role:
+Every FluffyBot desktop build can play either role:
 
 - **Host mode** is the normal app. It owns the agents, conversations, credentials, routines, and computers.
 - **Client mode** controls a paired host through the same authenticated, default-deny companion API used by the phone app.
@@ -23,10 +23,12 @@ below. The two connection types intentionally do not share credentials.
 2. Open a pairing window so the host displays a six-digit code.
 3. On the client, open **Settings → Remote access → Connect to another computer**
    and choose **Desktop companion**.
-4. Enter the host's managed companion address (`https://c-….openmausbot.com` or `https://c-….mausbot.si`) and the six-digit code.
+4. Enter the host's managed companion address (`https://c-` and 32 hexadecimal characters, under the tunnel service's domain) and the six-digit code.
 5. Choose **Pair and switch to client mode**. The client restarts and opens the host's bot UI.
 
-The HTTPS address uses the host's managed outbound tunnel. TLS is verified by the operating system, and the client does not need Tailscale. HTTPS is intentionally restricted to the names OpenMausBot issues (`c-` and 32 hexadecimal characters under `openmausbot.com` or `mausbot.si`) so a typo, or any other host in those domains, cannot receive the pairing code or a paired-device token. Desktop releases up to 0.1.103 accept only `openmausbot.com` names; update the client to pair with a host whose address is on `mausbot.si`, or pair over Tailscale.
+The HTTPS address uses the host's managed outbound tunnel. TLS is verified by the operating system, and the client does not need Tailscale. HTTPS is intentionally restricted to the managed names in `MANAGED_COMPANION_HOSTNAME` (`electron/desktop-companion-client.mjs`: `c-` and 32 hexadecimal characters under the tunnel service's domains) so a typo, or any other host in those domains, cannot receive the pairing code or a paired-device token.
+
+The managed tunnel needs an account service (`cloudflare/control-plane`). FluffyBot runs none (`FLUFFYBOT_CONTROL_PLANE_URL` is unset), and that list does not yet name a FluffyBot tunnel domain, so pair over Tailscale.
 
 ## Pair over Tailscale
 

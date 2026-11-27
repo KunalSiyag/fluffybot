@@ -1,16 +1,27 @@
-// Many client workspaces on one Linux server, each its own OS user and `openmausbot@<slug>` service. This module only plans:
+// Many client workspaces on one Linux server, each its own OS user and `fluffybot@<slug>` service. This module only plans:
 // it renders files and fixed argument lists as steps, and never builds a shell command string.
 import { posix } from "node:path";
+
+import { LEGACY_FLEET_CADDY_DIR, LEGACY_FLEET_ENV_PREFIX, LEGACY_FLEET_USER_PREFIX, LEGACY_HOST_ID } from "../shared/legacy-names.ts";
+import { CLI_NAME } from "./cli-name.ts";
 
 const { join } = posix;
 
 /** A workspace name: DNS label and Unix user suffix at once. */
 export const FLEET_SLUG = /^[a-z][a-z0-9-]{1,30}$/;
-export const FLEET_USER_PREFIX = "omb-";
+export const FLEET_USER_PREFIX = "fluffybot-";
 export const FLEET_FIRST_PORT = 8810;
 export const FLEET_PORT_STRIDE = 10;
 
 export interface FleetLayout {
+  /** Names the fleet's units (`<service>@<slug>.service`, `<service>-fence.service`), runtime folder and nft table. */
+  service: string;
+  /** Starts each workspace's Unix account. */
+  userPrefix: string;
+  /** Starts the settings in each workspace's instance file and the template unit. */
+  envPrefix: string;
+  /** Each workspace's data folder in its home. */
+  dataFolder: string;
   etcDir: string;
   registryFile: string;
   instancesDir: string;
@@ -26,38 +37,73 @@ export interface FleetLayout {
 }
 
 export function fleetLayout(root = "/"): FleetLayout {
+  return layoutNamed(root, { service: "fluffybot", userPrefix: FLEET_USER_PREFIX, envPrefix: "FLUFFYBOT_", dataFolder: ".fluffybot", caddyDir: "fluffybot.d" });
+}
+
+/** A fleet an older install set up, which keeps running under the names it was created with. */
+export function earlierFleetLayout(root = "/"): FleetLayout {
+  return layoutNamed(root, {
+    service: LEGACY_HOST_ID, userPrefix: LEGACY_FLEET_USER_PREFIX, envPrefix: LEGACY_FLEET_ENV_PREFIX, dataFolder: `.${LEGACY_HOST_ID}`, caddyDir: LEGACY_FLEET_CADDY_DIR,
+  });
+}
+
+/** This server's fleet: the current layout, or an older install's when only that one has a registry. */
+export function resolveFleetLayout(root: string, exists: (path: string) => boolean): FleetLayout {
+  const current = fleetLayout(root);
+  const earlier = earlierFleetLayout(root);
+  return !exists(current.registryFile) && exists(earlier.registryFile) ? earlier : current;
+}
+
+function layoutNamed(root: string, names: { service: string; userPrefix: string; envPrefix: string; dataFolder: string; caddyDir: string }): FleetLayout {
   const at = (...parts: string[]) => join(root, ...parts);
+  const { service } = names;
   return {
-    etcDir: at("etc", "openmausbot"),
-    registryFile: at("etc", "openmausbot", "fleet.json"),
-    instancesDir: at("etc", "openmausbot", "instances"),
-    unitFile: at("etc", "systemd", "system", "openmausbot@.service"),
-    fenceFile: at("etc", "openmausbot", "fence.nft"),
-    fenceUnitFile: at("etc", "systemd", "system", "openmausbot-fence.service"),
-    caddyDir: at("etc", "caddy", "omb.d"),
+    service,
+    userPrefix: names.userPrefix,
+    envPrefix: names.envPrefix,
+    dataFolder: names.dataFolder,
+    etcDir: at("etc", service),
+    registryFile: at("etc", service, "fleet.json"),
+    instancesDir: at("etc", service, "instances"),
+    unitFile: at("etc", "systemd", "system", `${service}@.service`),
+    fenceFile: at("etc", service, "fence.nft"),
+    fenceUnitFile: at("etc", "systemd", "system", `${service}-fence.service`),
+    caddyDir: at("etc", "caddy", names.caddyDir),
     caddyfile: at("etc", "caddy", "Caddyfile"),
-    homesDir: at("var", "lib", "openmausbot"),
-    agentUnitFile: at("etc", "systemd", "system", "openmausbot-fleet.service"),
-    socketPath: at("run", "openmausbot", "fleet.sock"),
-    auditFile: at("var", "log", "openmausbot", "fleet.jsonl"),
+    homesDir: at("var", "lib", service),
+    agentUnitFile: at("etc", "systemd", "system", `${service}-fleet.service`),
+    socketPath: at("run", service, "fleet.sock"),
+    auditFile: at("var", "log", service, "fleet.jsonl"),
   };
 }
+
+/** A workspace's systemd unit. */
+export function workspaceUnit(layout: FleetLayout, slug: string): string {
+  return `${layout.service}@${slug}.service`;
+}
+
+/** A workspace's drop-in folder, beside the template unit. */
+export function workspaceDropIn(layout: FleetLayout, slug: string): string {
+  return join(layout.unitFile.slice(0, layout.unitFile.lastIndexOf("/")), `${workspaceUnit(layout, slug)}.d`);
+}
+
+const unitName = (path: string) => path.slice(path.lastIndexOf("/") + 1);
 
 /** The agent: root, one socket, reachable by the operator's user only. */
 export function agentUnit(spec: { node: string; script: string; operator: string; layout?: FleetLayout }): string {
   const layout = spec.layout ?? fleetLayout();
   const strip = spec.script.endsWith(".ts") ? " --experimental-strip-types" : "";
   return [
-    "# Written by `openmausbot fleet init`. The operator workspace creates and manages workspaces through this.",
+    `# Written by \`${CLI_NAME} fleet init\`. The operator workspace creates and manages workspaces through this.`,
     "[Unit]",
-    "Description=Dotbox fleet agent",
+    "Description=FluffyBot fleet agent",
     "After=network-online.target",
     "Wants=network-online.target",
     "",
     "[Service]",
     "Type=simple",
     `ExecStart=${spec.node}${strip} ${spec.script} fleet agent --socket ${layout.socketPath} --group ${spec.operator}`,
-    "RuntimeDirectory=openmausbot",
+    `RuntimeDirectory=${layout.service}`,
     "RuntimeDirectoryMode=0755",
     "Restart=always",
     "RestartSec=3",
@@ -107,8 +153,8 @@ export function parseRegistry(text: string): FleetRegistry {
   };
 }
 
-export function fleetUser(slug: string): string {
-  return `${FLEET_USER_PREFIX}${slug}`;
+export function fleetUser(slug: string, layout = fleetLayout()): string {
+  return `${layout.userPrefix}${slug}`;
 }
 
 export function workspaceHome(layout: FleetLayout, slug: string): string {
@@ -116,7 +162,7 @@ export function workspaceHome(layout: FleetLayout, slug: string): string {
 }
 
 export function workspaceDataDir(layout: FleetLayout, slug: string): string {
-  return join(workspaceHome(layout, slug), ".openmausbot");
+  return join(workspaceHome(layout, slug), layout.dataFolder);
 }
 
 export function assertSlug(slug: string): void {
@@ -146,22 +192,22 @@ export function templateUnit(spec: { node: string; script: string; layout?: Flee
   const layout = spec.layout ?? fleetLayout();
   const strip = spec.script.endsWith(".ts") ? " --experimental-strip-types" : "";
   return [
-    "# Written by `openmausbot fleet init`. One unit for every workspace: %i is the slug.",
+    `# Written by \`${CLI_NAME} fleet init\`. One unit for every workspace: %i is the slug.`,
     "[Unit]",
-    "Description=Dotbox workspace %i",
-    "After=network-online.target openmausbot-fence.service",
+    "Description=FluffyBot workspace %i",
+    `After=network-online.target ${unitName(layout.fenceUnitFile)}`,
     "Wants=network-online.target",
-    "Requires=openmausbot-fence.service",
+    `Requires=${unitName(layout.fenceUnitFile)}`,
     "",
     "[Service]",
     "Type=simple",
-    `User=${FLEET_USER_PREFIX}%i`,
-    `Group=${FLEET_USER_PREFIX}%i`,
+    `User=${layout.userPrefix}%i`,
+    `Group=${layout.userPrefix}%i`,
     `WorkingDirectory=${layout.homesDir}/%i`,
     `EnvironmentFile=${layout.instancesDir}/%i.env`,
     `Environment=HOME=${layout.homesDir}/%i`,
     "Environment=PATH=/usr/local/bin:/usr/bin:/bin",
-    `ExecStart=${spec.node}${strip} ${spec.script} serve --port \${OMB_PORT} --data-dir \${OMB_DATA_DIR} --public-url \${OMB_PUBLIC_URL} --label %i --no-pair`,
+    `ExecStart=${spec.node}${strip} ${spec.script} serve --port \${${layout.envPrefix}PORT} --data-dir \${${layout.envPrefix}DATA_DIR} --public-url \${${layout.envPrefix}PUBLIC_URL} --label %i --no-pair`,
     "Restart=always",
     "RestartSec=3",
     "KillMode=mixed",
@@ -181,9 +227,9 @@ export function templateUnit(spec: { node: string; script: string; layout?: Flee
 
 export function fenceUnit(layout = fleetLayout()): string {
   return [
-    "# Written by `openmausbot fleet init`: keeps each workspace's loopback ports to its own user.",
+    `# Written by \`${CLI_NAME} fleet init\`: keeps each workspace's loopback ports to its own user.`,
     "[Unit]",
-    "Description=Dotbox per-workspace loopback fence",
+    "Description=FluffyBot per-workspace loopback fence",
     "",
     "[Service]",
     "Type=oneshot",
@@ -197,11 +243,12 @@ export function fenceUnit(layout = fleetLayout()): string {
 }
 
 /** nftables: only a workspace's own user, Caddy and root may open its loopback ports, so a bot's shell cannot reach a sibling's API. */
-export function fenceRules(workspaces: FleetWorkspace[]): string {
-  const lines = ["#!/usr/sbin/nft -f", "# Written by `openmausbot fleet`; regenerated on every create, suspend, resume and delete.", "add table inet openmausbot", "flush table inet openmausbot", "table inet openmausbot {", "\tchain output {", "\t\ttype filter hook output priority 0; policy accept;"];
+export function fenceRules(workspaces: FleetWorkspace[], layout = fleetLayout()): string {
+  const table = `inet ${layout.service}`;
+  const lines = ["#!/usr/sbin/nft -f", `# Written by \`${CLI_NAME} fleet\`; regenerated on every create, suspend, resume and delete.`, `add table ${table}`, `flush table ${table}`, `table ${table} {`, "\tchain output {", "\t\ttype filter hook output priority 0; policy accept;"];
   for (const workspace of [...workspaces].sort((a, b) => a.slug.localeCompare(b.slug))) {
     if (workspace.status !== "running" && workspace.status !== "suspended" && workspace.status !== "retained" && !workspace.accountCreated) continue;
-    lines.push(`\t\toif lo tcp dport { ${workspace.port}, ${workspace.webhookPort} } meta skuid != { ${fleetUser(workspace.slug)}, caddy, root } reject`);
+    lines.push(`\t\toif lo tcp dport { ${workspace.port}, ${workspace.webhookPort} } meta skuid != { ${fleetUser(workspace.slug, layout)}, caddy, root } reject`);
   }
   lines.push("\t}", "}", "");
   return lines.join("\n");
@@ -232,15 +279,16 @@ export function caddyImportLine(layout = fleetLayout()): string {
   return `import ${layout.caddyDir}/*.caddy`;
 }
 
-export function instanceEnv(input: { workspace: FleetWorkspace; dataDir: string; licenseKey?: string; portalUrl?: string }): string {
+export function instanceEnv(input: { workspace: FleetWorkspace; dataDir: string; licenseKey?: string; portalUrl?: string; layout?: FleetLayout }): string {
+  const prefix = (input.layout ?? fleetLayout()).envPrefix;
   const lines = [
-    `OMB_DATA_DIR=${input.dataDir}`,
-    `OMB_PORT=${input.workspace.port}`,
-    `OMB_WEBHOOK_PORT=${input.workspace.webhookPort}`,
-    `OMB_PUBLIC_URL=https://${input.workspace.host}`,
+    `${prefix}DATA_DIR=${input.dataDir}`,
+    `${prefix}PORT=${input.workspace.port}`,
+    `${prefix}WEBHOOK_PORT=${input.workspace.webhookPort}`,
+    `${prefix}PUBLIC_URL=https://${input.workspace.host}`,
   ];
-  if (input.licenseKey) lines.push(`OMB_LICENSE_KEY=${input.licenseKey}`);
-  if (input.portalUrl) lines.push(`OMB_ADMIN_URL=${input.portalUrl}`, `OMB_ADMIN_WORKSPACE=${input.workspace.slug}`);
+  if (input.licenseKey) lines.push(`${prefix}LICENSE_KEY=${input.licenseKey}`);
+  if (input.portalUrl) lines.push(`${prefix}ADMIN_URL=${input.portalUrl}`, `${prefix}ADMIN_WORKSPACE=${input.workspace.slug}`);
   return lines.join("\n") + "\n";
 }
 
@@ -259,7 +307,7 @@ export interface WorkspaceSeed {
   brandJson?: string;
 }
 
-export const MANAGED_OPENROUTER = "omb-managed-openrouter";
+export const MANAGED_OPENROUTER = "fluffybot-managed-openrouter";
 
 /** The gateway validates assignments too; keep filesystem seeds bounded and literal. */
 export function openRouterModelIds(value: unknown): string[] {
@@ -307,13 +355,13 @@ export function initPlan(input: { domain: string; node: string; script: string; 
     { kind: "mkdir", path: layout.auditFile.replace(/\/[^/]+$/, ""), mode: 0o750 },
     { kind: "write", path: layout.registryFile, content: `${JSON.stringify(registry, null, 2)}\n`, mode: 0o600 },
     { kind: "write", path: layout.unitFile, content: templateUnit({ node: input.node, script: input.script, layout }), mode: 0o644 },
-    { kind: "write", path: layout.fenceFile, content: fenceRules([]), mode: 0o600 },
+    { kind: "write", path: layout.fenceFile, content: fenceRules([], layout), mode: 0o600 },
     { kind: "write", path: layout.fenceUnitFile, content: fenceUnit(layout), mode: 0o644 },
     ...(input.operator ? [{ kind: "write" as const, path: layout.agentUnitFile, content: agentUnit({ node: input.node, script: input.script, operator: input.operator, layout }), mode: 0o644 }] : []),
     { kind: "append-once", path: layout.caddyfile, line: caddyImportLine(layout) },
     { kind: "run", argv: ["systemctl", "daemon-reload"], why: "load the workspace template and the fence unit" },
-    { kind: "run", argv: ["systemctl", "enable", "--now", "openmausbot-fence.service"], why: "apply the loopback fence now and at boot" },
-    ...(input.operator ? [{ kind: "run" as const, argv: ["systemctl", "enable", "--now", "openmausbot-fleet.service"], why: `start the fleet agent for ${input.operator}` }] : []),
+    { kind: "run", argv: ["systemctl", "enable", "--now", unitName(layout.fenceUnitFile)], why: "apply the loopback fence now and at boot" },
+    ...(input.operator ? [{ kind: "run" as const, argv: ["systemctl", "enable", "--now", unitName(layout.agentUnitFile)], why: `start the fleet agent for ${input.operator}` }] : []),
     { kind: "run", argv: ["systemctl", "reload", "caddy"], why: "start serving the workspaces folder" },
     { kind: "note", text: `point *.${registry.domain} at this server (a wildcard A/AAAA record); each workspace gets its own certificate when created` },
     ...(input.operator ? [{ kind: "note" as const, text: `the installation running as ${input.operator} can now manage installations from Settings → Installations` }] : []),
@@ -362,7 +410,7 @@ export function createPlan(input: {
     ...registry,
     workspaces: { ...registry.workspaces, [workspace.slug]: { ...workspace, status: "provisioning", accountCreated } },
   });
-  const user = fleetUser(workspace.slug);
+  const user = fleetUser(workspace.slug, layout);
   const home = workspaceHome(layout, workspace.slug);
   const dataDir = workspaceDataDir(layout, workspace.slug);
   const steps: FleetStep[] = [
@@ -382,17 +430,17 @@ export function createPlan(input: {
       } } }, null, 2)}\n` },
     ] : []),
     ...(input.seed.brandJson ? [{ kind: "write" as const, path: join(dataDir, "brand.json"), content: input.seed.brandJson, mode: 0o600, owner: user }] : []),
-    { kind: "write", path: join(layout.instancesDir, `${workspace.slug}.env`), content: instanceEnv({ workspace, dataDir, licenseKey: input.licenseKey, portalUrl: input.seed.portalUrl }), mode: 0o600 },
+    { kind: "write", path: join(layout.instancesDir, `${workspace.slug}.env`), content: instanceEnv({ workspace, dataDir, licenseKey: input.licenseKey, portalUrl: input.seed.portalUrl, layout }), mode: 0o600 },
     ...(input.memoryMax
       ? [
-          { kind: "mkdir" as const, path: join(layout.unitFile.replace(/openmausbot@\.service$/, ""), `openmausbot@${workspace.slug}.service.d`), mode: 0o755 },
-          { kind: "write" as const, path: join(layout.unitFile.replace(/openmausbot@\.service$/, ""), `openmausbot@${workspace.slug}.service.d`, "limits.conf"), content: `[Service]\nMemoryMax=${input.memoryMax}\n`, mode: 0o644 },
+          { kind: "mkdir" as const, path: workspaceDropIn(layout, workspace.slug), mode: 0o755 },
+          { kind: "write" as const, path: join(workspaceDropIn(layout, workspace.slug), "limits.conf"), content: `[Service]\nMemoryMax=${input.memoryMax}\n`, mode: 0o644 },
         ]
       : []),
-    { kind: "write", path: layout.fenceFile, content: fenceRules(Object.values(registry.workspaces)), mode: 0o600 },
+    { kind: "write", path: layout.fenceFile, content: fenceRules(Object.values(registry.workspaces), layout), mode: 0o600 },
     { kind: "run", argv: ["nft", "-f", layout.fenceFile], why: "fence the new ports to their user" },
     { kind: "run", argv: ["systemctl", "daemon-reload"], why: "pick up the workspace's environment and limits" },
-    { kind: "run", argv: ["systemctl", "enable", "--now", `openmausbot@${workspace.slug}.service`], why: "start the workspace now and at boot" },
+    { kind: "run", argv: ["systemctl", "enable", "--now", workspaceUnit(layout, workspace.slug)], why: "start the workspace now and at boot" },
     { kind: "health", url: `http://127.0.0.1:${workspace.port}/api/health`, why: "wait for the workspace to answer" },
     { kind: "write", path: join(layout.caddyDir, `${workspace.slug}.caddy`), content: caddySite(workspace), mode: 0o644 },
     { kind: "run", argv: ["systemctl", "reload", "caddy"], why: `serve https://${workspace.host} and fetch its certificate` },
@@ -422,7 +470,7 @@ export function suspendPlan(input: { registry: FleetRegistry; slug: string; layo
   return {
     registry,
     steps: [
-      { kind: "run", argv: ["systemctl", "disable", "--now", `openmausbot@${workspace.slug}.service`], why: "stop the workspace and keep it stopped at boot" },
+      { kind: "run", argv: ["systemctl", "disable", "--now", workspaceUnit(layout, workspace.slug)], why: "stop the workspace and keep it stopped at boot" },
       { kind: "write", path: join(layout.caddyDir, `${workspace.slug}.caddy`), content: caddySite(workspace), mode: 0o644 },
       { kind: "run", argv: ["systemctl", "reload", "caddy"], why: "show the suspended page instead" },
       { kind: "write", path: layout.registryFile, content: `${JSON.stringify(registry, null, 2)}\n`, mode: 0o600 },
@@ -436,7 +484,7 @@ export function resumePlan(input: { registry: FleetRegistry; slug: string; layou
   return {
     registry,
     steps: [
-      { kind: "run", argv: ["systemctl", "enable", "--now", `openmausbot@${workspace.slug}.service`], why: "start the workspace again" },
+      { kind: "run", argv: ["systemctl", "enable", "--now", workspaceUnit(layout, workspace.slug)], why: "start the workspace again" },
       { kind: "health", url: `http://127.0.0.1:${workspace.port}/api/health`, why: "wait for the workspace to answer" },
       { kind: "write", path: join(layout.caddyDir, `${workspace.slug}.caddy`), content: caddySite(workspace), mode: 0o644 },
       { kind: "run", argv: ["systemctl", "reload", "caddy"], why: "serve it again" },
@@ -453,36 +501,37 @@ export function deletePlan(input: { registry: FleetRegistry; slug: string; keepD
   assertManagedWorkspace(workspace);
   const { [input.slug]: _gone, ...rest } = input.registry.workspaces;
   const registry: FleetRegistry = { ...input.registry, workspaces: input.keepData ? { ...rest, [input.slug]: { ...workspace, status: "retained" } } : rest };
-  const unitsDir = layout.unitFile.replace(/openmausbot@\.service$/, "");
   return {
     registry,
     steps: [
-      { kind: "run", argv: ["systemctl", "disable", "--now", `openmausbot@${workspace.slug}.service`], why: "stop the workspace" },
+      { kind: "run", argv: ["systemctl", "disable", "--now", workspaceUnit(layout, workspace.slug)], why: "stop the workspace" },
       { kind: "remove", path: join(layout.caddyDir, `${workspace.slug}.caddy`) },
       { kind: "run", argv: ["systemctl", "reload", "caddy"], why: "stop serving its address" },
       { kind: "remove", path: join(layout.instancesDir, `${workspace.slug}.env`) },
-      { kind: "remove", path: join(unitsDir, `openmausbot@${workspace.slug}.service.d`, "limits.conf") },
-      { kind: "write", path: layout.fenceFile, content: fenceRules(Object.values(registry.workspaces)), mode: 0o600 },
+      { kind: "remove", path: join(workspaceDropIn(layout, workspace.slug), "limits.conf") },
+      { kind: "write", path: layout.fenceFile, content: fenceRules(Object.values(registry.workspaces), layout), mode: 0o600 },
       { kind: "run", argv: ["nft", "-f", layout.fenceFile], why: input.keepData ? "keep the retained account's fence" : "drop its fence rule" },
       // Keep the nologin account too: recycling its UID would hand the preserved home to a new workspace.
       ...(input.keepData
         ? [{ kind: "note" as const, text: "keeping the disabled workspace's account, home and name reserved; operator recovery is required before reuse" }]
-        : [{ kind: "run" as const, argv: ["userdel", "--remove", fleetUser(workspace.slug)], why: "remove the account and everything it owned" }]),
+        : [{ kind: "run" as const, argv: ["userdel", "--remove", fleetUser(workspace.slug, layout)], why: "remove the account and everything it owned" }]),
       { kind: "write", path: layout.registryFile, content: `${JSON.stringify(registry, null, 2)}\n`, mode: 0o600 },
     ],
   };
 }
 
-export function upgradePlan(input: { registry: FleetRegistry }): FleetStep[] {
+/** `pkg`: what `npm install -g` installs, a FluffyBot package file or a package name the operator publishes. */
+export function upgradePlan(input: { registry: FleetRegistry; pkg: string; layout?: FleetLayout }): FleetStep[] {
+  const layout = input.layout ?? fleetLayout();
   const running = Object.values(input.registry.workspaces).filter((workspace) => workspace.status === "running").sort((a, b) => a.slug.localeCompare(b.slug));
   return [
-    { kind: "run", argv: ["npm", "install", "-g", "openmausbot@latest"], why: "install the release every workspace runs from" },
-    ...running.map((workspace) => ({ kind: "run" as const, argv: ["systemctl", "restart", `openmausbot@${workspace.slug}.service`], why: `restart ${workspace.slug} on the new release` })),
+    { kind: "run", argv: ["npm", "install", "-g", input.pkg], why: "install the release every workspace runs from" },
+    ...running.map((workspace) => ({ kind: "run" as const, argv: ["systemctl", "restart", workspaceUnit(layout, workspace.slug)], why: `restart ${workspace.slug} on the new release` })),
     ...running.map((workspace) => ({ kind: "health" as const, url: `http://127.0.0.1:${workspace.port}/api/health`, why: `wait for ${workspace.slug}` })),
   ];
 }
 
-/** The same shape `openmausbot access` writes; the server reads it live. */
+/** The same shape `fluffybot access` writes; the server reads it live. */
 export function applySignIn(configText: string, action: "add" | "remove", email: string, chatOnly: boolean): { config: string; summary: string } {
   const entry = email.trim().toLowerCase();
   assertEmailOrDomain(entry);
@@ -523,7 +572,7 @@ export function describeSteps(steps: FleetStep[]): string[] {
           lines.push(`# Write ${shellQuote(step.path)} mode ${step.mode.toString(8)} as ${step.owner} (use fleet --yes; tenant content omitted)`);
           break;
         }
-        lines.push(`cat > ${shellQuote(step.path)} <<'OMB_EOF'`, step.content.replace(/\n$/, ""), "OMB_EOF", `chmod ${step.mode.toString(8)} ${shellQuote(step.path)}`);
+        lines.push(`cat > ${shellQuote(step.path)} <<'FLUFFYBOT_EOF'`, step.content.replace(/\n$/, ""), "FLUFFYBOT_EOF", `chmod ${step.mode.toString(8)} ${shellQuote(step.path)}`);
         break;
       case "append-once":
         lines.push(`grep -qxF ${shellQuote(step.line)} ${shellQuote(step.path)} || printf '\\n%s\\n' ${shellQuote(step.line)} >> ${shellQuote(step.path)}`);

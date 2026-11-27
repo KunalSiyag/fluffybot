@@ -9,7 +9,14 @@ import type { InstanceInfo } from "@/state/store";
 const f = vi.hoisted(() => ({
   instances: [] as InstanceInfo[], dispatch: vi.fn(), row: null as null | { bridge: unknown; onOpenSettings: () => void },
   check: (): Promise<object> => Promise.resolve({ ok: true }), checks: [] as string[], fail: false,
+  admin: "https://admin.example.test",
 }));
+// A build with an Admin for the organization sign-in to open (f.admin); FluffyBot itself ships with none.
+vi.mock("@/lib/onboarding", async (original) => {
+  const real = await original<typeof import("@/lib/onboarding")>();
+  const organisationSignIn: typeof real.organisationSignIn = (fluffybot, options) => real.organisationSignIn(fluffybot, { ...options, admin: f.admin });
+  return { ...real, organisationSignIn };
+});
 vi.mock("@/state/store", () => ({
   api: async (path: string) => {
     if (f.fail) { f.fail = false; throw new Error("503"); }
@@ -60,7 +67,8 @@ beforeEach(() => {
   f.dispatch.mockReset();
   f.row = null;
   f.fail = false;
-  vi.stubGlobal("ogb", undefined);
+  f.admin = "https://admin.example.test";
+  vi.stubGlobal("fluffybot", undefined);
   host = document.createElement("div");
   document.body.append(host);
   root = createRoot(host);
@@ -211,19 +219,23 @@ describe("connecting an AI on the first screen", () => {
     expect(host.querySelector("[data-ai-recommended]")?.getAttribute("data-ai-recommended")).toBe("claude");
   });
 
-  it("offers the organization sign-in under Other ways on this computer's own window only", async () => {
+  it("offers the organization sign-in under Other ways on this computer's own window only, and only where there is an Admin to sign in to", async () => {
     await show();
     await otherWays();
     expect(f.row).toBeNull();
-    vi.stubGlobal("ogb", { organization: bridge });
-    window.ogb = { organization: bridge } as unknown as typeof window.ogb;
+    vi.stubGlobal("fluffybot", { organization: bridge });
+    window.fluffybot = { organization: bridge } as unknown as typeof window.fluffybot;
     await show({ hosted: true });
     expect(f.row).toBeNull();
+    f.admin = "";
+    await show();
+    expect(f.row, "no Admin, as FluffyBot ships").toBeNull();
+    f.admin = "https://admin.example.test";
     await show();
     expect(f.row?.bridge).toBe(bridge);
     f.row!.onOpenSettings();
     expect(f.dispatch).toHaveBeenCalledWith({ type: "toggleAppSettings", open: true, section: "organization" });
-    delete window.ogb;
+    delete window.fluffybot;
   });
 
   it("opens as the Connect an AI dialog, which Escape and a click outside close", async () => {

@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { startAdapter, type AdapterOptions } from "./adapter.ts";
 import { AgentboxV2Client } from "./client-v2.ts";
 import { createFakeAgentboxV2, FAKE_V2_BASE, FAKE_V2_DOMAIN, type FakeAgentboxV2 } from "./fake-agentbox-v2.ts";
+import { withLegacySandboxCommand } from "../sandbox-commands.ts";
 
 const TOKEN = "adapter-v2-test-token-0123456789";
 
@@ -48,7 +49,7 @@ describe("Agentbox adapter over the Sandbox v2 API", () => {
     return { status: res.status, body };
   };
 
-  async function createNamed(name = "ogb-0123456789ab-bot-abcdef") {
+  async function createNamed(name = "fluffybot-0123456789ab-bot-abcdef") {
     const created = await call("POST", "/sandboxes", { body: {}, headers: { "idempotency-key": crypto.randomUUID() } });
     expect(created.status).toBe(202);
     const id = created.body.sandbox.id as string;
@@ -77,11 +78,11 @@ describe("Agentbox adapter over the Sandbox v2 API", () => {
       timeout: 86_400,
       auto_pause: true,
       secure: false,
-      metadata: { dotbox: "1", boat_id: id, boat_name: "ogb-0123456789ab-bot-abcdef" },
+      metadata: { fluffybot: "1", boat_id: id, boat_name: "fluffybot-0123456789ab-bot-abcdef" },
     });
-    expect(create.idempotencyKey).toBe(`dotbox-launch-${id}`);
+    expect(create.idempotencyKey).toBe(`fluffybot-launch-${id}`);
     const got = await call("GET", `/sandboxes/${id}`);
-    expect(got.body.sandbox).toMatchObject({ id, name: "ogb-0123456789ab-bot-abcdef", state: "ready", desktopAvailable: true });
+    expect(got.body.sandbox).toMatchObject({ id, name: "fluffybot-0123456789ab-bot-abcdef", state: "ready", desktopAvailable: true });
   });
 
   it("hands out the v2 per-port noVNC link once the sandbox is running", async () => {
@@ -101,7 +102,7 @@ describe("Agentbox adapter over the Sandbox v2 API", () => {
     const renamed = await call("PATCH", `/sandboxes/${id}`, { body: { name: "new-name" } });
     expect(renamed.status).toBe(200);
     const [patch] = fake.callsTo("PATCH", /^\/sandboxes\/sb-1$/);
-    expect(patch.body).toEqual({ metadata: { dotbox: "1", boat_id: id, boat_name: "new-name" } });
+    expect(patch.body).toEqual({ metadata: { fluffybot: "1", boat_id: id, boat_name: "new-name" } });
     expect((await call("GET", `/sandboxes/${id}`)).body.sandbox).toMatchObject({ id, name: "new-name" });
     // A rebuilt adapter reads the new name back from Agentbox metadata.
     server.closeAllConnections();
@@ -131,7 +132,7 @@ describe("Agentbox adapter over the Sandbox v2 API", () => {
       commands.push(command);
       return { exit_code: 0 };
     };
-    await start({ resumeCommand: "/usr/local/bin/dotbox-desktop-start", timeoutSeconds: 3600 });
+    await start({ resumeCommand: "/usr/local/bin/fluffybot-desktop-start", timeoutSeconds: 3600 });
     const id = await createNamed();
     expect((await call("POST", `/sandboxes/${id}/stop`)).status).toBe(200);
     await call("GET", `/sandboxes/${id}`);
@@ -142,7 +143,7 @@ describe("Agentbox adapter over the Sandbox v2 API", () => {
     await call("GET", `/sandboxes/${id}`);
     await call("GET", `/sandboxes/${id}`); // running now, but the resume command has to finish first
     await adapter.settle();
-    expect(commands).toContain("/usr/local/bin/dotbox-desktop-start");
+    expect(commands).toContain(withLegacySandboxCommand("/usr/local/bin/fluffybot-desktop-start"));
     expect((await call("GET", `/sandboxes/${id}`)).body.sandbox.state).toBe("ready");
     const connects = fake.callsTo("POST", /^\/sandboxes\/sb-1\/connect$/).length;
     expect(connects).toBeGreaterThanOrEqual(1); // the resume command re-connected on the fresh token
@@ -155,6 +156,16 @@ describe("Agentbox adapter over the Sandbox v2 API", () => {
     expect(create.body).toMatchObject({ timeout: 7200, auto_pause: false, secure: true });
     expect(fake.sandboxes.get("sb-1")?.trafficToken).toBe("tft-1");
     expect(id).toMatch(/^bx_/);
+  });
+
+  it("launches from the Template under its earlier name while the account has no fluffybot-desktop yet", async () => {
+    fake = createFakeAgentboxV2({ template: "dotbox-desktop" });
+    const lines: string[] = [];
+    await start({ agent: "fluffybot-desktop", log: (line) => lines.push(line) });
+    const id = await createNamed();
+    const [create] = fake.callsTo("POST", /^\/sandboxes$/);
+    expect(create.body).toMatchObject({ template_id: fake.template.id, metadata: { fluffybot: "1", boat_id: id } });
+    expect(lines).toContain("fluffybot-desktop is missing; computers launch from dotbox-desktop meanwhile");
   });
 
   it("deletes through the confirmation header and forgets the computer", async () => {
@@ -172,7 +183,7 @@ describe("Agentbox adapter over the Sandbox v2 API", () => {
 
   describe("with snapshots", () => {
     const startWithSnapshots = (overrides: Partial<AdapterOptions> = {}) =>
-      start({ snapshots: true, resumeCommand: "/usr/local/bin/dotbox-desktop-start", ...overrides });
+      start({ snapshots: true, resumeCommand: "/usr/local/bin/fluffybot-desktop-start", ...overrides });
 
     async function writeFile(id: string, path: string, content: string) {
       const res = await call("PUT", `/sandboxes/${id}/files?path=${encodeURIComponent(path)}`, { body: { content } });
@@ -196,8 +207,8 @@ describe("Agentbox adapter over the Sandbox v2 API", () => {
       expect((await call("POST", `/sandboxes/${id}/resume`)).status).toBe(409);
       await adapter.settle();
       const [create] = fake.callsTo("POST", /^\/snapshots$/);
-      expect(create.body).toEqual({ sandbox_id: "sb-1", metadata: { dotbox: "1", boat_id: id, boat_name: "ogb-0123456789ab-bot-abcdef" } });
-      expect(create.idempotencyKey).toMatch(/^dotbox-snapshot-[0-9a-f]{24}$/);
+      expect(create.body).toEqual({ sandbox_id: "sb-1", metadata: { fluffybot: "1", boat_id: id, boat_name: "fluffybot-0123456789ab-bot-abcdef" } });
+      expect(create.idempotencyKey).toMatch(/^fluffybot-snapshot-[0-9a-f]{24}$/);
       const snapshotAt = fake.calls.indexOf(create);
       const pauseAt = fake.calls.indexOf(fake.callsTo("POST", /^\/sandboxes\/sb-1\/pause$/)[0]);
       expect(pauseAt).toBeGreaterThan(snapshotAt);
@@ -230,25 +241,63 @@ describe("Agentbox adapter over the Sandbox v2 API", () => {
       server.closeAllConnections();
       await new Promise<void>((resolve) => server.close(() => resolve()));
       await startWithSnapshots();
-      expect((await call("GET", `/sandboxes/${id}`)).body.sandbox).toEqual({ id, name: "ogb-0123456789ab-bot-abcdef", state: "archived", desktopAvailable: false });
-      expect((await call("GET", "/sandboxes")).body.sandboxes).toEqual([{ id, name: "ogb-0123456789ab-bot-abcdef", state: "archived", desktopAvailable: false }]);
+      expect((await call("GET", `/sandboxes/${id}`)).body.sandbox).toEqual({ id, name: "fluffybot-0123456789ab-bot-abcdef", state: "archived", desktopAvailable: false });
+      expect((await call("GET", "/sandboxes")).body.sandboxes).toEqual([{ id, name: "fluffybot-0123456789ab-bot-abcdef", state: "archived", desktopAvailable: false }]);
       expect((await call("POST", `/sandboxes/${id}/stop`)).body.sandbox.state).toBe("archived");
 
       const woke = await call("POST", `/sandboxes/${id}/resume`);
       expect(woke.body.sandbox).toMatchObject({ id, state: "provisioning" });
       const restore = fake.callsTo("POST", /^\/sandboxes$/).at(-1)!;
       const [snapshotId] = fake.snapshots.keys();
-      expect(restore.body).toMatchObject({ snapshot_id: snapshotId, idc_name: "us-central-iowa16", metadata: { dotbox: "1", boat_id: id } });
+      expect(restore.body).toMatchObject({ snapshot_id: snapshotId, idc_name: "us-central-iowa16", metadata: { fluffybot: "1", boat_id: id } });
       expect(restore.body).not.toHaveProperty("template_id");
-      expect(restore.idempotencyKey).toMatch(new RegExp(`^dotbox-restore-${id}-[0-9a-f]{12}$`));
+      expect(restore.idempotencyKey).toMatch(new RegExp(`^fluffybot-restore-${id}-[0-9a-f]{12}$`));
 
       expect((await call("GET", `/sandboxes/${id}`)).body.sandbox.state).toBe("provisioning");
       await adapter.settle();
-      expect(commands).toContain("/usr/local/bin/dotbox-desktop-start");
+      expect(commands).toContain(withLegacySandboxCommand("/usr/local/bin/fluffybot-desktop-start"));
       expect((await call("GET", `/sandboxes/${id}`)).body.sandbox).toMatchObject({ id, state: "ready", desktopAvailable: true });
       const file = await call("GET", `/sandboxes/${id}/files?path=${encodeURIComponent("/root/notes.txt")}`);
       expect(file.body.content).toBe("remember me");
       expect((await call("GET", "/sandboxes")).body.sandboxes).toHaveLength(1);
+    });
+
+    it("keeps a computer and its snapshots marked with the earlier name dotbox, and marks it fluffybot from then on", async () => {
+      const commands: string[] = [];
+      fake.exec = (command) => {
+        commands.push(command);
+        return { exit_code: 0 };
+      };
+      await startWithSnapshots();
+      const running = await createNamed("dotbox-running-computer");
+      const asleep = await createNamed("dotbox-sleeping-computer");
+      await writeFile(asleep, "/root/notes.txt", "from before the rename");
+      await sleepAndReclaim(asleep);
+      for (const sandbox of fake.sandboxes.values()) {
+        sandbox.metadata = { dotbox: "1", boat_id: sandbox.metadata.boat_id!, boat_name: sandbox.metadata.boat_name! };
+      }
+      for (const snapshot of fake.snapshots.values()) {
+        snapshot.metadata = { dotbox: "1", boat_id: snapshot.metadata.boat_id!, boat_name: snapshot.metadata.boat_name! };
+      }
+
+      server.closeAllConnections();
+      await new Promise<void>((resolve) => server.close(() => resolve()));
+      await startWithSnapshots();
+      expect((await call("GET", "/sandboxes")).body.sandboxes).toMatchObject([
+        { id: running, name: "dotbox-running-computer", state: "ready" },
+        { id: asleep, name: "dotbox-sleeping-computer", state: "archived", desktopAvailable: false },
+      ]);
+      expect((await call("GET", `/sandboxes/${running}`)).body.sandbox).toMatchObject({ id: running, state: "ready" });
+      expect((await call("PATCH", `/sandboxes/${running}`, { body: { name: "renamed" } })).status).toBe(200);
+      expect(fake.sandboxes.get("sb-1")!.metadata).toEqual({ fluffybot: "1", boat_id: running, boat_name: "renamed" });
+
+      expect((await call("POST", `/sandboxes/${asleep}/resume`)).body.sandbox).toMatchObject({ id: asleep, state: "provisioning" });
+      expect(fake.callsTo("POST", /^\/sandboxes$/).at(-1)!.body).toMatchObject({ metadata: { fluffybot: "1", boat_id: asleep } });
+      await call("GET", `/sandboxes/${asleep}`);
+      await adapter.settle();
+      expect(commands).toContain('c=/usr/local/bin/fluffybot-desktop-start; [ -x "$c" ] || c=/usr/local/bin/dotbox-desktop-start; "$c"');
+      const file = await call("GET", `/sandboxes/${asleep}/files?path=${encodeURIComponent("/root/notes.txt")}`);
+      expect(file.body.content).toBe("from before the rename");
     });
 
     it("wakes from the same snapshot twice when no newer one was taken", async () => {
@@ -312,7 +361,7 @@ describe("Agentbox adapter over the Sandbox v2 API", () => {
       await adapter.sweep();
       await adapter.sweep();
       expect(fake.snapshots.size).toBe(1);
-      expect([...fake.snapshots.values()][0].metadata).toEqual({ dotbox: "1", boat_id: id, boat_name: "ogb-0123456789ab-bot-abcdef" });
+      expect([...fake.snapshots.values()][0].metadata).toEqual({ fluffybot: "1", boat_id: id, boat_name: "fluffybot-0123456789ab-bot-abcdef" });
       expect(sandbox.state).toBe("running");
       sandbox.endAt = new Date(Date.now() + 20 * 60_000).toISOString();
       await adapter.sweep();

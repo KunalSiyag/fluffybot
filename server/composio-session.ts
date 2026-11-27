@@ -51,7 +51,7 @@ export function projectApiKey(cfg: AppConfig): string | null {
   return cfg.composio?.apiKey?.trim() || null;
 }
 
-/** Composio's own hosts, or the origin of an explicit OMB_COMPOSIO_API backend; any other host is refused. */
+/** Composio's own hosts, or the origin of an explicit FLUFFYBOT_COMPOSIO_API backend; any other host is refused. */
 export function trustedSessionMcpUrl(value: string): boolean {
   let mcp: URL;
   try {
@@ -61,7 +61,7 @@ export function trustedSessionMcpUrl(value: string): boolean {
   }
   if (mcp.protocol === "https:" && (mcp.hostname === "composio.dev" || mcp.hostname.endsWith(".composio.dev"))) return true;
   if (mcp.protocol !== "https:" && !(mcp.protocol === "http:" && ["localhost", "127.0.0.1", "[::1]"].includes(mcp.hostname))) return false;
-  const override = process.env.OMB_COMPOSIO_API;
+  const override = process.env.FLUFFYBOT_COMPOSIO_API;
   if (!override) return false;
   try {
     return new URL(override).origin === mcp.origin;
@@ -155,6 +155,23 @@ async function createProjectSession(apiKey: string, userId: string, authConfigs:
   return session.session_id;
 }
 
+const PROJECT_KEY_HOME = "Copy the project API key from Settings, Project Settings, API Keys at dashboard.composio.dev";
+
+/**
+ * Composio issues several kinds of key (API v3.1, https://docs.composio.dev/reference/authenticating-to-composio).
+ * Only a project key reaches a project's auth configs, connections and triggers, which FluffyBot uses.
+ */
+function notAProjectKey(key: string): string {
+  const kind = key.startsWith("ck_")
+    ? "That is a Composio consumer key (ck_), the one for Composio For You and its MCP address"
+    : key.startsWith("uak_")
+      ? "That is a Composio user key (uak_), the one composio login saves"
+      : key.startsWith("oak_")
+        ? "That is a Composio organization key (oak_)"
+        : "That is not a Composio project key";
+  return `${kind}. Composio project API keys start with ak_. ${PROJECT_KEY_HOME}.`;
+}
+
 export async function prepareProjectSession(
   apiKey: string,
   current?: { apiKey?: string; userId?: string; sessionId?: string },
@@ -162,7 +179,7 @@ export async function prepareProjectSession(
 ): Promise<{ apiKey: string; userId: string; sessionId: string }> {
   const trimmed = apiKey.trim();
   if (!trimmed) throw new Error("Enter a Composio project API key");
-  if (!trimmed.startsWith("ak_")) throw new Error("Composio project API keys start with ak_");
+  if (!trimmed.startsWith("ak_")) throw new Error(notAProjectKey(trimmed));
 
   // A Session names its auth configs at creation, so the project's are read before deciding to reuse it.
   const authConfigs = knownAuthConfigs ?? (await projectAuthConfigs(trimmed)).configs;
@@ -172,7 +189,7 @@ export async function prepareProjectSession(
     if (existing && supportsMultiAccount(existing) && authConfigsReady(existing, authConfigs)) {
       return {
         apiKey: trimmed,
-        userId: existing.config?.user_id ?? current.userId ?? `openmausbot_${randomUUID()}`,
+        userId: existing.config?.user_id ?? current.userId ?? `fluffybot_${randomUUID()}`,
         sessionId: existing.session_id,
       };
     }
@@ -180,7 +197,7 @@ export async function prepareProjectSession(
     priorUserId = existing?.config?.user_id ?? priorUserId;
   }
 
-  const userId = priorUserId ?? `openmausbot_${randomUUID()}`;
+  const userId = priorUserId ?? `fluffybot_${randomUUID()}`;
   const sessionId = await createProjectSession(trimmed, userId, authConfigs);
   return { apiKey: trimmed, userId, sessionId };
 }

@@ -50,7 +50,7 @@ export const CREDENTIAL_TARGETS = {
     label: "Composio API key",
     description: "Connects apps such as Gmail, Slack and GitHub through your own Composio project.",
     placeholder: "ak_…",
-    helpUrl: "https://dashboard.composio.dev",
+    helpUrl: "https://dashboard.composio.dev/~/project/settings/api-keys",
   },
   openaiApiKey: {
     label: "OpenAI API key",
@@ -137,7 +137,7 @@ export type CredentialConfig = {
   onePassword?: { connected?: boolean };
 };
 
-/** A secret Dotbox does not keep itself: the bot names it, and gets a one-use reference or a private file. */
+/** A secret FluffyBot does not keep itself: the bot names it, and gets a one-use reference or a private file. */
 export const CUSTOM_SECRET_TARGET = "customSecret";
 export type SecretDelivery = "ref" | "file";
 export const SECRET_DELIVERIES: readonly SecretDelivery[] = ["ref", "file"];

@@ -1,4 +1,4 @@
-// Webhook triggers a bot makes or changes from chat. Every change applies at once (Dotbox adds no confirmation
+// Webhook triggers a bot makes or changes from chat. Every change applies at once (FluffyBot adds no confirmation
 // card of its own); the conversation gets a receipt card with Undo, which never carries the address.
 import { z } from "zod";
 
@@ -7,6 +7,7 @@ import { newId } from "./contracts.ts";
 import { UNDO_STALE } from "./direct-apply.ts";
 import { redactSecretsInText } from "./redact.ts";
 import type { WebhookManager, WebhookTrigger } from "./webhooks.ts";
+import { RUN_ON_BOT } from "../shared/legacy-names.ts";
 
 export interface WebhookRequestCard {
   title: string;
@@ -44,7 +45,7 @@ const INSTRUCTIONS_MAX = 20_000;
 const definitionSchema = z.object({
   name: z.string().trim().min(1, "A webhook trigger needs a name").max(NAME_MAX),
   instructions: z.string().trim().max(INSTRUCTIONS_MAX).default(""),
-  runOn: z.enum(["maus", "cloud"]).default("maus"),
+  runOn: z.enum([RUN_ON_BOT, "cloud"]).default(RUN_ON_BOT),
   eventTypes: z.array(z.string().trim().min(1).max(200)).max(20).optional(),
 }).strict();
 const changesSchema = definitionSchema.partial().strict()

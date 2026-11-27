@@ -86,6 +86,7 @@ export const LIST_PRICES: Readonly<Record<string, ListPrice>> = {
   "google/gemini-2.5-flash": price(OPENROUTER, 0.3, 0.03, 2.5),
   "google/gemini-3.1-pro-preview": price(OPENROUTER, 2, 0.2, 12),
   "google/gemini-3.8-flash": price(OPENROUTER, 0.75, 0.075, 3.75),
+  "google/gemini-3.5-flash-lite": price(OPENROUTER, 0.3, 0.03, 2.5, { asOf: "2026-11-20" }),
   "minimax/minimax-m3": price(OPENROUTER, 0.3, 0.06, 1.2),
   "minimax/minimax-m2.7": price(OPENROUTER, 0.3, 0.06, 1.2),
 };

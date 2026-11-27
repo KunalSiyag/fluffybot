@@ -1,12 +1,12 @@
-name: ${COMPOSE_PROJECT_NAME:-openmausbot-podman}
+name: ${COMPOSE_PROJECT_NAME:-fluffybot-podman}
 services:
-  omb:
+  fluffybot:
     build:
       context: ../..
       dockerfile: deploy/podman/Containerfile
       args:
         ENGINES: ${ENGINES:-}
-    image: localhost/openmausbot-podman:${OMB_IMAGE_TAG:-local}
+    image: localhost/fluffybot-podman:${FLUFFYBOT_IMAGE_TAG:-${OMB_IMAGE_TAG:-local}}
     # Collects exited browser processes; Chrome's shared memory as on the
     # desktop containers (docs/browser-packaging.md, "Process hygiene").
     init: true
@@ -18,19 +18,19 @@ services:
     # dynamically allocated, loopback-only desktop ports on that same host.
     network_mode: host
     volumes:
-      - ${OMB_DATA_ROOT:?Run setup.sh first}:${OMB_DATA_ROOT}
-      - ${PODMAN_SOCKET:?Run setup.sh first}:/run/omb-podman.sock
+      - ${FLUFFYBOT_DATA_ROOT:-${OMB_DATA_ROOT:?Run setup.sh first}}:${FLUFFYBOT_DATA_ROOT:-${OMB_DATA_ROOT}}
+      - ${PODMAN_SOCKET:?Run setup.sh first}:/run/fluffybot-podman.sock
     environment:
-      HOME: ${OMB_DATA_ROOT}
-      OMB_DATA_DIR: ${OMB_DATA_ROOT}/.openmausbot
-      OMB_STATIC_DIR: /app/dist
-      CONTAINER_HOST: unix:///run/omb-podman.sock
-      OMB_PORT: ${OMB_PORT:-8799}
-      OMB_WEBHOOK_PORT: ${OMB_WEBHOOK_PORT:-8800}
-      OMB_PUBLIC_URL: ${OMB_PUBLIC_URL:-http://localhost:8080}
-      OMB_WEBHOOK_PUBLIC_URL: ${OMB_PUBLIC_URL:-http://localhost:8080}
+      HOME: ${FLUFFYBOT_DATA_ROOT:-${OMB_DATA_ROOT}}
+      FLUFFYBOT_DATA_DIR: ${FLUFFYBOT_DATA_ROOT:-${OMB_DATA_ROOT}}/.fluffybot
+      FLUFFYBOT_STATIC_DIR: /app/dist
+      CONTAINER_HOST: unix:///run/fluffybot-podman.sock
+      FLUFFYBOT_PORT: ${FLUFFYBOT_PORT:-${OMB_PORT:-8799}}
+      FLUFFYBOT_WEBHOOK_PORT: ${FLUFFYBOT_WEBHOOK_PORT:-${OMB_WEBHOOK_PORT:-8800}}
+      FLUFFYBOT_PUBLIC_URL: ${FLUFFYBOT_PUBLIC_URL:-${OMB_PUBLIC_URL:-http://localhost:8080}}
+      FLUFFYBOT_WEBHOOK_PUBLIC_URL: ${FLUFFYBOT_PUBLIC_URL:-${OMB_PUBLIC_URL:-http://localhost:8080}}
     healthcheck:
-      test: [CMD-SHELL, 'curl -fsS http://127.0.0.1:$$OMB_PORT/api/health | grep -q openmausbot']
+      test: [CMD-SHELL, 'curl -fsS http://127.0.0.1:$$FLUFFYBOT_PORT/api/health | grep -q fluffybot']
       interval: 15s
       timeout: 5s
       start_period: 30s
@@ -40,17 +40,19 @@ services:
     restart: unless-stopped
     network_mode: host
     depends_on:
-      omb:
+      fluffybot:
         condition: service_healthy
     environment:
-      OMB_HTTP_PORT: ${OMB_HTTP_PORT:-8080}
-      OMB_PORT: ${OMB_PORT:-8799}
-      OMB_WEBHOOK_PORT: ${OMB_WEBHOOK_PORT:-8800}
-      OMB_HTTPS_HOST: ${OMB_HTTPS_HOST:-https-disabled.invalid}
+      FLUFFYBOT_HTTP_PORT: ${FLUFFYBOT_HTTP_PORT:-${OMB_HTTP_PORT:-8080}}
+      FLUFFYBOT_PORT: ${FLUFFYBOT_PORT:-${OMB_PORT:-8799}}
+      FLUFFYBOT_WEBHOOK_PORT: ${FLUFFYBOT_WEBHOOK_PORT:-${OMB_WEBHOOK_PORT:-8800}}
+      FLUFFYBOT_HTTPS_HOST: ${FLUFFYBOT_HTTPS_HOST:-${OMB_HTTPS_HOST:-https-disabled.invalid}}
     volumes:
       - ./Caddyfile:/etc/caddy/Caddyfile:ro
       - caddy_data:/data
       - caddy_config:/config
 volumes:
   caddy_data:
+    name: ${FLUFFYBOT_VOLUME_PREFIX:-openmausbot-podman}_caddy_data
   caddy_config:
+    name: ${FLUFFYBOT_VOLUME_PREFIX:-openmausbot-podman}_caddy_config

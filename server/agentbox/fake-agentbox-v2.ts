@@ -1,6 +1,6 @@
 // In-memory GMI Sandbox API v2 for tests, served through an injected fetch: the control plane on
 // FAKE_V2_BASE and one data-plane host per sandbox (https://{sandbox_key}.{domain}). Wire shapes
-// follow docs/dotbox/sandbox-v2-api.md.
+// follow docs/fluffybot/sandbox-v2-api.md.
 export const FAKE_V2_BASE = "http://agentbox.fake/v2";
 export const FAKE_V2_DOMAIN = "us-central-iowa16.gmicloud.fake";
 
@@ -70,7 +70,8 @@ export interface FakeV2Call {
 
 export function createFakeAgentboxV2(options: { apiKey?: string; template?: string; idc?: string } = {}) {
   const apiKey = options.apiKey ?? "agentbox-v2-test-key";
-  const templateName = options.template ?? "dotbox-desktop";
+  const templateName = options.template ?? "fluffybot-desktop";
+  const registered: Array<{ id: string; name: string; status: string; latest_build_status: string; idempotencyKey: string }> = [];
   const idc = options.idc ?? "us-central-iowa16";
   const template = {
     id: "e62d6524-fe4d-43dd-a0e1-d745f6694506",
@@ -330,8 +331,17 @@ export function createFakeAgentboxV2(options: { apiKey?: string; template?: stri
 
     if (method === "GET" && path === "/templates") {
       const name = url.searchParams.get("name");
-      const items = name && name !== template.name ? [] : [template];
+      const items = [template, ...registered].filter((item) => !name || item.name === name);
       return json(200, { request_id: "req-fake", total: items.length, page: 1, page_size: 100, items });
+    }
+    if (method === "POST" && path === "/templates") {
+      const request = body as Record<string, unknown>;
+      const key = headers.get("idempotency-key");
+      if (!key) return error(400, "Parameter.Invalid", "Idempotency-Key is required");
+      const again = registered.find((item) => item.idempotencyKey === key);
+      const created = again ?? { id: `tpl-${registered.length + 2}`, name: String(request.name), status: "building", latest_build_status: "building", idempotencyKey: key };
+      if (!again) registered.push(created);
+      return json(201, envelope({ id: created.id, build_id: `build-${created.id}`, status: created.status }));
     }
     if (method === "GET" && path === `/templates/${template.id}`) return json(200, envelope(template));
 

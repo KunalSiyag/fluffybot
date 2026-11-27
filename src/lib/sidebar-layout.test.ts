@@ -21,7 +21,7 @@ import {
   simpleSidebarSections,
   userSectionId,
   userSectionName,
-  withPrimaryTile,
+  withPrimaryBot,
 } from "./sidebar-layout";
 
 describe("sidebar virtual sections", () => {
@@ -288,19 +288,19 @@ describe("the primary tile", () => {
 
   it("is the unsectioned Chief of Staff, pinned or not, taken out of the lists", () => {
     const parts = partitionSidebarBots([bot("chief", { chiefOfStaff: true, pinned: true }), bot("atlas", { pinned: true }), bot("bea")], { universalPins: true });
-    const tiled = withPrimaryTile(parts, undefined);
+    const tiled = withPrimaryBot(parts, undefined);
     expect(tiled.primary?.id).toBe("chief");
     expect(tiled.unsectionedChief).toBeNull();
     expect(tiled.pinnedBots.map((candidate) => candidate.id)).toEqual(["atlas"]);
     expect(tiled.unsectionedBots.map((candidate) => candidate.id)).toEqual(["bea"]);
   });
 
-  it("falls back to the person's Dotbox, and leaves a department's Chief in its department", () => {
-    const parts = partitionSidebarBots([bot("lead", { chiefOfStaff: true, section: "Work" }), bot("mausbot"), bot("bea")]);
-    const tiled = withPrimaryTile(parts, "mausbot");
-    expect(tiled.primary?.id).toBe("mausbot");
+  it("falls back to the person's FluffyBot, and leaves a department's Chief in its department", () => {
+    const parts = partitionSidebarBots([bot("lead", { chiefOfStaff: true, section: "Work" }), bot("fluffybot"), bot("bea")]);
+    const tiled = withPrimaryBot(parts, "fluffybot");
+    expect(tiled.primary?.id).toBe("fluffybot");
     expect(tiled.unsectionedBots.map((candidate) => candidate.id)).toEqual(["bea"]);
     expect(tiled.sectionChiefs.map((candidate) => candidate.id)).toEqual(["lead"]);
-    expect(withPrimaryTile(parts, undefined).primary).toBeNull();
+    expect(withPrimaryBot(parts, undefined).primary).toBeNull();
   });
 });

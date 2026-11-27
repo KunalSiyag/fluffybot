@@ -55,7 +55,7 @@ function fakeStore(rooms: string[] = []) {
 
 function setup(rooms: string[] = [], maxBytes?: number) {
   const fake = fakeStore(rooms);
-  const docs = new AppDocs(join(mkdtempSync(join(tmpdir(), "omb-chat-apps-")), "app-docs"), maxBytes ? { maxBytes } : {});
+  const docs = new AppDocs(join(mkdtempSync(join(tmpdir(), "fluffybot-chat-apps-")), "app-docs"), maxBytes ? { maxBytes } : {});
   const call = (input: Record<string, unknown>, thread = THREAD, authored?: (id: string) => void) =>
     createAppCard({ store: fake.store, docs, bot: SCOUT, threadId: thread, input, ...(authored ? { authored } : {}) });
   const row = (id: string, thread = THREAD) => fake.rows(thread).find((message) => message.id === id)!;
@@ -178,8 +178,11 @@ describe("a jsx page", () => {
     expect(call({ tool: "show_html", jsx: "export default function Page() {\n  const x = ;\n}", title: "Broken" }))
       .toEqual({ ok: false, status: 400, error: "jsx: line 2: Unexpected token. Fix it and send the whole file again." });
     expect(call({ tool: "show_html", jsx: "import axios from \"axios\";\nexport default () => <p>{String(axios)}</p>;", title: "Fetch" }))
-      .toMatchObject({ ok: false, status: 400, error: expect.stringMatching(/^jsx: imports axios; a page can import only react, /) });
+      .toMatchObject({ ok: false, status: 400, error: expect.stringMatching(/^jsx: imports axios; a page can import only react, .*, fluffybot\.$/) });
     expect(rows(THREAD)).toEqual([]);
+    for (const module of ["fluffybot", "fluffybot"]) {
+      expect(call({ tool: "show_html", jsx: `import { Chart } from "${module}";\nexport default () => <Chart option={{}} />;`, title: module })).toMatchObject({ ok: true });
+    }
   });
 
   it("can replace an HTML page, and an HTML page can replace it", () => {
@@ -194,7 +197,7 @@ describe("a jsx page", () => {
 
 describe("a folder page", () => {
   function folders() {
-    const base = mkdtempSync(join(tmpdir(), "omb-folder-pages-"));
+    const base = mkdtempSync(join(tmpdir(), "fluffybot-folder-pages-"));
     const mine = join(base, "scout"), theirs = join(base, "other");
     for (const [dir, files] of [[join(mine, "dash"), { "index.html": "<h1>Dash</h1><script src=\"app.js\"></script>", "app.js": "draw()", "data.parquet": "PAR1 PAR1" }],
       [join(theirs, "secret"), { "index.html": "<h1>Theirs</h1>" }]] as const) {
@@ -260,7 +263,7 @@ describe("publish_page in the chat", () => {
   const LIVE = { state: "live" as const, title: "Dash", pageId: "page000000000000000000001", url: "https://page000000000000000000001.mausbot.page/", usage: { pages: 1, limit: 5 } };
 
   async function folder() {
-    const base = realpathSync(mkdtempSync(join(tmpdir(), "omb-published-")));
+    const base = realpathSync(mkdtempSync(join(tmpdir(), "fluffybot-published-")));
     mkdirSync(join(base, "dash"));
     writeFileSync(join(base, "dash", "index.html"), "<h1>Dash</h1>");
     writeFileSync(join(base, "dash", "data.csv"), "a\n1");
@@ -327,7 +330,7 @@ describe("versions", () => {
 });
 
 describe("publishablePage", () => {
-  it("serves an HTML page with the theme colours and a quiet mausbot, and a jsx page as static HTML with its transpiled code", () => {
+  it("serves an HTML page with the theme colours and a quiet fluffybot, and a jsx page as static HTML with its transpiled code", () => {
     const { call, store, docs } = setup();
     call({ tool: "show_html", html: PAGE, title: "Sales" });
     call({ tool: "show_html", jsx: JSX_PAGE, title: "Pricing" });
@@ -337,16 +340,16 @@ describe("publishablePage", () => {
     expect(html.files.map((file) => file.path)).toEqual(["index.html"]);
     const page = html.files[0]!.data.toString();
     expect(page).toMatch(/^<!DOCTYPE html><style>:root\{color-scheme:light dark;/);
-    expect(page).toContain("window.mausbot={theme:");
+    expect(page).toContain("window.fluffybot=window.dotbox=window.mausbot={theme:");
     expect(page).not.toContain("Content-Security-Policy");
     expect(page.endsWith("<h1>Sales</h1><p>Up 12%</p><script>draw()</script></body></html>")).toBe(true);
     const jsx = publishablePage({ store, docs, threadId: THREAD, messageId: "m2" });
     if (!jsx.ok) throw new Error("not publishable");
     const shell = jsx.files[0]!.data.toString();
-    expect(shell).toContain("window.__mausbotPage=function(require,module,exports){");
+    expect(shell).toContain("window.__fluffybotPage=function(require,module,exports){");
     expect(shell).toContain("_react.useState.call(void 0, \"Pro\")");
     expect(shell).not.toContain("useState(\"Pro\")");
-    expect(shell).toContain("page: window.__mausbotPage })");
+    expect(shell).toContain("page: window.__fluffybotPage })");
     expect(shell).not.toContain(", source: ");
   });
 
@@ -407,7 +410,7 @@ describe("appDocument", () => {
     const doc = appDocument({ store, docs, threadId: THREAD, messageId: "m1" })!;
     expect(doc.csp).toContain("script-src 'unsafe-inline' 'unsafe-eval' 'wasm-unsafe-eval' https://esm.sh;");
     expect(doc.csp).toContain("connect-src 'none'");
-    expect(doc.srcdoc).not.toContain("mausbot");
+    expect(doc.srcdoc).not.toMatch(/fluffybot|fluffybot/);
     expect(doc).toMatchObject({ tool: { name: "get-time" }, toolResult: { content: [{ type: "text", text: "12:00" }] }, network: { connect: [], resources: ["https://esm.sh"] } });
     expect(doc.can).toMatchObject({ serverTools: false, serverResources: false });
     expect(doc.blocked).toEqual({ reason: "server-removed", text: "Basic is no longer connected" });
@@ -517,7 +520,7 @@ describe("createChatApps", () => {
     try {
       const fake = fakeStore();
       const refs = vi.fn((): string[] => []);
-      const apps = createChatApps({ store: fake.store, dataDir: mkdtempSync(join(tmpdir(), "omb-chat-apps-")), references: refs });
+      const apps = createChatApps({ store: fake.store, dataDir: mkdtempSync(join(tmpdir(), "fluffybot-chat-apps-")), references: refs });
       opened.push(apps);
       expect(apps.createAppCard({ bot: SCOUT, threadId: THREAD, input: { tool: "show_html", html: PAGE, title: "Sales" } })).toEqual({ ok: true, messageId: "m1" });
       expect(apps.appDocument(THREAD, "m1")?.csp).toBe(BOT_HTML_CSP);

@@ -6,6 +6,7 @@ import {
   cloudSignInDue,
   companyModelCount,
   completionPatch,
+  DEFAULT_ADMIN_ORIGIN,
   EMPTY_ONBOARDING,
   firstRunPatch,
   hintSeen,
@@ -99,7 +100,7 @@ describe("welcomeViewer", () => {
   });
 });
 
-describe("first run on an OMB Cloud home", () => {
+describe("first run on a FluffyBot Cloud home", () => {
   const connected = welcomeViewer({ kind: "session", scopes: ["admin", "client"], via: "cookie", cloudHome: true });
   const engine = (id: string, authenticated: boolean | undefined, state = "available") => ({ id, state, authenticated });
   const ready = (instance: ReturnType<typeof engine>) => instance.state === "available" && instance.authenticated !== false;
@@ -132,12 +133,19 @@ describe("organisation sign-in in the engines beat", () => {
   const bridge = { begin: () => {} };
 
   it("is offered only by the packaged local desktop", () => {
-    expect(organisationSignIn({ organization: bridge }, { hosted: false })).toBe(bridge);
-    expect(organisationSignIn(undefined, { hosted: false })).toBeUndefined();
-    expect(organisationSignIn({}, { hosted: false })).toBeUndefined();
-    expect(organisationSignIn({ organization: bridge, remoteClient: { active: true } }, { hosted: false })).toBeUndefined();
-    expect(organisationSignIn({ organization: bridge }, { hosted: true })).toBeUndefined();
-    expect(organisationSignIn({ organization: bridge, remoteClient: { active: false } }, { hosted: false })).toBe(bridge);
+    const admin = "https://admin.example.test";
+    expect(organisationSignIn({ organization: bridge }, { hosted: false, admin })).toBe(bridge);
+    expect(organisationSignIn(undefined, { hosted: false, admin })).toBeUndefined();
+    expect(organisationSignIn({}, { hosted: false, admin })).toBeUndefined();
+    expect(organisationSignIn({ organization: bridge, remoteClient: { active: true } }, { hosted: false, admin })).toBeUndefined();
+    expect(organisationSignIn({ organization: bridge }, { hosted: true, admin })).toBeUndefined();
+    expect(organisationSignIn({ organization: bridge, remoteClient: { active: false } }, { hosted: false, admin })).toBe(bridge);
+  });
+
+  it("is not offered where there is no Admin to sign in to, as in FluffyBot itself", () => {
+    expect(DEFAULT_ADMIN_ORIGIN).toBe("");
+    expect(organisationSignIn({ organization: bridge }, { hosted: false })).toBeUndefined();
+    expect(organisationSignIn({ organization: bridge }, { hosted: false, admin: "" })).toBeUndefined();
   });
 
   it("counts the models the organisation approved", () => {

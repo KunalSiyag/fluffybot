@@ -23,7 +23,7 @@ beforeEach(async () => {
   (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
   install.mockClear();
   check.mockClear();
-  (window as unknown as { ogb: unknown }).ogb = {
+  (window as unknown as { fluffybot: unknown }).fluffybot = {
     updater: {
       onState: (callback: (state: UpdaterState) => void) => {
         push = callback;
@@ -44,7 +44,7 @@ beforeEach(async () => {
 afterEach(async () => {
   await act(async () => root.unmount());
   host.remove();
-  delete (window as unknown as { ogb?: unknown }).ogb;
+  delete (window as unknown as { fluffybot?: unknown }).fluffybot;
 });
 
 describe("the update button", () => {
@@ -55,7 +55,7 @@ describe("the update button", () => {
   });
 
   it("says what it holds", () => {
-    expect(updateIndicatorLabel({ status: "downloaded", version: "0.2.0" })).toBe("Update ready: Dotbox 0.2.0");
+    expect(updateIndicatorLabel({ status: "downloaded", version: "0.2.0" })).toBe("Update ready: FluffyBot 0.2.0");
     expect(updateIndicatorLabel({ status: "downloading", percent: 41.6 })).toBe("Downloading an update, 42%");
     expect(updateIndicatorLabel({ status: "downloading" })).toBe("Downloading an update");
   });
@@ -88,7 +88,7 @@ describe("the update card", () => {
     expect(dialog.getAttribute("aria-modal")).toBe("true");
     expect(dialog.parentElement!.className).toContain("items-center");
     expect(dialog.className).toContain("max-w-[420px]");
-    expect(dialog.textContent).toContain("Dotbox 0.2.0");
+    expect(dialog.textContent).toContain("FluffyBot 0.2.0");
     expect([...dialog.querySelectorAll("li")].map((item) => item.textContent)).toEqual([
       "Faster start.",
       "Rooms keep actions.",
@@ -115,10 +115,10 @@ describe("the update card", () => {
   it("says the update installs by itself the next time the person is away, and still offers Restart", async () => {
     await emit({ status: "downloaded", version: "0.2.0", installMode: "restart", installsByItself: true });
     await act(async () => button()!.click());
-    expect(card()!.textContent).toContain("Restart now, or leave it: Dotbox installs it by itself the next time you're away and nothing is running.");
+    expect(card()!.textContent).toContain("Restart now, or leave it: FluffyBot installs it by itself the next time you're away and nothing is running.");
     expect(card()!.textContent).toContain("Restart to update");
     await emit({ status: "downloaded", version: "0.2.0", installMode: "restart", installsByItself: false });
-    expect(card()!.textContent).toContain("Dotbox closes and reopens in a moment.");
+    expect(card()!.textContent).toContain("FluffyBot closes and reopens in a moment.");
     expect(card()!.textContent).not.toContain("by itself");
   });
 
@@ -161,11 +161,12 @@ describe("the update card", () => {
     expect(card()!.textContent).toContain("Try again");
   });
 
-  it("links to all release notes even when none read as highlights", async () => {
+  it("lists nothing, and links nowhere outside the app, when no notes read as highlights", async () => {
     await emit({ status: "downloaded", version: "0.2.0", releaseNotes: "A steadier build with small fixes." });
     await act(async () => button()!.click());
     expect(card()!.querySelectorAll("li")).toHaveLength(0);
-    expect(card()!.textContent).toContain("All release notes");
+    expect(card()!.textContent).not.toContain("release notes");
+    expect(card()!.querySelector("a")).toBeNull();
   });
 
   it("uses one md button scale in the footer", async () => {

@@ -2,17 +2,18 @@ import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 
 import { writeFileAtomic } from "./atomic.ts";
-import { DEFAULT_BOT_COLOR, DEFAULT_BOT_NAME, defaultBotPerson, LEGACY_DEFAULT_BOT_NAME } from "../shared/default-bot.ts";
+import { DEFAULT_BOT_COLOR, DEFAULT_BOT_NAME, defaultBotPerson } from "../shared/default-bot.ts";
+import { LEGACY_DEFAULT_BOT_NAMES } from "../shared/legacy-names.ts";
 import { takeImportName } from "../shared/import-name.ts";
 import type { BotRecord, Message, Store } from "./store.ts";
 
 export type DefaultBotStore = Pick<Store, "bots" | "bot" | "createBot" | "patchBot" | "appendMessage" | "messagesFor" | "createTask" | "setChiefOfStaff">;
 
-/** Where each place (key "") and Team Cloud member (their email) is recorded as having had its MausBot, so one that is
+/** Where each place (key "") and Team Cloud member (their email) is recorded as having had its Fluffy, so one that is
  * gone is never made twice. */
 const LEDGER = "default-bot.json";
 
-/** The colour a new install gave its MausBot before Chrome, which an adopted MausBot trades for Chrome. */
+/** The colour a new install gave its Fluffy before Chrome, which an adopted Fluffy trades for Chrome. */
 const STARTER_COLOR = "silver";
 
 export const HELPER_ASKS = ["What are my bots up to?", "Set up a bot for my inbox", "Make me a morning routine", "How do I connect my email?"];
@@ -32,7 +33,7 @@ export function ownsDefaultBot(bot: BotRecord | null | undefined, email: string 
   return Boolean(email && bot?.defaultBot && defaultBotPerson(bot) === email.trim().toLowerCase());
 }
 
-/** The English intro: who MausBot is, what it does here, and that it is looking around (its follow-up comes after, from
+/** The English intro: who FluffyBot is, what it does here, and that it is looking around (its follow-up comes after, from
  * helper-followup.ts). Clients that know `helperIntro` say it in the viewer's own language. */
 export function helperIntroMessage(bot: Pick<BotRecord, "name" | "chiefOfStaff">, team?: string | null): Omit<Message, "id" | "at"> {
   const title = bot.chiefOfStaff ? `Hey! I'm ${bot.name}. I'm new here.` : `Hi! I'm ${bot.name}, your helper for everything here.`;
@@ -65,7 +66,7 @@ function remember(dataDir: string, person: string, botId: string): void {
   writeFileAtomic(join(dataDir, LEDGER), JSON.stringify({ v: 1, places: { ...places, [person]: botId } }), { mode: 0o600 });
 }
 
-/** A member who left: should they join again, they are given a MausBot of their own again. */
+/** A member who left: should they join again, they are given a Fluffy of their own again. */
 export function forgetDefaultBot(dataDir: string, person: string): void {
   const places = ledger(dataDir);
   if (!person || !Object.hasOwn(places, person)) return;
@@ -73,12 +74,12 @@ export function forgetDefaultBot(dataDir: string, person: string): void {
   writeFileAtomic(join(dataDir, LEDGER), JSON.stringify({ v: 1, places }), { mode: 0o600 });
 }
 
-/** A new install's own MausBot from before it was marked: the place's oldest bot, still live, outside any department,
+/** A new install's own Fluffy from before it was marked: the place's oldest bot, still live, outside any department,
  * not installed from a package, and still named as the helper or still in the colour a new install gave it. */
-export function seededMausBot(bots: readonly BotRecord[]): BotRecord | undefined {
+export function seededHelperBot(bots: readonly BotRecord[]): BotRecord | undefined {
   const oldest = bots.reduce<BotRecord | undefined>((first, bot) => !first || bot.createdAt < first.createdAt ? bot : first, undefined);
   if (!oldest || oldest.hidden || oldest.movedTo || oldest.section?.trim() || oldest.installedPackage) return undefined;
-  return oldest.name === DEFAULT_BOT_NAME || oldest.name === LEGACY_DEFAULT_BOT_NAME || oldest.color === STARTER_COLOR ? oldest : undefined;
+  return oldest.name === DEFAULT_BOT_NAME || LEGACY_DEFAULT_BOT_NAMES.includes(oldest.name) || oldest.color === STARTER_COLOR ? oldest : undefined;
 }
 
 /** Puts the intro where its person sees it next: in its open conversation while nobody has written there, else at the
@@ -89,10 +90,10 @@ function introduce(store: DefaultBotStore, bot: BotRecord, team?: string | null)
   if (threadId) store.appendMessage(threadId, helperIntroMessage(bot, team));
 }
 
-/** The first message a new MausBot says instead of its intro. */
+/** The first message a new FluffyBot says instead of its intro. */
 export type DefaultBotIntro = (bot: BotRecord) => Omit<Message, "id" | "at">;
 
-/** A new MausBot, with its intro as its first message. On a Team Cloud it is its member's alone. */
+/** A new FluffyBot, with its intro as its first message. On a Team Cloud it is its member's alone. */
 export function createDefaultBot(store: DefaultBotStore, options: { person?: string; team?: string | null; chief?: (id: string) => void; intro?: DefaultBotIntro } = {}): BotRecord {
   const person = options.person?.trim().toLowerCase() ?? "";
   const taken = new Set(person ? [] : store.bots.map((bot) => bot.name.trim().toLowerCase()));
@@ -107,9 +108,9 @@ export function createDefaultBot(store: DefaultBotStore, options: { person?: str
   return bot;
 }
 
-/** Makes sure this place (no `person`) or this Team Cloud member has had its MausBot once: the one it has, the new
- * install's own adopted, or a new one. A MausBot that is gone is never made again. Two marked ones keep the oldest. A
- * place with no Chief of Staff at all gets MausBot as its Chief, so someone keeps an eye on the day; one that has a
+/** Makes sure this place (no `person`) or this Team Cloud member has had its Fluffy once: the one it has, the new
+ * install's own adopted, or a new one. A FluffyBot that is gone is never made again. Two marked ones keep the oldest. A
+ * place with no Chief of Staff at all gets FluffyBot as its Chief, so someone keeps an eye on the day; one that has a
  * Chief keeps it. */
 export function ensureDefaultBot(store: DefaultBotStore, options: { dataDir: string; person?: string; team?: string | null }): BotRecord | null {
   const person = options.person?.trim().toLowerCase() ?? "";
@@ -121,7 +122,7 @@ export function ensureDefaultBot(store: DefaultBotStore, options: { dataDir: str
     return marked[0];
   }
   if (Object.hasOwn(ledger(options.dataDir), person)) return null;
-  const adoptable = person ? undefined : seededMausBot(store.bots);
+  const adoptable = person ? undefined : seededHelperBot(store.bots);
   const chief = !person && !store.bots.some((bot) => bot.chiefOfStaff && !bot.hidden) ? (id: string) => store.setChiefOfStaff(id) : undefined;
   let bot: BotRecord;
   if (adoptable) {
@@ -135,7 +136,7 @@ export function ensureDefaultBot(store: DefaultBotStore, options: { dataDir: str
   return bot;
 }
 
-/** A move brought this place's MausBot from another computer: it becomes the one MausBot here, and the one this place
+/** A move brought this place's Fluffy from another computer: it becomes the one Fluffy here, and the one this place
  * had becomes an ordinary bot (retireUnusedStarter archives it when nobody used it). */
 export function takeArrivingDefaultBot(store: Pick<Store, "bots" | "patchBot">, id: string): void {
   const arriving = store.bots.find((bot) => bot.id === id);
@@ -146,8 +147,8 @@ export function takeArrivingDefaultBot(store: Pick<Store, "bots" | "patchBot">, 
   if (!arriving.defaultBot || defaultBotPerson(arriving)) store.patchBot(id, { defaultBot: {} });
 }
 
-/** After a bot arrives by a move: the MausBot this place made for itself (by id, from the ledger), once it is neither
- * the MausBot nor the Chief and nobody has used it, is archived, so the move leaves one MausBot and nothing of the
+/** After a bot arrives by a move: the Fluffy this place made for itself (by id, from the ledger), once it is neither
+ * the Fluffy nor the Chief and nobody has used it, is archived, so the move leaves one Fluffy and nothing of the
  * person's is lost. */
 export function retireUnusedStarter(store: Pick<Store, "bot" | "patchBot" | "messagesFor">, dataDir: string): void {
   const own = ledger(dataDir)[""];

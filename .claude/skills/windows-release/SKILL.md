@@ -1,18 +1,17 @@
 ---
 name: windows-release
-description: Build and verify the Windows desktop build (NSIS installer + latest.yml) for the canonical OpenMausBot release and its legacy updater mirror. Use when cutting a release, shipping a new version to Windows users, or when a Windows user reports they are stuck on an old version. Windows only — does not cover the macOS dmg/notarization flow.
+description: Build and verify FluffyBot's Windows desktop package (the NSIS installer). Use when building a Windows build, checking one before handing it to anyone, or when a Windows install opens on the "Couldn't start the bot server" page. Windows only — does not cover the macOS dmg/notarization flow.
 ---
 
-# Windows release
+# Windows package
 
-Ships `OpenMausBot-<version>-setup.exe` and its update feed to
-[milind-soni/OpenMausBot](https://github.com/milind-soni/OpenMausBot/releases).
-The unified release workflow mirrors the same bytes to the legacy releases
-repository for apps installed before the updater migration.
+Builds `FluffyBot-<version>-setup.exe` into `release/` and checks it. Nothing here
+publishes: `package:win` runs electron-builder with `--publish never`,
+`electron-builder.yml` names no publish feed, and the **Package Windows**
+workflow (`.github/workflows/package-win.yml`) only uploads a workflow artifact.
 
 **Scope: Windows only.** The macOS build is a separate flow (dmg + notarytool +
-staple) that must run on a Mac. This skill never touches mac artifacts — but see
-[Every release ships both](#every-release-ships-both) before you finish.
+staple) that must run on a Mac. This skill never touches mac artifacts.
 
 ## Preconditions
 
@@ -21,12 +20,14 @@ staple) that must run on a Mac. This skill never touches mac artifacts — but s
   every step and CI runs 24 — don't debug a runtime oddity on the wrong major.
 - **pnpm** via `corepack pnpm`. If `corepack enable` fails with EPERM (no admin),
   drop a `pnpm.cmd` shim containing `@echo off` / `corepack pnpm %*` somewhere on
-  PATH — `package:win` chains `pnpm build && …` and needs bare `pnpm` to resolve.
+  PATH — `package:win` chains `pnpm package:prepare && …` and needs bare `pnpm`
+  to resolve.
 
 ## 1. Version
 
-Bump `version` in `package.json`. It must match the tag on the GitHub release you
-upload to, and it becomes the version electron-updater compares against.
+`version` in `package.json` names the installer file and is the version the app
+reports. It is also what electron-updater would compare against once updates
+are switched on (see [Updates are off](#updates-are-off)).
 
 ## 2. Build
 
@@ -43,93 +44,81 @@ Output in `release/`:
 
 | File | Purpose |
 |---|---|
-| `OpenMausBot-<version>-setup.exe` | the installer |
-| `latest.yml` | **the update feed** — see step 4 |
-| `OpenMausBot-<version>-setup.exe.blockmap` | differential updates |
-| `OpenMausBot-<version>-x64.zip` | portable, not used by the updater |
+| `FluffyBot-<version>-setup.exe` | the installer (one click, per user) |
+| `FluffyBot-<version>-setup.exe.blockmap` | block map for differential updates |
+| `FluffyBot-<version>-x64.zip` | portable copy |
+| `win-unpacked\` | the unpacked app the checks below read |
 
-## 3. Verify before uploading
+## 3. Verify
 
-Three things silently produce a broken app if wrong. Check all three:
+Things that silently produce a broken app if wrong. Check them all:
 
 ```powershell
-Test-Path release\win-unpacked\resources\server\index.js   # harness server
-Test-Path release\win-unpacked\resources\ui\index.html     # built UI
-Get-Content release\win-unpacked\resources\app-update.yml  # feed config
+Test-Path release\win-unpacked\resources\server\index.js           # harness server
+Test-Path release\win-unpacked\resources\server\desktop-entry.mjs  # its desktop entry
+Test-Path release\win-unpacked\resources\ui\index.html             # built UI
+Test-Path release\win-unpacked\resources\cloudflared\cloudflared.exe
+Test-Path release\win-unpacked\resources\app-update.yml            # feed config, see below
 ```
 
-- Missing `server/index.js` → `utilityProcess.fork` fails → the 🐭 "Couldn't start
+- Missing `server/index.js` → `utilityProcess.fork` fails → the 🐶 "Couldn't start
   the bot server" page.
+- Missing `server/desktop-entry.mjs` → the desktop falls back to `index.js` with
+  no compile cache.
 - Missing `ui/index.html` → server has nothing to serve → black window.
-- `app-update.yml` must point at `milind-soni/OpenMausBot` and, while the
-  build is unsigned, **must not contain `publisherName`** — electron-updater would
-  reject every update as untrusted.
+- `app-update.yml` is written only when a publish feed is configured or a publish
+  token such as `GH_TOKEN` is in the environment, so it is normally absent. If it
+  is there while the build is unsigned, it **must not contain `publisherName`** —
+  electron-updater would reject every update as untrusted.
+
+A file existing is not the same as it running. Run the two smokes the workflow
+runs against the unpacked tree, from the repository root:
+
+```powershell
+node scripts/smoke-browser-bundle.mjs --resources "$PWD\release\win-unpacked\resources"
+$env:FLUFFYBOT_SMOKE_DIST = "$PWD\release\win-unpacked\resources\server"
+node scripts/smoke-packaged-server.mjs --browser-bundle "$PWD\release\win-unpacked\resources\browser-engine"
+```
 
 Then smoke-test the installer itself. Run it, and confirm:
 
 1. It installs per-user with no UAC prompt and launches.
 2. The chat window renders (not the error page). Server logs land in
-   `%APPDATA%\OpenMausBot\logs\server.log`.
+   `%APPDATA%\FluffyBot\logs\server.log`.
 3. The model picker lists at least one provider — this exercises the `.cmd`-shim
    resolution in `server/procs.ts`, which only ever runs for real on Windows.
-4. No update popup appears on launch. Background check failures are silent by
-   design; a popup here means that regressed.
+4. No update popup appears on launch.
 
-## 4. Publish
+## In CI
 
-Upload to the **same tag** as the macOS release for that version, so one release
-carries both platforms.
+- **Package Windows** (`.github/workflows/package-win.yml`, run by hand:
+  `gh workflow run package-win.yml --ref <branch>`) builds on a Windows runner,
+  makes the checks above, starts the packaged server and waits for
+  `/api/health`, then uploads the installer as the `windows-installer` artifact.
+  It never creates a release.
+- **Windows Defender check** (`.github/workflows/windows-defender-check.yml`:
+  `gh workflow run windows-defender-check.yml --ref <branch>`, or the
+  `defender-check` label on a pull request) builds the installer the same way,
+  installs it on a fresh Windows machine with Defender's protection on, and
+  reports what Windows Security found and whether screen control runs.
 
-```powershell
-Copy-Item release/OpenMausBot-<version>-setup.exe release/OpenMausBot-setup.exe
-gh release upload v<version> --repo milind-soni/OpenMausBot `
-  release/OpenMausBot-<version>-setup.exe `
-  release/OpenMausBot-setup.exe `
-  release/OpenMausBot-<version>-setup.exe.blockmap `
-  release/latest.yml
-```
+## Updates are off
 
-Prefer the repository's **Release** workflow, which builds all platforms from
-one pinned commit and mirrors the complete, byte-identical asset set safely.
-If this emergency manual path is used, the same four files must also be attached
-to the matching draft in `milind-soni/openmausbot-releases`; never replace the
-bytes of an already-published asset.
+`startUpdater()` in `electron/updater.mjs` does nothing unless the app is
+packaged and started with `FLUFFYBOT_AUTO_UPDATE=1`, and `electron-builder.yml`
+has no `publish` feed, so an installed FluffyBot stays on its version until a new
+installer is run over it.
 
-Both names are required, for different consumers:
-
-- **`OpenMausBot-<version>-setup.exe`** is what `latest.yml` references by name and
-  sha512. The auto-updater downloads exactly this.
-- **`OpenMausBot-setup.exe`** is a byte-identical copy that gives the README's
-  `/releases/latest/download/OpenMausBot-setup.exe` button a stable URL. This
-  mirrors `OpenMausBot.dmg` sitting beside `OpenMausBot-<version>.dmg`.
-
-### latest.yml is not optional
-
-Without it every installed Windows app 404s on check and stays on its version
-forever. It is generated by `package:win` even under `--publish never`.
-
-**Never hand-edit it or carry one forward from a previous build.** It pins the
-installer's sha512; a mismatch makes the updater download and then reject the
+Before switching updates on, give `electron-builder.yml` a `publish` feed of
+FluffyBot's own. From then on the feed file `latest.yml` is not optional: it pins
+the installer's sha512, so **never hand-edit it or carry one forward from a
+previous build** — a mismatch makes the updater download and then reject the
 update, which looks like "updates silently do nothing".
-
-## Every release ships both
-
-A version that exists on macOS but not on this release is a Windows user stuck on
-old code with no signal that anything is wrong — the updater reports "up to date"
-because `latest.yml` still describes the older build.
-
-So: **whenever a new version goes out, this flow runs too.** If Windows can't ship
-for some reason, don't publish the mac-only release under a new version tag either
-— or accept that Windows is knowingly frozen and say so in the release notes.
-
-Because the two builds must run on two machines, the tag is the join point: cut the
-release, attach mac artifacts from the Mac, attach Windows artifacts from here.
 
 ## Known: the build is unsigned
 
 No certificate is configured, so SmartScreen shows "unknown publisher" and users
-click **More info → Run anyway**. The README documents this. Auto-update still
-works *because* it's unsigned (no `publisherName` to verify against).
+click **More info → Run anyway**.
 
 If signing is added later, it goes under `win.signtoolOptions` or
 `win.azureSignOptions` in `electron-builder.yml` — electron-builder 26 nests these;

@@ -77,10 +77,10 @@ describe("what each host lets a bot's browser reach", () => {
     }
   });
 
-  it("never reaches Dotbox's own ports, on loopback or on this machine's own addresses", async () => {
+  it("never reaches FluffyBot's own ports, on loopback or on this machine's own addresses", async () => {
     for (const host of ["desktop", "server", "cloud"] as const) {
       for (const [target, address] of [["127.0.0.1:8799", "127.0.0.1"], ["localhost:8799", "::1"], ["::ffff:7f00:1:8799", "::ffff:7f00:1"], ["192.168.1.5:8799", "192.168.1.5"], ["198.51.100.7:8799", "198.51.100.7"]]) {
-        expect(await decide(host, target!, [address!], { allowed: () => true, botPort: async () => true }), `${host} ${target}`).toBe("omb");
+        expect(await decide(host, target!, [address!], { allowed: () => true, botPort: async () => true }), `${host} ${target}`).toBe("fluffybot");
       }
     }
   });
@@ -121,8 +121,8 @@ describe("what each host lets a bot's browser reach", () => {
     // The proxy's own interface is this computer: only a name for this machine reaches it, never a public one.
     expect(await decide("desktop", "example.com:443", ["198.18.0.1"])).toBe("rebinding");
     expect(await decide("desktop", "198.18.0.1:8080", ["198.18.0.1"])).toBeNull();
-    // The proxy may route a fake-IP answer to this computer, so Dotbox's own ports stay closed through it.
-    expect(await decide("desktop", "example.com:8799", ["198.18.0.7"])).toBe("omb");
+    // The proxy may route a fake-IP answer to this computer, so FluffyBot's own ports stay closed through it.
+    expect(await decide("desktop", "example.com:8799", ["198.18.0.7"])).toBe("fluffybot");
     for (const host of ["server", "cloud"] as const) {
       expect(await decide(host, "example.com:443", ["198.18.0.7"], { allowed: () => true }), host).toBe("reserved");
     }

@@ -1,11 +1,14 @@
-import { useEffect, useState } from "react";
-import { ActivityIndicator, KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
-import { jsonInit, patchBot } from "../api";
-import { Mascot } from "../components/Avatar";
+import { useEffect, useRef, useState } from "react";
+import { ActivityIndicator, Alert, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
+import { jsonInit, patchBot, patchBotProfile } from "../api";
 import { Button, tap } from "../components/Buttons";
-import { Group, Row, ScreenHeader, SectionLabel } from "../components/List";
+import { Group, Note, Row, ScreenHeader, SectionLabel } from "../components/List";
 import { Screen } from "../components/Screen";
-import { MASCOT } from "../mascot-data.generated";
+import { KeyboardAvoid } from "../components/KeyboardAvoid";
+import { FluffyAnimated, FluffyStill, type FluffyMood } from "../mascot/Fluffy";
+import { FLUFFY_COLORS } from "../mascot/fluffy.generated";
+
+const BOT_COLOR_IDS = Object.keys(FLUFFY_COLORS);
 import type { ScreenProps } from "../navigation";
 import { errorText, isAdmin, mergeBot, requireSession, useApp } from "../store";
 import { colors, styles } from "../theme";
@@ -13,8 +16,6 @@ import type { Bot } from "../types";
 
 interface Preset { id: string; name: string; description?: string }
 
-const COLORS = Object.keys(MASCOT.colors);
-const BODIES = Object.keys(MASCOT.bodies);
 
 async function create(body: Record<string, unknown>): Promise<Bot> {
   const session = requireSession();
@@ -37,12 +38,23 @@ async function create(body: Record<string, unknown>): Promise<Bot> {
 export function NewBotScreen({ navigation }: ScreenProps<"NewBot">) {
   const admin = useApp(isAdmin);
   const [name, setName] = useState("");
-  const [title, setTitle] = useState("");
-  const [color, setColor] = useState(COLORS[Math.floor(Math.random() * 10)] ?? "green");
-  const [body, setBody] = useState<string>(MASCOT.defaultBody);
+  const [instructions, setInstructions] = useState("");
+  const [color, setColor] = useState(() => BOT_COLOR_IDS[Math.floor(Math.random() * BOT_COLOR_IDS.length)] ?? "chrome");
+  const [mood, setMood] = useState<FluffyMood>("idle");
+  const cheer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState("");
   const [presets, setPresets] = useState<Preset[] | null>(null);
+
+  useEffect(() => () => { if (cheer.current) clearTimeout(cheer.current); }, []);
+
+  const pickColor = (option: string) => {
+    tap();
+    setColor(option);
+    setMood("happy");
+    if (cheer.current) clearTimeout(cheer.current);
+    cheer.current = setTimeout(() => setMood("idle"), 1500);
+  };
 
   useEffect(() => {
     if (!admin) return;
@@ -59,7 +71,7 @@ export function NewBotScreen({ navigation }: ScreenProps<"NewBot">) {
     let made = bot;
     if (look) {
       try {
-        made = await patchBot(requireSession(), bot.id, { color, mascotBody: body });
+        made = await patchBot(requireSession(), bot.id, { color });
       } catch {
         made = bot;
       }
@@ -75,7 +87,14 @@ export function NewBotScreen({ navigation }: ScreenProps<"NewBot">) {
     setBusy("blank");
     setError("");
     try {
-      const bot = await create({ name: name.trim(), ...(title.trim() ? { title: title.trim() } : {}) });
+      let bot = await create({ name: name.trim() });
+      if (instructions.trim()) {
+        try {
+          bot = { ...bot, ...(await patchBotProfile(requireSession(), bot.id, { soul: instructions.trim() })), messages: bot.messages };
+        } catch (cause) {
+          Alert.alert(`${bot.name} was created without its instructions`, `${errorText(cause)}\n\nAdd them from the bot's page, under Instructions.`);
+        }
+      }
       await finish(bot, true);
     } catch (cause) {
       setError(errorText(cause));
@@ -101,27 +120,30 @@ export function NewBotScreen({ navigation }: ScreenProps<"NewBot">) {
   return (
     <Screen edges={["top", "left", "right", "bottom"]}>
       <ScreenHeader title="New bot" backIcon="close" />
-      <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === "ios" ? "padding" : undefined}>
+      <KeyboardAvoid>
         <ScrollView contentContainerStyle={newStyles.content} keyboardShouldPersistTaps="handled">
           <View style={newStyles.preview}>
-            <Mascot color={color} body={body} size={120} />
+            <FluffyAnimated size={132} color={color} mood={busy === "blank" ? "working" : mood} onPress={() => undefined} accessibilityLabel="Your new bot" />
+            <Text style={newStyles.previewName} numberOfLines={1}>{name.trim() || "Your new bot"}</Text>
           </View>
           <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={newStyles.swatches}>
-            {COLORS.map((option) => (
-              <Pressable key={option} accessibilityRole="button" accessibilityLabel={option} onPress={() => { tap(); setColor(option); }} style={[newStyles.swatchRing, option === color && newStyles.swatchActive]}>
-                <Mascot color={option} body="circle" size={30} />
-              </Pressable>
-            ))}
-          </ScrollView>
-          <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={newStyles.swatches}>
-            {BODIES.map((option) => (
-              <Pressable key={option} accessibilityRole="button" accessibilityLabel={`${option} shape`} onPress={() => { tap(); setBody(option); }} style={[newStyles.bodyRing, option === body && newStyles.swatchActive]}>
-                <Mascot color={color} body={option} size={40} />
+            {BOT_COLOR_IDS.map((option) => (
+              <Pressable key={option} accessibilityRole="button" accessibilityLabel={option} accessibilityState={{ selected: option === color }} onPress={() => pickColor(option)} style={[newStyles.swatchRing, option === color && newStyles.swatchActive]}>
+                <FluffyStill color={option} size={38} />
               </Pressable>
             ))}
           </ScrollView>
           <TextInput style={styles.input} value={name} onChangeText={setName} placeholder="Name" placeholderTextColor={colors.muted} maxLength={80} autoFocus />
-          <TextInput style={styles.input} value={title} onChangeText={setTitle} placeholder="What it does (optional)" placeholderTextColor={colors.muted} maxLength={120} />
+          <TextInput
+            style={[styles.input, newStyles.instructions]}
+            value={instructions}
+            onChangeText={setInstructions}
+            placeholder="Instructions (optional): what it is for and how it should work"
+            placeholderTextColor={colors.muted}
+            multiline
+            textAlignVertical="top"
+          />
+          <Note>You can change these later on the bot's page. The bot also updates them as you chat with it.</Note>
           {!!error && <Text style={styles.error}>{error}</Text>}
           <Button label="Create bot" primary loading={busy === "blank"} disabled={!name.trim() || busy !== null} onPress={() => void submit()} />
           {admin && presets === null && <ActivityIndicator color={colors.muted} />}
@@ -136,16 +158,17 @@ export function NewBotScreen({ navigation }: ScreenProps<"NewBot">) {
             </View>
           )}
         </ScrollView>
-      </KeyboardAvoidingView>
+      </KeyboardAvoid>
     </Screen>
   );
 }
 
 const newStyles = StyleSheet.create({
   content: { padding: 20, gap: 14, paddingBottom: 40 },
-  preview: { alignItems: "center", paddingVertical: 6 },
+  instructions: { minHeight: 120, paddingTop: 14, lineHeight: 22 },
+  preview: { alignItems: "center", paddingTop: 6, gap: 4 },
+  previewName: { color: colors.secondary, fontSize: 15, fontWeight: "500" },
   swatches: { gap: 10, paddingVertical: 2, paddingHorizontal: 2 },
-  swatchRing: { width: 42, height: 42, borderRadius: 21, alignItems: "center", justifyContent: "center", borderWidth: 2, borderColor: "transparent" },
-  bodyRing: { width: 54, height: 54, borderRadius: 16, alignItems: "center", justifyContent: "center", borderWidth: 2, borderColor: "transparent", backgroundColor: colors.surface },
+  swatchRing: { width: 52, height: 52, borderRadius: 18, alignItems: "center", justifyContent: "center", borderWidth: 2, borderColor: "transparent", backgroundColor: colors.surface },
   swatchActive: { borderColor: colors.text },
 });

@@ -19,7 +19,11 @@ import { assertImageTransport, chatImageBudget, chatToolImages, chatUserContent,
 import { promptHalves, volatileContextNote, withContextNote } from "./prompt-split.ts";
 import { createChatToolApproval, refusal } from "./chat-tool-approval.ts";
 import { ChatProtocolError, ChatReasoningDetails, ChatToolCalls, object, type ChatToolCall } from "./openai-chat-protocol.ts";
-import { completionError, httpErrorDetail, refusedToolCall, refusedToolCallFailure, rejectsReasoningReplay, rejectsToolsParameter, RejectedToolCallError, UnsupportedChatToolsError, UnsupportedReasoningReplayError, type ProviderBody } from "./openai-chat-refusals.ts";
+import { geminiChatRequest, isGeminiTarget } from "./gemini-chat-request.ts";
+import { closestModel, refusedTools, requestQuirks, retiredModel, safeChatRequest } from "./chat-recovery.ts";
+import type { TurnRecovery } from "../../shared/turn-recovery.ts";
+import { conversationLanguage, serverLine } from "../server-lines.ts";
+import { completionError, httpErrorDetail, ProviderRefusal, refusedToolCall, refusedToolCallFailure, rejectsReasoningReplay, rejectsToolsParameter, RejectedToolCallError, UnsupportedChatToolsError, UnsupportedReasoningReplayError, type ProviderBody } from "./openai-chat-refusals.ts";
 import { ChatRepeatGuard } from "./chat-repeat-guard.ts";
 import { TextCallHoldback, textToolCalls } from "./chat-text-tool-calls.ts";
 import { createModelRoutes, ModelRouteRefused, noRouteLeft, readResponsesStream, responsesRequest, routeRefusal, type ModelRoute, type ResponseItem } from "./openai-responses.ts";
@@ -189,7 +193,7 @@ function replayDelivered(
   return { content, matched: found.map(({ record }) => record), volatile };
 }
 
-const CORRECTIVE_ROUND = "[Dotbox: a tool call in this turn failed (its result is marked ok:false). Re-run the failed operations with corrected inputs where possible, check the results, then give your final answer. Do not report results you did not get.]";
+const CORRECTIVE_ROUND = "[FluffyBot: a tool call in this turn failed (its result is marked ok:false). Re-run the failed operations with corrected inputs where possible, check the results, then give your final answer. Do not report results you did not get.]";
 const NUDGE_ANNOUNCED_ACTION = "You said what you would do next but called no tool. Use your tools for only the remaining work, or reply with verified results if nothing is left to do. Never repeat an operation that succeeded, was denied, or may already have taken effect; inspect its state instead. Do not retry a destructive operation.";
 
 export function announcesAction(text: string): boolean {
@@ -204,14 +208,48 @@ export function announcesAction(text: string): boolean {
     /^i(?:['\u2019]m| am)\b[^.!?\n]*\band (?:i )?will\s+(?:launch|open|check|pull|look|search|navigate|read|fetch|load|run|inspect)\b/i.test(reply);
 }
 
-const UNREADABLE_CALL = "[Dotbox: your last tool call could not be read, so nothing ran. Call the tool again using only the tools you were given, with valid JSON arguments.]";
+const UNREADABLE_CALL = "[FluffyBot: your last tool call could not be read, so nothing ran. Call the tool again using only the tools you were given, with valid JSON arguments.]";
 const LOCAL_CORRECTIVE_ROUNDS = 2;
 
 const TEXT_ONLY_ATTACHMENT_NOTE = "[The person attached image(s), but this model cannot see images. Say so if the request depends on them.]";
 const TEXT_ONLY_SCREENSHOT_NOTE = "[Screenshot not shown: this model cannot see images. Read the page with a snapshot or a text tool instead.]";
 
+const MODEL_LIST_FRESH_MS = 10 * 60_000;
+const MODEL_LIST_RETRY_MS = 60_000;
+const MODEL_LIST_STATUS_WAIT_MS = 4_000;
+
+function liveModelList(models: () => ModelCatalog, fetchList: () => Promise<void>) {
+  let freshUntil = Date.now() + MODEL_LIST_RETRY_MS;
+  let triedAt = Date.now();
+  let listing: Promise<void> | undefined;
+  const refresh = (): Promise<void> => {
+    if (listing) return listing;
+    const before = models();
+    triedAt = Date.now();
+    listing = fetchList().catch(() => {}).finally(() => {
+      freshUntil = Date.now() + (models() === before ? MODEL_LIST_RETRY_MS : MODEL_LIST_FRESH_MS);
+      listing = undefined;
+    });
+    return listing;
+  };
+  return {
+    refresh,
+    current(): ModelCatalog {
+      if (Date.now() > freshUntil) void refresh();
+      return models();
+    },
+    async beforeStatus(): Promise<void> {
+      if (!listing && Date.now() - triedAt < MODEL_LIST_RETRY_MS) return;
+      let timer: NodeJS.Timeout | undefined;
+      await Promise.race([refresh(), new Promise<void>((resolve) => { timer = setTimeout(resolve, MODEL_LIST_STATUS_WAIT_MS); })]);
+      clearTimeout(timer);
+    },
+  };
+}
+
 export function createOpenAIChatRuntime<Config>(options: RuntimeOptions<Config>): ProviderInstance {
   const { input } = options;
+  const modelList = options.refreshModels && options.apiKey ? liveModelList(options.models, options.refreshModels) : undefined;
   const listeners = new Set<RuntimeEventListener>();
   const active = new Map<string, {
     abort: AbortController;
@@ -263,6 +301,69 @@ export function createOpenAIChatRuntime<Config>(options: RuntimeOptions<Config>)
     return timer;
   };
 
+  const providerName = (language: string | undefined) =>
+    input.displayName?.trim() || (options.httpErrorLabel === "upstream" ? serverLine(language, "server.recovery.theProvider") : options.httpErrorLabel);
+  const modelName = (model: string) => options.models().options.find((option) => option.id === model)?.label ?? model;
+  const shapedRequest = (chat: Record<string, unknown>, model: string, safe: boolean) => {
+    const gemini = isGeminiTarget(options.apiUrl, model);
+    const shaped = gemini ? geminiChatRequest(chat) : chat;
+    return safe ? safeChatRequest(shaped, gemini) : shaped;
+  };
+
+  const turnRecovery = (turn: { language: string | undefined; model(): string; switchModel(model: string): void; notice(message: string, about: TurnRecovery): void }) => {
+    const used = new Set<TurnRecovery["kind"]>();
+    const provider = providerName(turn.language);
+    let safeTried = false;
+    const state = {
+      safe: requestQuirks().has(options.apiUrl, turn.model()),
+      notice: turn.notice,
+      succeeded(): void {
+        if (!safeTried) return;
+        safeTried = false;
+        requestQuirks().remember(options.apiUrl, turn.model());
+      },
+      async recover(refusal: ProviderRefusal, tools: ChatToolDefinition[]): Promise<boolean> {
+        const failed = turn.model();
+        if (!used.has("model") && retiredModel(refusal.status, refusal.body)) {
+          used.add("model");
+          const listed = options.models();
+          await (modelList?.refresh() ?? options.refreshModels?.())?.catch(() => {});
+          // Only a list the provider just sent: a seeded catalog names models this endpoint may never have served.
+          if (options.models() === listed) return false;
+          const next = closestModel(failed, options.models());
+          if (!next) return false;
+          turn.switchModel(next);
+          state.safe = requestQuirks().has(options.apiUrl, next);
+          turn.notice(serverLine(turn.language, "server.recovery.model", { provider, failed: modelName(failed), next: modelName(next) }),
+            { kind: "model", keep: { instanceId: input.instanceId, model: next } });
+          return true;
+        }
+        if (!used.has("tools") && tools.length) {
+          const cut = refusedTools(refusal.body, tools, (name) => name === ASK_USER_TOOL);
+          if (cut) {
+            used.add("tools");
+            tools.splice(0, tools.length, ...cut.left);
+            const listed = cut.dropped.slice(0, 5).map((name) => `"${name}"`).join(", ");
+            const named = cut.dropped.length > 5 ? serverLine(turn.language, "server.recovery.andMore", { tools: listed, count: cut.dropped.length - 5 }) : listed;
+            turn.notice(cut.limit !== undefined
+              ? serverLine(turn.language, cut.dropped.length === 1 ? "server.recovery.toolLimit.one" : "server.recovery.toolLimit.many", { provider, limit: cut.limit, tools: named })
+              : serverLine(turn.language, "server.recovery.toolRefused", { provider, tool: named }), { kind: "tools" });
+            return true;
+          }
+        }
+        if (!used.has("safe-request") && !state.safe && (refusal.status === 400 || refusal.status === 422) && !rejectsKey(refusal.status, refusal.body)) {
+          used.add("safe-request");
+          state.safe = true;
+          safeTried = true;
+          turn.notice(serverLine(turn.language, "server.recovery.safeRequest", { provider, status: refusal.status }), { kind: "safe-request" });
+          return true;
+        }
+        return false;
+      },
+    };
+    return state;
+  };
+
   const completeOn = async (
     route: ModelRoute,
     messages: OpenAIChatMessage[],
@@ -272,6 +373,7 @@ export function createOpenAIChatRuntime<Config>(options: RuntimeOptions<Config>)
     onDelta?: (delta: string, kind: "assistant_text" | "reasoning_text") => void,
     tools: ChatToolDefinition[] = [],
     onUsage?: TextGenerationOptions["onUsage"],
+    safe = false,
   ): Promise<Completion> => {
     const timeoutController = new AbortController();
     let idleTimer: NodeJS.Timeout | null = null;
@@ -291,13 +393,14 @@ export function createOpenAIChatRuntime<Config>(options: RuntimeOptions<Config>)
         : timeoutController.signal;
 
       const served = options.servedModel ? await options.servedModel(model) : model;
-      const payload = JSON.stringify(route === "responses"
+      const chat = route === "responses" ? null : {
+        ...options.requestBody(served, messages, stream),
+        ...(route === "chat-reasoning-off" ? { reasoning_effort: "none" } : {}),
+        ...(tools.length ? { tools } : {}),
+      };
+      const payload = JSON.stringify(!chat
         ? responsesRequest({ model: served, messages, tools, replay: (message) => responseOutputs.get(message), summaries: routes.summaries(model) })
-        : {
-          ...options.requestBody(served, messages, stream),
-          ...(route === "chat-reasoning-off" ? { reasoning_effort: "none" } : {}),
-          ...(tools.length ? { tools } : {}),
-        });
+        : shapedRequest(chat, model, safe));
       const send = options.timeoutMs > FETCH_LIMIT_MS ? fetchPastLimit : fetch;
       const response = await send(`${options.apiUrl}/${route === "responses" ? "responses" : "chat/completions"}`, {
         method: "POST",
@@ -318,7 +421,7 @@ export function createOpenAIChatRuntime<Config>(options: RuntimeOptions<Config>)
         if (messages.some((entry) => entry.reasoning_content !== undefined) && rejectsReasoningReplay(status, body)) {
           return new UnsupportedReasoningReplayError(message);
         }
-        return new Error(message);
+        return new ProviderRefusal(message, status, body);
       };
       if (!response.ok) throw failure(response.status, await response.text().catch(() => ""));
       noteKeyAccepted(options.apiUrl, options.apiKey);
@@ -471,6 +574,7 @@ export function createOpenAIChatRuntime<Config>(options: RuntimeOptions<Config>)
     onDelta?: (delta: string, kind: "assistant_text" | "reasoning_text") => void,
     tools: ChatToolDefinition[] = [],
     onUsage?: TextGenerationOptions["onUsage"],
+    safe = false,
   ): Promise<Completion> => {
     for (;;) {
       let replied = false;
@@ -478,7 +582,7 @@ export function createOpenAIChatRuntime<Config>(options: RuntimeOptions<Config>)
         return await completeOn(routes.routeFor(model, tools.length > 0), messages, model, stream, signal, onDelta && ((text, kind) => {
           replied = true;
           onDelta(text, kind);
-        }), tools, onUsage);
+        }), tools, onUsage, safe);
       } catch (error) {
         if (!(error instanceof ModelRouteRefused) || replied || signal?.aborted) throw error;
         if (!routes.advance(model, error.refusal)) throw new ChatProtocolError(noRouteLeft(error.message));
@@ -532,7 +636,7 @@ export function createOpenAIChatRuntime<Config>(options: RuntimeOptions<Config>)
     const request = messages.at(-1)!;
     const retainImages = chatImageBudget();
     for (const message of messages) retainImages(message.content);
-    const model = turn.model || options.models().default;
+    let model = turn.model || options.models().default;
     const secrets = [options.apiKey].filter((value): value is string => Boolean(value));
     for (const integration of Object.values(turn.integrations ?? {})) {
       const entries = object(integration);
@@ -559,6 +663,15 @@ export function createOpenAIChatRuntime<Config>(options: RuntimeOptions<Config>)
     sessionGrants.delete(grantsKey);
     sessionGrants.set(grantsKey, granted);
     if (sessionGrants.size > MAX_DELIVERED_THREADS) sessionGrants.delete(sessionGrants.keys().next().value!);
+    const recovery = turnRecovery({
+      language: conversationLanguage(turn.threadId),
+      model: () => model,
+      switchModel: (next) => { model = next; },
+      notice: (message, about) => {
+        emit({ ...base(turn.threadId, turnId), type: "runtime.notice", message: safeText(message), recovery: about });
+        console.info(`${options.driverKind}: turn recovery (${about.kind}) in ${turn.threadId}`);
+      },
+    });
     const approval = createChatToolApproval({
       signal: abort.signal,
       granted: turn.guestConfined ? undefined : granted,
@@ -656,7 +769,8 @@ export function createOpenAIChatRuntime<Config>(options: RuntimeOptions<Config>)
                 if (streamKind === "assistant_text") answerStreamed = true;
                 const shown = holdback && streamKind === "assistant_text" ? holdback.feed(text) : text;
                 if (shown) delta(shown, streamKind);
-              }, tools.definitions);
+              }, tools.definitions, undefined, recovery.safe);
+              recovery.succeeded();
               // A reply cut off at the token limit may be a call cut short; running half of one is worse than saying so.
               const written = holdback && !completion.toolCalls.length && completion.finishReason !== "length" ? textToolCalls(completion.text, tools.definitions) : null;
               unreadable = written?.kind === "unreadable" && !askedAgain;
@@ -691,6 +805,7 @@ export function createOpenAIChatRuntime<Config>(options: RuntimeOptions<Config>)
                 messages.splice(0, messages.length, ...resend.messages);
                 resized = true;
                 emit({ ...base(turn.threadId, turnId), type: "turn.retrying", attempt: 1, delayMs: 0, reason: "request_too_large" });
+                recovery.notice(serverLine(conversationLanguage(turn.threadId), "server.recovery.context", { model: modelName(model) }), { kind: "context" });
                 continue;
               }
               // A refused tool call ran nothing, so the request goes again, but not once answer text streamed.
@@ -703,6 +818,8 @@ export function createOpenAIChatRuntime<Config>(options: RuntimeOptions<Config>)
                 if (!abort.signal.aborted) throw new ChatProtocolError(refusedToolCallFailure(error, seenCalls.size > 0));
               }
               // A structured parameter rejection executed nothing; never downgrade mounted tools or a handled call.
+              // A refused request ran nothing upstream, and this turn's earlier tool calls stay done: only this request goes again.
+              if (error instanceof ProviderRefusal && !streamed && !abort.signal.aborted && await recovery.recover(error, tools.definitions)) continue;
               if (optionalQuestionOnly && round === 0 && !streamed && !seenCalls.size && !abort.signal.aborted &&
                   error instanceof UnsupportedChatToolsError && verdict.reason === "invalid_request") {
                 optionalQuestionOnly = false;
@@ -875,8 +992,9 @@ export function createOpenAIChatRuntime<Config>(options: RuntimeOptions<Config>)
         }
         if (!ok) throw new ChatProtocolError(stoppedAfter(`${MAX_CHAT_ROUNDS} steps`));
       } catch (value) {
-        stopReason = abort.signal.aborted ? "interrupted" : stopReason ?? "error";
-        failure = safeText(asError(value).message).slice(0, 2_000);
+        const keyRefused = value instanceof ProviderRefusal && rejectsKey(value.status, value.body);
+        stopReason = abort.signal.aborted ? "interrupted" : keyRefused ? "auth_required" : stopReason ?? "error";
+        failure = safeText(`${asError(value).message}${keyRefused ? ` ${KEY_REJECTED_REASON}` : ""}`).slice(0, 2_000);
       } finally {
         turnEntry.ending = true;
         approval.close();
@@ -928,11 +1046,12 @@ export function createOpenAIChatRuntime<Config>(options: RuntimeOptions<Config>)
     displayName: input.displayName,
     enabled: input.enabled,
     get models() {
-      return options.models();
+      return modelList ? modelList.current() : options.models();
     },
-    ...(options.refreshModels ? { refreshModels: options.refreshModels } : {}),
+    ...(modelList ? { refreshModels: modelList.refresh } : options.refreshModels ? { refreshModels: options.refreshModels } : {}),
     snapshot: async () => {
       if (!options.apiKey) return { state: "unavailable", reason: options.unavailableReason };
+      await modelList?.beforeStatus();
       if (keyRejected(options.apiUrl, options.apiKey)) return { state: "available", authenticated: false, reason: KEY_REJECTED_REASON, version: null };
       return { state: "available", authenticated: true, version: null, ...(options.billing ? { billing: options.billing } : {}) };
     },

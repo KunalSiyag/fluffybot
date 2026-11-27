@@ -61,14 +61,14 @@ async function stepDownSeededChief() {
 }
 const idle = (botId: string) => until(() => api("GET", "/api/bots?messages=0"), s => !s.bots.find((b: any) => b.id === botId)?.busy);
 const computer = (d: any) => d.mcpConfig.mcpServers.computer;
-const gate = (c: any) => fetch(c.env.OMB_CONTROL_URL, { headers: { authorization: `Bearer ${c.env.OMB_CONTROL_TOKEN}` } });
-const check = (c: any) => createControlClient({ url: c.env.OMB_CONTROL_URL, token: c.env.OMB_CONTROL_TOKEN }).state(true);
+const gate = (c: any) => fetch(c.env.FLUFFYBOT_CONTROL_URL, { headers: { authorization: `Bearer ${c.env.FLUFFYBOT_CONTROL_TOKEN}` } });
+const check = (c: any) => createControlClient({ url: c.env.FLUFFYBOT_CONTROL_URL, token: c.env.FLUFFYBOT_CONTROL_TOKEN }).state(true);
 // The runtime outcome of the room's latest coordinated turn, once it has one.
 const roomOutcome = (groupId: string) => until(() => readHandoffs(join(fixtureHome, "data")).findLast(node => node.groupId === groupId)?.outcome,
   Boolean);
 
 beforeAll(async () => {
-  fixtureHome = mkdtempSync(join(tmpdir(), "omb-group-vm-"));
+  fixtureHome = mkdtempSync(join(tmpdir(), "fluffybot-group-vm-"));
   stateFile = join(fixtureHome, "vm.json");
   dumpFile = join(fixtureHome, "dump.json");
   finishFile = join(fixtureHome, "finish");
@@ -121,14 +121,14 @@ beforeAll(async () => {
       "--import", pathToFileURL(join(ROOT, "server/testing/desktop-parent.mjs")).href, join(ROOT, "server/index.ts")], {
       cwd: ROOT, env: {
         PATH: dirname(process.execPath), ...(process.env.SystemRoot ? { SystemRoot: process.env.SystemRoot } : {}),
-        HOME: fixtureHome, USERPROFILE: fixtureHome, OMB_DATA_DIR: data,
+        HOME: fixtureHome, USERPROFILE: fixtureHome, FLUFFYBOT_DATA_DIR: data,
         APPDATA: join(fixtureHome, "appdata"), LOCALAPPDATA: join(fixtureHome, "localappdata"),
         TEMP: fixtureHome, TMP: fixtureHome, TMPDIR: fixtureHome,
-        OMB_PORT: String(port), OMB_WEBHOOK_PORT: String(port + 1), OMB_STATIC_DIR: ui, OMB_TEST_VM_STATE: stateFile,
-        OMB_BOAT_API: `http://127.0.0.1:${boatPort}`,
-        ...(computerWaitMaxMs ? { OMB_COMPUTER_WAIT_MAX_MS: String(computerWaitMaxMs) } : {}),
-        OMB_COMPUTER_CALL_WAIT_MS: String(CALL_WAIT_MS),
-        OMB_USER_DATA: join(fixtureHome, "user-data"), OMB_TEST_DESKTOP_CUA_CONNECTION: cuaDescriptor,
+        FLUFFYBOT_PORT: String(port), FLUFFYBOT_WEBHOOK_PORT: String(port + 1), FLUFFYBOT_STATIC_DIR: ui, FLUFFYBOT_TEST_VM_STATE: stateFile,
+        FLUFFYBOT_BOAT_API: `http://127.0.0.1:${boatPort}`,
+        ...(computerWaitMaxMs ? { FLUFFYBOT_COMPUTER_WAIT_MAX_MS: String(computerWaitMaxMs) } : {}),
+        FLUFFYBOT_COMPUTER_CALL_WAIT_MS: String(CALL_WAIT_MS),
+        FLUFFYBOT_USER_DATA: join(fixtureHome, "user-data"), FLUFFYBOT_TEST_DESKTOP_CUA_CONNECTION: cuaDescriptor,
       }, stdio: ["ignore", "pipe", "pipe"],
     });
     child.stdout!.on("data", () => {});
@@ -260,7 +260,7 @@ describe("Group Local VM ownership on the real isolated server", () => {
     const next = await room();
     await send(next.group.id);
     const current = computer(await dump());
-    expect(current.env.OMB_CONTROL_URL).toContain(next.bots[0].id);
+    expect(current.env.FLUFFYBOT_CONTROL_URL).toContain(next.bots[0].id);
     expect((await gate(current)).status).toBe(200);
     expect((await gate(previous)).status).toBe(401);
   });
@@ -396,7 +396,7 @@ describe("Group Local VM ownership on the real isolated server", () => {
     const { bots, group } = await room();
     await send(group.id);
     const mounted: any = await dump();
-    const token = mounted.mcpConfig.mcpServers.agents.env.OMB_COMMS_TOKEN;
+    const token = mounted.mcpConfig.mcpServers.agents.env.FLUFFYBOT_COMMS_TOKEN;
     const call = (path: string, body: unknown) => fetch(base + path, {
       method: "POST", headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
       body: JSON.stringify(body),
@@ -442,7 +442,7 @@ describe("Group Local VM ownership on the real isolated server", () => {
       await api("POST", `/api/bots/${bot.id}/messages`, { text: "Run a command on the VM" });
       const mounted: any = await dump();
       expect(computer(mounted)).toBeTruthy();
-      const token = mounted.mcpConfig.mcpServers.agents.env.OMB_COMMS_TOKEN;
+      const token = mounted.mcpConfig.mcpServers.agents.env.FLUFFYBOT_COMMS_TOKEN;
       const response = await fetch(base + "/api/internal/vm-exec", {
         method: "POST", headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
         body: JSON.stringify({ command: "printf auto" }),
@@ -514,14 +514,14 @@ describe("Group Local VM ownership on the real isolated server", () => {
       const scope = createHash("sha256").update(environmentId).digest("hex").slice(0, 12);
       const prefix = bot.id.slice(0, 8).replace(/[^a-z0-9]/g, "");
       const suffix = createHash("sha256").update(bot.id).digest("hex").slice(0, 6);
-      boatRow = { id: "bx_23456789", name: `ogb-${scope}-${prefix}-${suffix}`, state: "archived" };
+      boatRow = { id: "bx_23456789", name: `fluffybot-${scope}-${prefix}-${suffix}`, state: "archived" };
       allowBoatCreation = true;
       if (state === "missing-auto") { boatRow = null; vmState({ failed: true }); }
       boatCalls.length = 0; boatPrompts.length = 0;
       await api("POST", `/api/bots/${bot.id}/messages`, { text: "Open Chrome on the cloud VM" });
       const before: any = await dump();
       if (computer(before)) expect((await gate(computer(before))).status).toBe(200);
-      const token = before.mcpConfig.mcpServers.agents.env.OMB_COMMS_TOKEN;
+      const token = before.mcpConfig.mcpServers.agents.env.FLUFFYBOT_COMMS_TOKEN;
       const options = await (await fetch(base + "/api/internal/computer/select", { headers: { authorization: `Bearer ${token}` } })).json() as any;
       expect(options.options.find((option: any) => option.surface === "cloud")).toMatchObject({ available: true, ready: false,
         canStart: state !== "missing-auto", canCreate: state === "missing-auto" });
@@ -568,15 +568,15 @@ describe("Group Local VM ownership on the real isolated server", () => {
       await api("POST", `/api/bots/${bot.id}/messages`, { text: "Open Chrome on an available VM and inspect its page title" });
       const before: any = await dump();
       expect(computer(before)).toBeUndefined();
-      const token = before.mcpConfig.mcpServers.agents.env.OMB_COMMS_TOKEN;
+      const token = before.mcpConfig.mcpServers.agents.env.FLUFFYBOT_COMMS_TOKEN;
       const call = (method: string, body?: unknown) => fetch(base + "/api/internal/computer/select", { method,
         headers: { authorization: `Bearer ${token}`, "content-type": "application/json" }, ...(body ? { body: JSON.stringify(body) } : {}) });
       const available = await (await call("GET")).json() as any;
       expect(available.canSelect).toBe(true);
       expect(available.options.map((option: any) => option.surface)).toEqual(["cloud", "vm", "local", "browser"]);
-      expect(before.mcpConfig.mcpServers.agents.env.OMB_CLOUD_HOME).toBe("0");
+      expect(before.mcpConfig.mcpServers.agents.env.FLUFFYBOT_CLOUD_HOME).toBe("0");
       expect(before.systemPrompt).not.toContain(cloudHomePrompt(true));
-      expect(before.systemPrompt).not.toContain("You run on the user's OMB Cloud");
+      expect(before.systemPrompt).not.toContain("You run on the user's FluffyBot Cloud");
       expect(available.options).toContainEqual(expect.objectContaining({ surface: "vm", available: true }));
       expect(available.options).toContainEqual(expect.objectContaining({ surface: "cloud", ready: false, canCreate: true }));
       expect(await (await call("POST", { surface: "auto" })).json()).toMatchObject({ status: "pending", surface: "vm" });
@@ -615,7 +615,7 @@ describe("Group Local VM ownership on the real isolated server", () => {
       await api("PATCH", `/api/bots/${bot.id}`, { computer: failure === "off" ? "off" : "browser", browser: false });
       await api("POST", `/api/bots/${bot.id}/messages`, { text: "Open Chrome on the VM" });
       const sent: any = await dump();
-      const token = sent.mcpConfig.mcpServers.agents.env.OMB_COMMS_TOKEN;
+      const token = sent.mcpConfig.mcpServers.agents.env.FLUFFYBOT_COMMS_TOKEN;
       const selected = await fetch(base + "/api/internal/computer/select", { method: "POST",
         headers: { authorization: `Bearer ${token}`, "content-type": "application/json" }, body: JSON.stringify({ surface: "vm" }) });
       expect(selected.status).toBe(failure === "off" ? 403 : 200);
@@ -634,7 +634,7 @@ describe("Group Local VM ownership on the real isolated server", () => {
         writeFileSync(finishFile, "finish");
         const next: any = await dump();
         expect(computer(next)).toBeUndefined();
-        expect(next.mcpConfig.mcpServers.agents.env.OMB_THREAD_ID).toBe(bot.threadId);
+        expect(next.mcpConfig.mcpServers.agents.env.FLUFFYBOT_THREAD_ID).toBe(bot.threadId);
         expect(next.prompt.message.content).toContain(text);
         expect(next.prompt.message.content).not.toContain("The computer selection is now");
       } else await api("POST", `/api/bots/${bot.id}/interrupt`, {});
@@ -764,7 +764,7 @@ describe("Group Local VM ownership on the real isolated server", () => {
       const sent = await dump() as { systemPrompt: string };
       const c = computer(sent);
       expect(c).toBeTruthy();
-      expect(c.env.OMB_CUA_COMMAND).toBe("/fixture/cua-driver");
+      expect(c.env.FLUFFYBOT_CUA_COMMAND).toBe("/fixture/cua-driver");
       expect(c.args.some((arg: string) => arg.includes("container-mcp"))).toBe(false);
       expect(sent.systemPrompt).toContain("You can act on the user's computer");
       expect(sent.systemPrompt).toContain("tell them it is on this computer");
@@ -790,7 +790,7 @@ describe("Group Local VM ownership on the real isolated server", () => {
 
   it.skipIf(process.platform === "linux")("carries the recorded macOS permission failure into the failed turn", async () => {
     const { bots, group } = await room();
-    const reason = "embedded host failed: Screen Recording required; grant access in System Settings and restart Dotbox";
+    const reason = "embedded host failed: Screen Recording required; grant access in System Settings and restart FluffyBot";
     mkdirSync(dirname(cuaDescriptor), { recursive: true });
     writeFileSync(cuaDescriptor, JSON.stringify({ mode: "unavailable", reason }), { mode: 0o600 });
     await appHandsItOver();
@@ -799,7 +799,7 @@ describe("Group Local VM ownership on the real isolated server", () => {
       await send(group.id);
       const state = await until(() => api("GET", "/api/bots?messages=30"),
         value => JSON.stringify(value).includes(reason));
-      if (process.platform === "darwin") expect(JSON.stringify(state)).toContain("Relaunch Dotbox after granting the missing macOS permission");
+      if (process.platform === "darwin") expect(JSON.stringify(state)).toContain("Relaunch FluffyBot after granting the missing macOS permission");
       await idle(bots[0].id);
       expect(existsSync(dumpFile)).toBe(false);
     } finally {
@@ -817,7 +817,7 @@ describe("Group Local VM ownership on the real isolated server", () => {
       const scope = createHash("sha256").update(environmentId).digest("hex").slice(0, 12);
       const prefix = bots[0].id.slice(0, 8).replace(/[^a-z0-9]/g, "");
       const suffix = createHash("sha256").update(bots[0].id).digest("hex").slice(0, 6);
-      boatRow = { id: "bx_23456789", name: `ogb-${scope}-${prefix}-${suffix}`, state: "archived" };
+      boatRow = { id: "bx_23456789", name: `fluffybot-${scope}-${prefix}-${suffix}`, state: "archived" };
       boatCalls.length = 0; boatPrompts.length = 0;
       const onBoat = (sent: any) => computer(sent)?.args?.at(-1) === "computer" && /harness-mcp-proxy/.test(computer(sent).args[0]);
       writeFileSync(finishFile, "finish");
@@ -937,8 +937,8 @@ describe("Group Local VM ownership on the real isolated server", () => {
     expect(second.args).toEqual(first.args);
     expect((await gate(second)).status).toBe(200);
     expect((await gate(first)).status).toBe(401);
-    const impersonation = await fetch(second.env.OMB_CONTROL_URL.replace(bots[1].id, bots[0].id), {
-      headers: { authorization: `Bearer ${second.env.OMB_CONTROL_TOKEN}` },
+    const impersonation = await fetch(second.env.FLUFFYBOT_CONTROL_URL.replace(bots[1].id, bots[0].id), {
+      headers: { authorization: `Bearer ${second.env.FLUFFYBOT_CONTROL_TOKEN}` },
     });
     expect(impersonation.status).toBe(403);
     await stop(group.id); await idle(bots[1].id);

@@ -3,7 +3,7 @@ import { closeSync, existsSync, openSync, readFileSync, rmSync, writeFileSync } 
 import { join, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { expect, it } from "vitest";
-import { launchVerificationServer, runControlOmb, verificationServerEnvironment } from "../scripts/control-omb.ts";
+import { launchVerificationServer, runControl, verificationServerEnvironment } from "../scripts/control-fluffybot.ts";
 import { waitForExit } from "./testing/cleanup.ts";
 import { readHandoffs } from "./testing/handoff-rows.ts";
 
@@ -49,7 +49,7 @@ async function withRecoveryFixture(
     return result;
   };
   const control = async (...args: string[]) => {
-    const result = await runControlOmb([...args, "--url", url]) as any;
+    const result = await runControl([...args, "--url", url]) as any;
     evidence.push({ command: args, result });
     return result;
   };
@@ -301,13 +301,17 @@ it.each([
     expect((await control("wait", "--bot", bot.id, "--task", threadId, "--timeout", "30")).status)
       .toBe(options.afterOutput ? "settled" : "failed");
     expect(backupPrompts()).toHaveLength(0);
-    expect(calls().filter((call) => call.method.endsWith(".error"))).toHaveLength(1);
+    // With no backup, a failure before the prompt starts the same engine once more; after the prompt, nothing goes again.
+    const restarts = !ownBackups ? 1 : 0;
+    expect(calls().filter((call) => call.method.endsWith(".error"))).toHaveLength(1 + restarts);
     const state = (await api("GET", "/api/bots")).bots.find((entry: any) => entry.id === bot.id);
     expect(state.tasks.find((task: any) => task.threadId === threadId)).toMatchObject({ modelSelection: primary, busy: false });
     const { messages } = await control("messages", "--bot", bot.id, "--task", threadId, "--limit", "20");
     expect(messages.filter((message: any) => message.role === "user" && message.text === "DO_NOT_REPLAY_THIS_9S")).toHaveLength(1);
     expect(messages.some((message: any) => message.tool?.ok === false)).toBe(true);
     expect(messages.some((message: any) => message.tool?.name?.startsWith("recovery:"))).toBe(false);
+    const raw = (await api("GET", `/api/threads/${encodeURIComponent(threadId)}/messages?limit=20`)).messages as any[];
+    expect(raw.filter((message) => message.tool?.recovery?.kind === "restart")).toHaveLength(restarts);
   });
 }, 90_000);
 

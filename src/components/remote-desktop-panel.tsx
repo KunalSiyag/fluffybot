@@ -14,6 +14,7 @@ import { RoutineEditor } from "./RoutinesPage";
 import { BrowserPanel, type BrowserSignIn } from "./BrowserPanel";
 import { SignInBanner } from "./SignInRequestCard";
 import { productName } from "@/lib/brand";
+import { RUN_ON_BOT } from "../../shared/legacy-names.ts";
 
 function viewerAddress(raw: unknown): string {
   if (typeof raw !== "string" || !raw) throw new Error("The host did not return a live desktop link");
@@ -104,7 +105,7 @@ export function RemoteDesktopPanel({ bot }: { bot: Bot }) {
   }, [bot.id]);
 
   useEffect(() => {
-    const viewer = window.ogb?.desktopViewer;
+    const viewer = window.fluffybot?.desktopViewer;
     if (!viewer) return;
     let alive = true;
     void viewer.currentState().then((state) => {
@@ -176,7 +177,7 @@ export function RemoteDesktopPanel({ bot }: { bot: Bot }) {
     setError(null);
     let tookControl = false;
     try {
-      if (!window.ogb?.desktopViewer) throw new Error("The desktop viewer is unavailable in this build");
+      if (!window.fluffybot?.desktopViewer) throw new Error("The desktop viewer is unavailable in this build");
       await api(`/api/bots/${bot.id}/computer/control`, {
         method: "POST",
         body: JSON.stringify({ action: "take" }),
@@ -186,7 +187,7 @@ export function RemoteDesktopPanel({ bot }: { bot: Bot }) {
         method: "POST",
         body: "{}",
       });
-      const opened = await window.ogb.desktopViewer.open(
+      const opened = await window.fluffybot.desktopViewer.open(
         viewerAddress(joined.joinUrl),
         `${bot.name}'s live desktop`,
         bot.id,
@@ -378,7 +379,7 @@ export function RemoteDesktopPanel({ bot }: { bot: Bot }) {
         <RoutineEditor
           bots={[bot]}
           lockedBotId={bot.id}
-          defaultRunOn={cloudRoutineReady ? "cloud" : "maus"}
+          defaultRunOn={cloudRoutineReady ? "cloud" : RUN_ON_BOT}
           onClose={() => setCreatingRoutine(false)}
         />
       )}

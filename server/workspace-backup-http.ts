@@ -5,7 +5,8 @@ import { join } from "node:path";
 import { Transform } from "node:stream";
 import { pipeline } from "node:stream/promises";
 import { z } from "zod";
-import { WORKSPACE_BACKUP_CLIENT_KEYS } from "../shared/workspace-backup-client.ts";
+import { WORKSPACE_BACKUP_EXTENSION, WORKSPACE_BACKUP_EXTENSIONS } from "../shared/workspace-backup.ts";
+import { currentClientState, WORKSPACE_BACKUP_CLIENT_KEYS } from "../shared/workspace-backup-client.ts";
 import {
   createWorkspaceBackup, stageWorkspaceBackup, commitPendingWorkspaceRestore,
   MAX_WORKSPACE_BACKUP_UPLOAD_BYTES,
@@ -20,6 +21,8 @@ const MAX_CLIENT_STATE_BYTES = 2 * 1024 ** 2;
 const EXPIRES_MS = 60 * 60_000;
 const passwordSchema = z.string().min(12, "Use a password of at least 12 characters.").max(1024);
 const failure = (message: string, status = 400) => Object.assign(new Error(message), { status });
+const downloadName = (summary: WorkspaceBackupSummary) => `FluffyBot-${summary.createdAt.slice(0, 10)}${WORKSPACE_BACKUP_EXTENSION}`;
+const stagedUpload = (name: string) => WORKSPACE_BACKUP_EXTENSIONS.some((extension) => name.endsWith(extension) && /^[a-f0-9-]{36}$/.test(name.slice(0, -extension.length)));
 type Artifact = { owner: string; kind: "download" | "upload" | "staged"; path?: string; expires: number; summary?: WorkspaceBackupSummary };
 type RestoreResult = { id?: string; restored?: boolean; safetyCopyPath?: string; clientState?: Record<string, string> };
 
@@ -66,7 +69,7 @@ export function createWorkspaceBackupRoutes(options: {
     const uploads = join(root, "uploads");
     if (!existsSync(uploads) || lstatSync(uploads).isSymbolicLink()) return;
     for (const entry of readdirSync(uploads, { withFileTypes: true })) {
-      if (!entry.isFile() || !/^[a-f0-9-]{36}\.ombbackup$/.test(entry.name)) continue;
+      if (!entry.isFile() || !stagedUpload(entry.name)) continue;
       const file = join(uploads, entry.name);
       if (statSync(file).mtimeMs + EXPIRES_MS <= Date.now()) { try { unlinkSync(file); } catch {} }
     }
@@ -112,14 +115,14 @@ export function createWorkspaceBackupRoutes(options: {
       if (method === "POST" && path === `${PREFIX}/client-state`) {
         const body = z.object({ restoreId: z.string().uuid() }).parse(await options.readBody(req));
         check(req, auth);
-        if (!options.restored.restored || body.restoreId !== options.restored.id) throw failure("This restore has not completed. Restart Dotbox first.", 409);
+        if (!options.restored.restored || body.restoreId !== options.restored.id) throw failure("This restore has not completed. Restart FluffyBot first.", 409);
         json(res, 200, { clientState: options.restored.clientState ?? {} });
         return true;
       }
       if (method === "POST" && path === `${PREFIX}/export`) {
         const body = z.object({ password: passwordSchema, clientState: z.record(z.string(), z.string()).default({}) }).parse(await options.readBody(req, MAX_CLIENT_STATE_BYTES + 8 * 1024));
         if (Buffer.byteLength(JSON.stringify(body.clientState)) > MAX_CLIENT_STATE_BYTES) throw failure("Saved drafts exceed the 2 MB backup preference limit.", 413);
-        const clientState = Object.fromEntries(Object.entries(body.clientState).filter(([key]) => WORKSPACE_BACKUP_CLIENT_KEYS.includes(key as typeof WORKSPACE_BACKUP_CLIENT_KEYS[number])));
+        const clientState = Object.fromEntries(Object.entries(currentClientState(body.clientState)).filter(([key]) => WORKSPACE_BACKUP_CLIENT_KEYS.includes(key as typeof WORKSPACE_BACKUP_CLIENT_KEYS[number])));
         const result = await operate(() => options.exclusive(async () => {
           check(req, auth);
           replacePrevious(auth, ["download"]);
@@ -128,7 +131,7 @@ export function createWorkspaceBackupRoutes(options: {
         }));
         try { check(req, auth); } catch (error) { removeWorkspaceBackupJob(options.dataDir, result.id); throw error; }
         artifacts.set(result.id, { owner: owner(auth), kind: "download", path: result.path, summary: result.summary, expires: Date.now() + EXPIRES_MS });
-        json(res, 200, { id: result.id, filename: `Dotbox-${result.summary.createdAt.slice(0, 10)}.ombbackup`, bytes: statSync(result.path).size, summary: result.summary });
+        json(res, 200, { id: result.id, filename: downloadName(result.summary), bytes: statSync(result.path).size, summary: result.summary });
         return true;
       }
       const download = /^\/api\/workspace-backup\/download\/([\w-]+)$/.exec(path);
@@ -138,7 +141,7 @@ export function createWorkspaceBackupRoutes(options: {
         res.writeHead(200, {
           "content-type": "application/octet-stream",
           "content-length": statSync(file).size,
-          "content-disposition": `attachment; filename="Dotbox-${artifact.summary!.createdAt.slice(0, 10)}.ombbackup"`,
+          "content-disposition": `attachment; filename="${downloadName(artifact.summary!)}"`,
           "x-content-type-options": "nosniff",
         });
         await pipeline(createReadStream(file), res);
@@ -157,7 +160,7 @@ export function createWorkspaceBackupRoutes(options: {
           mkdirSync(directory, { recursive: true, mode: 0o700 });
           if (lstatSync(directory).isSymbolicLink()) throw failure("Backup storage must not be a symbolic link.");
           const id = randomUUID();
-          const file = join(directory, `${id}.ombbackup`);
+          const file = join(directory, `${id}${WORKSPACE_BACKUP_EXTENSION}`);
           let bytes = 0;
           try {
             const limit = new Transform({ transform(chunk, _encoding, callback) {

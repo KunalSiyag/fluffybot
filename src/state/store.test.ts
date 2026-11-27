@@ -116,16 +116,16 @@ describe("composer thread approval persistence", () => {
       const now = desktopCapabilitiesNow();
       cacheDesktopCapabilities({ ...now, host: { ...now.host, packaged: value } });
     };
-    window.ogb = { approvals } as unknown as NonNullable<Window["ogb"]>;
+    window.fluffybot = { approvals } as unknown as NonNullable<Window["fluffybot"]>;
     try {
       packaged(false);
       expect(desktopApprovalBridge()).toBeUndefined();
       packaged(true);
       expect(desktopApprovalBridge()).toBe(approvals);
-      delete window.ogb;
+      delete window.fluffybot;
       expect(desktopApprovalBridge()).toBeUndefined();
     } finally {
-      delete window.ogb;
+      delete window.fluffybot;
       packaged(false);
     }
   });
@@ -2576,7 +2576,7 @@ describe("live config frames", () => {
     expect(configStatusFromFrame(baseFrame)).not.toHaveProperty("team");
   });
 
-  it("keeps an OMB Cloud home's flag through live config refreshes, and adds none elsewhere", () => {
+  it("keeps a FluffyBot Cloud home's flag through live config refreshes, and adds none elsewhere", () => {
     expect(configStatusFromFrame({ ...baseFrame, cloudHome: true }).cloudHome).toBe(true);
     expect(configStatusFromFrame(baseFrame)).not.toHaveProperty("cloudHome");
   });

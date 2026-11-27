@@ -5,7 +5,7 @@ import { runInNewContext } from "node:vm";
 import { patchOrganizationUpdater } from "../scripts/patch-organization-updater.mjs";
 import environments from "./environments.cjs";
 import localOrigin from "./local-origin.cjs";
-import { createOrganizationEntry, isOrganizationDeepLink, takeOrganizationDeepLink, organizationRestartIntent, withOrganizationRestartIntent, withoutOrganizationRestartIntent } from "./organization-entry.mjs";
+import { createOrganizationEntry, isOrganizationDeepLink, ORGANIZATION_DEEP_LINK, takeOrganizationDeepLink, organizationRestartIntent, withOrganizationRestartIntent, withoutOrganizationRestartIntent } from "./organization-entry.mjs";
 
 const remote = { id: "old", name: "Old cloud", origin: "https://old.example" };
 const companion = { endpoint: "https://c-old.openmausbot.com", serverName: "Old computer", deviceId: "device-a" };
@@ -25,8 +25,11 @@ function fixture({ activeId = "old", remoteAccess = null, restartIntent = false,
 }
 
 test("the organisation protocol is a fixed action without URL routing or credentials", () => {
-  assert.equal(isOrganizationDeepLink("openmausbot://organization"), true);
-  for (const value of [null, {}, "", "openmausbot://organization/", "openmausbot://organization?", "openmausbot://organization#", "openmausbot://organization?url=https://old.example", "openmausbot://organization#token=secret", "openmausbot://organization/other", "openmausbot://user@organization", "openmausbot://organization:443", "openmausbot://organization.evil", "https://organization", " openmausbot://organization", "openmausbot://%6frganization"]) {
+  assert.equal(ORGANIZATION_DEEP_LINK, "fluffybot://organization");
+  assert.equal(isOrganizationDeepLink("fluffybot://organization"), true);
+  for (const scheme of ["dotbox", "openmausbot"]) assert.equal(isOrganizationDeepLink(`${scheme}://organization`), true, scheme);
+  for (const value of ["dotbox://organization/", "openmausbot://organization?url=https://old.example", "dotbox://cloud"]) assert.equal(isOrganizationDeepLink(value), false, value);
+  for (const value of [null, {}, "", "fluffybot://organization/", "fluffybot://organization?", "fluffybot://organization#", "fluffybot://organization?url=https://old.example", "fluffybot://organization#token=secret", "fluffybot://organization/other", "fluffybot://user@organization", "fluffybot://organization:443", "fluffybot://organization.evil", "https://organization", " fluffybot://organization", "fluffybot://%6frganization"]) {
     assert.equal(isOrganizationDeepLink(value), false);
   }
 });
@@ -38,8 +41,8 @@ test("local entry opens Settings without enrollment or persistence", async () =>
 });
 
 test("consuming a launch action prevents it replaying on a later restart without changing other arguments", () => {
-  const original = ["/Applications/Dotbox", "--profile=fixture", "openmausbot://organization?ignored", "openmausbot://install/example"];
-  const argv = [...original, "openmausbot://organization", "openmausbot://organization"];
+  const original = ["/Applications/FluffyBot", "--profile=fixture", "fluffybot://organization?ignored", "fluffybot://install/example"];
+  const argv = [...original, "fluffybot://organization", "fluffybot://organization"];
   assert.equal(takeOrganizationDeepLink(argv), true);
   assert.deepEqual(argv, original);
   assert.equal(takeOrganizationDeepLink(argv), false, "the action is consumed exactly once");
@@ -50,7 +53,7 @@ test("desktop relaunch accepts every platform once, guards its sender, and prese
   const main = readFileSync(new URL("./main.mjs", import.meta.url), "utf8");
   const source = main.slice(main.indexOf('ipcMain.handle("desktop:relaunch"'), main.indexOf("const talk = installTalk("))
     + main.slice(main.indexOf("function requireMainWindowSender("), main.indexOf('ipcMain.handle("desktop-remote:state"'));
-  const argv = ["/fixture/Dotbox", "--fixture", "openmausbot://organization", "openmausbot://organization?ignored"];
+  const argv = ["/fixture/FluffyBot", "--fixture", "fluffybot://organization", "fluffybot://organization?ignored"];
   takeOrganizationDeepLink(argv);
   const origin = "http://127.0.0.1:48995";
   localOrigin.setLocalOrigin(origin);
@@ -84,7 +87,7 @@ test("desktop relaunch accepts every platform once, guards its sender, and prese
     assert.equal(timers.length, 1, `${platform}: repeated calls schedule only one restart`);
     assert.deepEqual(calls, [], "the IPC response precedes normal shutdown");
     timers[0]();
-    assert.deepEqual(calls, [["--fixture", "openmausbot://organization?ignored"], "quit"]);
+    assert.deepEqual(calls, [["--fixture", "fluffybot://organization?ignored"], "quit"]);
   }
 });
 
@@ -95,11 +98,11 @@ test("the shipped updater adapter explicitly omits only the fixed action and its
   const bundle = readFileSync(new URL("./vendor/electron-updater.cjs", import.meta.url), "utf8").replace(/\r\n/g, "\n");
   assert.ok(bundle.includes(patched));
   const calls = [];
-  const argv = ["/fixture/Dotbox", "--fixture", "openmausbot://organization", "openmausbot://organization?ignored"];
+  const argv = ["/fixture/FluffyBot", "--fixture", "fluffybot://organization", "fluffybot://organization?ignored"];
   runInNewContext(`({ app, ${patched} }).relaunch();`, {
     process: { argv }, app: { relaunch: options => calls.push(options.args) },
   });
-  assert.deepEqual(calls, [["--fixture", "openmausbot://organization?ignored"]]);
+  assert.deepEqual(calls, [["--fixture", "fluffybot://organization?ignored"]]);
   for (const changed of ["", `${before}\n${before}`, patched]) {
     assert.throws(() => patchOrganizationUpdater(changed), /to patch, found/);
   }

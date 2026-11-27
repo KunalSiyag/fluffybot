@@ -9,6 +9,7 @@ export type RootStackParamList = {
   Library: { botId: string };
   Routines: { botId: string };
   Permissions: { botId: string };
+  Instructions: { botId: string };
   NewBot: undefined;
   Account: undefined;
   Usage: undefined;

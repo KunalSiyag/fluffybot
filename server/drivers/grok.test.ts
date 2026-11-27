@@ -157,10 +157,12 @@ describe("GrokDriver turns (fake fetch)", () => {
     expect(recorder.events.filter((e) => e.threadId === "t-auth" && e.type === "turn.retrying")).toHaveLength(0);
     expect(calls).toBe(1);
 
-    script = [{ status: 400 }];
+    script = [{ status: 400 }, { status: 400 }];
     await instance.adapter.sendTurn({ threadId: "t-badreq", text: "go" });
     await recorder.until((e) => e.threadId === "t-badreq" && e.type === "turn.completed" && e.ok === false);
     expect(recorder.events.filter((e) => e.type === "turn.retrying" && e.threadId === "t-badreq")).toHaveLength(0);
+    expect(recorder.events.filter((e) => e.type === "runtime.notice" && e.threadId === "t-badreq" && e.recovery?.kind === "safe-request")).toHaveLength(1);
+    expect(calls).toBe(3);
   }, 20_000);
 
   it("never retries after assistant text already streamed (duplicate-text hazard)", async () => {

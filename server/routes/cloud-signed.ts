@@ -3,6 +3,7 @@
 // opens nothing, so each route has its own nonces and never locks the Admin out of pairing. The power routes are the sleep
 // handshake of a plan that sleeps (server/cloud-power.ts); the Admin calls them for no other plan.
 import type { IncomingMessage, ServerResponse } from "node:http";
+import { productHeaderValue } from "../../shared/product-headers.ts";
 import type { BoxReport } from "../bot-box/box.ts";
 import { boxSummary } from "../cloud-health.ts";
 import { CLOUD_HEALTH_PATH, CLOUD_PAIRING_PATH, createCloudPairing, createCloudRequestVerifier, readSignedBody } from "../cloud-home.ts";
@@ -67,8 +68,8 @@ export function createCloudSignedRoutes(deps: {
     if (path !== CLOUD_PAIRING_PATH && path !== CLOUD_HEALTH_PATH && path !== CLOUD_BOX_PATH && !power && !teamAdmin && !memberLeft && !plan && !policyChanged) return false;
     res.setHeader("cache-control", "no-store");
     const source = requestSource(req);
-    const header = (name: string) => { const value = req.headers[name]; return typeof value === "string" ? value : undefined; };
-    const signed = { timestamp: header("x-omb-cloud-timestamp"), nonce: header("x-omb-cloud-nonce"), signature: header("x-omb-cloud-signature") };
+    const header = (name: string) => productHeaderValue(req.headers, name);
+    const signed = { timestamp: header("x-fluffybot-cloud-timestamp"), nonce: header("x-fluffybot-cloud-nonce"), signature: header("x-fluffybot-cloud-signature") };
     if (power && path === CLOUD_POWER_PATH) {
       if (method !== "GET") { json(res, 405, { error: "method_not_allowed" }); return true; }
       const verdict = powerReads.verify({ ...signed, method, target: `${path}${url.search}`, body: "" });

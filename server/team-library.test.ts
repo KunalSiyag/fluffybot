@@ -3,20 +3,23 @@ import { join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
 
 import {
-  TEAM_LIBRARY_CATALOG_URL,
-  TEAM_LIBRARY_RAW_ROOT,
   fetchGithubTeam,
   fetchGrokTemplateCard,
   grokShareIdFromMarketplace,
   fetchLibraryTeam,
+  fetchTeamCatalog,
   grokCardFromHtml,
   githubManifestUrls,
   libraryTeamRoles,
   parseTeamCatalog,
+  teamLibraryRoot,
 } from "./team-library.ts";
 
+const ROOT = "https://teams.example.com/library";
+const CATALOG_URL = `${ROOT}/catalog.json`;
+
 const manifest = {
-  format: "openmaus.team",
+  format: "fluffybot.team",
   version: 2,
   team: {
     name: "Engineering",
@@ -33,7 +36,7 @@ const manifest = {
 };
 
 const catalog = {
-  format: "openmaus.catalog",
+  format: "fluffybot.catalog",
   version: 1,
   teams: [
     {
@@ -58,26 +61,75 @@ function response(value: unknown, status = 200): Response {
 }
 
 describe("team library", () => {
-  it("validates catalog paths and adds the trusted repository URL", () => {
+  it("validates catalog paths, and keeps the catalog's own page only when it is a plain https address", () => {
     const parsed = parseTeamCatalog(catalog);
-    expect(parsed.repositoryUrl).toBe("https://github.com/milind-soni/openmausbot-teams");
+    expect(parseTeamCatalog({ ...catalog, format: "openmaus.catalog" })).toEqual(parsed);
+    expect(parsed.repositoryUrl).toBe("");
     expect(parsed.teams[0]).toMatchObject({ slug: "engineering", members: 1 });
+    expect(parseTeamCatalog({ ...catalog, repositoryUrl: "https://teams.example.com/about" }).repositoryUrl).toBe("https://teams.example.com/about");
+    for (const repositoryUrl of ["http://teams.example.com", "https://user:pass@teams.example.com", "javascript:alert(1)", "not a url", 7]) {
+      expect(parseTeamCatalog({ ...catalog, repositoryUrl }).repositoryUrl, String(repositoryUrl)).toBe("");
+    }
 
     const unsafe = structuredClone(catalog);
     unsafe.teams[0]!.manifest = "../private.json";
     expect(() => parseTeamCatalog(unsafe)).toThrow("safe catalog path");
   });
 
+  it("takes a team file under either name in a catalog", () => {
+    for (const file of ["team.fluffybot.json", "team.mausteam.json"]) {
+      const named = structuredClone(catalog);
+      named.teams[0]!.manifest = `teams/engineering/${file}`;
+      expect(parseTeamCatalog(named).teams[0]!.manifest).toBe(`teams/engineering/${file}`);
+    }
+    const other = structuredClone(catalog);
+    other.teams[0]!.manifest = "teams/engineering/team.json";
+    expect(() => parseTeamCatalog(other)).toThrow("safe catalog path");
+  });
+
+  it("reads the community catalog's root from FLUFFYBOT_TEAM_LIBRARY_URL, and has none without a plain https address", () => {
+    expect(teamLibraryRoot({})).toBeNull();
+    expect(teamLibraryRoot({ FLUFFYBOT_TEAM_LIBRARY_URL: "  " })).toBeNull();
+    expect(teamLibraryRoot({ FLUFFYBOT_TEAM_LIBRARY_URL: ` ${ROOT}/ ` })).toBe(ROOT);
+    for (const value of ["http://teams.example.com", "https://user:pass@teams.example.com/x", `${ROOT}?ref=main`, "teams.example.com"]) {
+      expect(teamLibraryRoot({ FLUFFYBOT_TEAM_LIBRARY_URL: value }), value).toBeNull();
+    }
+  });
+
+  it("asks nobody when no community catalog is configured: an empty catalog, no team, no roles", async () => {
+    const fetcher = vi.fn(async () => response(catalog)) as unknown as typeof fetch;
+    expect(await fetchTeamCatalog(fetcher, null)).toEqual({ format: "fluffybot.catalog", version: 1, repositoryUrl: "", teams: [] });
+    await expect(fetchLibraryTeam("engineering", fetcher, null)).rejects.toMatchObject({ status: 404 });
+    expect(await libraryTeamRoles(fetcher, null)).toEqual([]);
+    expect(fetcher).not.toHaveBeenCalled();
+  });
+
+  it("has no community catalog unless the environment names one", async () => {
+    const before = process.env.FLUFFYBOT_TEAM_LIBRARY_URL;
+    delete process.env.FLUFFYBOT_TEAM_LIBRARY_URL;
+    const fetcher = vi.fn(async () => response(catalog)) as unknown as typeof fetch;
+    try {
+      expect((await fetchTeamCatalog(fetcher)).teams).toEqual([]);
+      expect(fetcher).not.toHaveBeenCalled();
+      process.env.FLUFFYBOT_TEAM_LIBRARY_URL = ROOT;
+      expect((await fetchTeamCatalog(fetcher)).teams.map((team) => team.slug)).toEqual(["engineering"]);
+      expect(fetcher).toHaveBeenCalledWith(CATALOG_URL, expect.anything());
+    } finally {
+      if (before === undefined) delete process.env.FLUFFYBOT_TEAM_LIBRARY_URL;
+      else process.env.FLUFFYBOT_TEAM_LIBRARY_URL = before;
+    }
+  });
+
   it("loads only the manifest selected by the trusted catalog", async () => {
     const fetcher = vi.fn(async (url: string | URL | Request) => {
       const target = String(url);
-      if (target === TEAM_LIBRARY_CATALOG_URL) return response(catalog);
-      if (target === `${TEAM_LIBRARY_RAW_ROOT}/teams/engineering/team.mausteam.json`) return response(manifest);
+      if (target === CATALOG_URL) return response(catalog);
+      if (target === `${ROOT}/teams/engineering/team.mausteam.json`) return response(manifest);
       return response({}, 404);
     }) as unknown as typeof fetch;
 
-    const loaded = await fetchLibraryTeam("engineering", fetcher);
-    if (loaded.format !== "openmaus.team") throw new Error("expected a legacy team");
+    const loaded = await fetchLibraryTeam("engineering", fetcher, ROOT);
+    if (loaded.format !== "fluffybot.team") throw new Error("expected a legacy team");
     expect(loaded.team.name).toBe("Engineering");
     expect(fetcher).toHaveBeenCalledTimes(2);
   });
@@ -86,9 +138,13 @@ describe("team library", () => {
     expect(githubManifestUrls("https://github.com/acme/team")).toEqual([
       "https://raw.githubusercontent.com/acme/team/main/botmrr.md",
       "https://raw.githubusercontent.com/acme/team/main/team.md",
+      "https://raw.githubusercontent.com/acme/team/main/team.fluffybot.json",
+      "https://raw.githubusercontent.com/acme/team/main/team.dotbox.json",
       "https://raw.githubusercontent.com/acme/team/main/team.mausteam.json",
       "https://raw.githubusercontent.com/acme/team/master/botmrr.md",
       "https://raw.githubusercontent.com/acme/team/master/team.md",
+      "https://raw.githubusercontent.com/acme/team/master/team.fluffybot.json",
+      "https://raw.githubusercontent.com/acme/team/master/team.dotbox.json",
       "https://raw.githubusercontent.com/acme/team/master/team.mausteam.json",
     ]);
     expect(githubManifestUrls("https://github.com/acme/team/blob/main/presets/seo.mausteam.json")).toEqual([
@@ -109,16 +165,16 @@ describe("team library", () => {
     ) as unknown as typeof fetch;
 
     const loaded = await fetchGithubTeam("https://github.com/acme/team", fetcher);
-    if (loaded.format !== "openmaus.team") throw new Error("expected a legacy team");
+    if (loaded.format !== "fluffybot.team") throw new Error("expected a legacy team");
     expect(loaded.team.members[0]?.name).toBe("Ada");
-    expect(fetcher).toHaveBeenCalledTimes(6);
+    expect(fetcher).toHaveBeenCalledTimes(10);
   });
 
   it("loads a shared team file (package v2) from GitHub as a file, without its claimed publisher", async () => {
     const shared = JSON.parse(readFileSync(join(import.meta.dirname, "..", "shared", "package-fixtures", "full-team.v2.json"), "utf8"));
     const fetcher = vi.fn(async () => response(shared)) as unknown as typeof fetch;
-    const loaded = await fetchGithubTeam("https://github.com/acme/team/blob/main/sales-desk-1.3.0.openmaus.json", fetcher);
-    if (loaded.format !== "openmaus.package" || loaded.version !== 2) throw new Error("expected a shared team");
+    const loaded = await fetchGithubTeam("https://github.com/acme/team/blob/main/sales-desk-1.3.0.fluffybot.json", fetcher);
+    if (loaded.format !== "fluffybot.package" || loaded.version !== 2) throw new Error("expected a shared team");
     expect(loaded.package.team?.name).toBe("Sales desk");
     expect(loaded.package.publisher).toBeUndefined();
   });
@@ -142,8 +198,8 @@ describe("the team library as a Chief of Staff reads it", () => {
     ],
   };
   const fetcher = vi.fn(async (url: string | URL | Request) => {
-    const target = String(url).slice(TEAM_LIBRARY_RAW_ROOT.length + 1);
-    if (String(url) === TEAM_LIBRARY_CATALOG_URL) return response(library);
+    const target = String(url).slice(ROOT.length + 1);
+    if (String(url) === CATALOG_URL) return response(library);
     if (target === "teams/engineering/team.mausteam.json") return response(manifest);
     if (target === "packages/signal-desk.md") return new Response(fixture("legacy-botmrr.v1.md"));
     if (target === "teams/sales-desk/team.mausteam.json") return new Response(fixture("full-team.v2.json"));
@@ -152,7 +208,7 @@ describe("the team library as a Chief of Staff reads it", () => {
   }) as unknown as typeof fetch;
 
   it("lists every ready-made team with its summary and roles, marks the team's own lead, and keeps a team whose file is missing", async () => {
-    const teams = await libraryTeamRoles(fetcher);
+    const teams = await libraryTeamRoles(fetcher, ROOT);
     expect(teams.slice(0, 4)).toEqual([
       { name: "Engineering Team", summary: "Plan and ship software.", roles: [{ name: "Ada", title: "Tech Lead", does: "Coordinates the work" }] },
       { name: "Signal Desk", summary: "Find and explain the signal.", roles: [
@@ -173,7 +229,7 @@ describe("the team library as a Chief of Staff reads it", () => {
   });
 
   it("fails when the catalog itself can't be read", async () => {
-    await expect(libraryTeamRoles(vi.fn(async () => response({}, 503)) as unknown as typeof fetch)).rejects.toThrow("HTTP 503");
+    await expect(libraryTeamRoles(vi.fn(async () => response({}, 503)) as unknown as typeof fetch, ROOT)).rejects.toThrow("HTTP 503");
   });
 });
 

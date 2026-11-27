@@ -1,6 +1,6 @@
 # Codex account switching
 
-Reviewed on main `7f0c9304` plus PR #1007. All account data and executables
+Reviewed at commit `7f0c9304`. All account data and executables
 used here were synthetic; no live credentials or keyring were accessed.
 
 ## Run the fixture

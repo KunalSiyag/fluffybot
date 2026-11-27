@@ -118,7 +118,7 @@ describe("createOpenAIChatRuntime tool approvals", () => {
   afterEach(() => { for (const d of mcpDir.splice(0)) rmSync(d, { recursive: true, force: true }); });
 
   const toolServer = (receipt?: string): { command: string; args: string[]; env: Record<string, string> } => {
-    const dir = mkdtempSync(join(tmpdir(), "omb-chat-approval-"));
+    const dir = mkdtempSync(join(tmpdir(), "fluffybot-chat-approval-"));
     mcpDir.push(dir);
     const script = join(dir, "fake-mcp.mjs");
     writeFileSync(script, `#!/usr/bin/env node
@@ -146,7 +146,7 @@ describe("createOpenAIChatRuntime tool approvals", () => {
   };
 
   it.each(["openai", "grok", "mistral", "minimax"] as const)("scopes %s schemas and blocks a remembered native question even under Full access", async (driver) => {
-    const dir = mkdtempSync(join(tmpdir(), "omb-api-scope-")); mcpDir.push(dir);
+    const dir = mkdtempSync(join(tmpdir(), "fluffybot-api-scope-")); mcpDir.push(dir);
     const receipt = join(dir, "calls.txt");
     const calls = [
       { index: 0, id: "selected", type: "function", function: { name: "fx_write", arguments: "{}" } },
@@ -272,7 +272,7 @@ describe("createOpenAIChatRuntime tool approvals", () => {
   }, 20_000);
 
   it("ends the turn on a failed tool call, never asks the model to run it again, and does not continue it by itself", async () => {
-    const dir = mkdtempSync(join(tmpdir(), "omb-chat-toolerr-")); mcpDir.push(dir);
+    const dir = mkdtempSync(join(tmpdir(), "fluffybot-chat-toolerr-")); mcpDir.push(dir);
     const script = join(dir, "fake-fail-mcp.mjs");
     writeFileSync(script, `#!/usr/bin/env node
       const send = (m) => process.stdout.write(JSON.stringify(m) + "\\n");
@@ -476,7 +476,7 @@ describe("createOpenAIChatRuntime mid-turn steer", () => {
   afterEach(() => { for (const d of mcpDir.splice(0)) rmSync(d, { recursive: true, force: true }); });
 
   const toolServer = () => {
-    const dir = mkdtempSync(join(tmpdir(), "omb-chat-steer-"));
+    const dir = mkdtempSync(join(tmpdir(), "fluffybot-chat-steer-"));
     mcpDir.push(dir);
     const script = join(dir, "fake-mcp.mjs");
     writeFileSync(script, `#!/usr/bin/env node
@@ -590,7 +590,7 @@ describe("createOpenAIChatRuntime mid-turn steer", () => {
       + 'data: {"choices":[{"index":0,"delta":{},"finish_reason":"stop"}]}\n\n', { status: 200, headers: { "content-type": "text/event-stream" } }));
     await vi.waitFor(() => expect(events.some((event) => event.type === "turn.completed")).toBe(true), { timeout: 10_000 });
     await instance.dispose();
-    expect(bodies).toHaveLength(2);
+    expect(bodies).toHaveLength(3);
     expect(events.at(-1)).toMatchObject({ type: "turn.completed", ok: false });
     expect(events).toContainEqual(expect.objectContaining({ type: "runtime.notice", message: expect.stringMatching(/before .* read/) }));
   }, 20_000);
@@ -890,7 +890,7 @@ describe("createOpenAIChatRuntime HTTP error text", () => {
 
   it("reads an OpenAI-style error envelope's message", async () => {
     const { message } = await failure(401, JSON.stringify({ error: { message: "Incorrect API key provided", code: "invalid_api_key" } }));
-    expect(message).toBe("xAI HTTP 401: Incorrect API key provided (invalid_api_key)");
+    expect(message).toBe("xAI HTTP 401: Incorrect API key provided (invalid_api_key) The provider rejected this key. Change it in Settings → API keys.");
   });
 
   it("keeps a body that is not a JSON error envelope as it was sent", async () => {

@@ -89,12 +89,9 @@ export function ToolSelectionCard({ bot, engineKind }: { bot: Bot; engineKind?: 
     {!parsed.ok && <p role="alert" className="mt-2 text-[12px] text-danger">{parsed.error}</p>}
     {error && <p role="alert" className="mt-2 text-[12px] text-danger">{error}</p>}
     {bot.busy && <p className="mt-2 text-[12px] text-ink-secondary">{t("botAccess.tools.busy")}</p>}
-    <div className="mt-3 flex flex-wrap items-center gap-3">
-      <button type="button" disabled={saving || !!bot.busy || !draft || !parsed.ok} onClick={() => void save()}
-        className="rounded-lg bg-control px-3 py-2 text-[13px] text-ink hover:bg-raised-hover disabled:opacity-50">
-        {t(saving ? "botAccess.tools.saving" : "botAccess.tools.save")}
-      </button>
-      <a href="https://github.com/milind-soni/OpenMausBot/blob/main/docs/tool-selection.md" target="_blank" rel="noreferrer" className="text-[12px] text-ink-secondary underline">{t("botAccess.tools.examples")}</a>
-    </div>
+    <button type="button" disabled={saving || !!bot.busy || !draft || !parsed.ok} onClick={() => void save()}
+      className="mt-3 rounded-lg bg-control px-3 py-2 text-[13px] text-ink hover:bg-raised-hover disabled:opacity-50">
+      {t(saving ? "botAccess.tools.saving" : "botAccess.tools.save")}
+    </button>
   </div>;
 }

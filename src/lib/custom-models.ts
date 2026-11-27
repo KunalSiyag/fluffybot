@@ -1,15 +1,16 @@
+const folded = (text: string) => text.toLowerCase().replace(/[^a-z0-9\u00c0-\uffff]+/g, "");
+
+/** The query in the model's name, id or provider, without case, spaces or punctuation: "gpt5" finds "GPT-5.5". */
+export function matchesModelQuery(query: string, fields: ReadonlyArray<string | undefined>): boolean {
+  const needle = folded(query);
+  return !needle || fields.some((field) => folded(field ?? "").includes(needle));
+}
+
 export function filterCustomModels<T extends { id: string; label: string; provider?: string }>(
   options: readonly T[],
   query: string,
 ): T[] {
-  const needle = query.trim().toLowerCase();
-  if (!needle) return [...options];
-  return options.filter(
-    (option) =>
-      option.label.toLowerCase().includes(needle) ||
-      option.id.toLowerCase().includes(needle) ||
-      (option.provider?.toLowerCase().includes(needle) ?? false),
-  );
+  return options.filter((option) => matchesModelQuery(query, [option.label, option.id, option.provider]));
 }
 
 export function partitionCustomModels<T extends { id: string; loaded?: boolean }>(

@@ -15,7 +15,7 @@ Codex 0.147.0 and 0.153.4 retain the original developer message on resume, even
 when configuration changes. Therefore a changed instruction block also needs a
 `thread/inject_items` developer update before the next user turn.
 
-The driver stores a SHA-256 receipt per OpenMausBot/native-thread pair under
+The driver stores a SHA-256 receipt per FluffyBot/native-thread pair under
 `codex-instructions/` in the data directory. It contains no prompt text. Native
 injection flushes history before acknowledging; the receipt is written only
 after that acknowledgement. Unchanged rules need no injected update. Missing
@@ -25,7 +25,7 @@ Removed rules get an explicit developer update and empty native configuration.
 
 A rejected native resume fails the turn instead of starting an empty thread.
 The existing history and cursor remain available; automatic canonical replay is
-separate work in #759. Unknown native-update methods fail before user submission
+separate work. Unknown native-update methods fail before user submission
 with an upgrade error.
 
 ## Sandbox consistency

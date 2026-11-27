@@ -1,0 +1,78 @@
+# FluffyBot on one host: the server, the GMI Agentbox adapter and the Discord bridge in one container
+# (server/fluffybot-launcher.ts starts each part that is configured). See docs/fluffybot/DEPLOY.md.
+#
+#   cp .env.example .env   # fill the GMI and Discord values (a .env with the earlier DOTBOX_/OMB_ names still works)
+#   docker compose -f compose.fluffybot.yml up -d --build
+name: ${COMPOSE_PROJECT_NAME:-fluffybot}
+services:
+  fluffybot:
+    init: true
+    shm_size: 512m
+    build:
+      context: .
+      target: fluffybot
+    image: ${FLUFFYBOT_IMAGE:-${DOTBOX_IMAGE:-fluffybot:local}}
+    restart: unless-stopped
+    # The launcher waits up to 12s for the server to save its state (server/fluffybot-launcher.ts).
+    stop_grace_period: 20s
+    volumes:
+      - data:/data
+    # The server listens on the container's loopback only; Caddy (below, same network namespace) serves the web app.
+    # For this computer only by default. Discord needs no inbound port at all.
+    ports:
+      - "${FLUFFYBOT_BIND_ADDRESS:-${OMB_BIND_ADDRESS:-127.0.0.1}}:${FLUFFYBOT_HTTP_PORT:-${DOTBOX_HTTP_PORT:-8080}}:80"
+    environment:
+      FLUFFYBOT_PORT: "8799"
+      FLUFFYBOT_PUBLIC_URL: ${FLUFFYBOT_PUBLIC_URL:-${OMB_PUBLIC_URL:-http://localhost:${FLUFFYBOT_HTTP_PORT:-${DOTBOX_HTTP_PORT:-8080}}}}
+      # Inference: GMI Cloud, OpenAI-compatible
+      OPENAI_COMPAT_URL: ${OPENAI_COMPAT_URL:-https://api.gmi-serving.com/v1}
+      OPENAI_COMPAT_API_KEY: ${OPENAI_COMPAT_API_KEY:-}
+      OPENAI_COMPAT_MODEL: ${OPENAI_COMPAT_MODEL:-x-ai/grok-4.5}
+      FLUFFYBOT_BOT_TITLE: ${FLUFFYBOT_BOT_TITLE:-${DOTBOX_BOT_TITLE:-}}
+      # The Expo account Expo Go on an iPhone must be signed in to before it opens the phone app
+      FLUFFYBOT_EXPO_USERNAME: ${FLUFFYBOT_EXPO_USERNAME:-${DOTBOX_EXPO_USERNAME:-}}
+      # Cloud computers: GMI Agentbox sandboxes (both values, or neither)
+      GMI_AGENTBOX_API_KEY: ${GMI_AGENTBOX_API_KEY:-}
+      GMI_AGENTBOX_API_VERSION: ${GMI_AGENTBOX_API_VERSION:-}
+      FLUFFYBOT_AGENTBOX_AGENT: ${FLUFFYBOT_AGENTBOX_AGENT:-${DOTBOX_AGENTBOX_AGENT:-}}
+      FLUFFYBOT_AGENTBOX_IDC: ${FLUFFYBOT_AGENTBOX_IDC:-${DOTBOX_AGENTBOX_IDC:-}}
+      FLUFFYBOT_AGENTBOX_INSTANCE: ${FLUFFYBOT_AGENTBOX_INSTANCE:-${DOTBOX_AGENTBOX_INSTANCE:-gmi.sandbox.small}}
+      FLUFFYBOT_AGENTBOX_TIMEOUT_SECONDS: ${FLUFFYBOT_AGENTBOX_TIMEOUT_SECONDS:-${DOTBOX_AGENTBOX_TIMEOUT_SECONDS:-}}
+      FLUFFYBOT_AGENTBOX_AUTO_PAUSE: ${FLUFFYBOT_AGENTBOX_AUTO_PAUSE:-${DOTBOX_AGENTBOX_AUTO_PAUSE:-}}
+      FLUFFYBOT_AGENTBOX_RESUME_CMD: ${FLUFFYBOT_AGENTBOX_RESUME_CMD:-${DOTBOX_AGENTBOX_RESUME_CMD:-/usr/local/bin/fluffybot-desktop-start}}
+      FLUFFYBOT_AGENTBOX_SNAPSHOTS: ${FLUFFYBOT_AGENTBOX_SNAPSHOTS:-${DOTBOX_AGENTBOX_SNAPSHOTS:-}}
+      FLUFFYBOT_AGENTBOX_SNAPSHOT_LEAD_SECONDS: ${FLUFFYBOT_AGENTBOX_SNAPSHOT_LEAD_SECONDS:-${DOTBOX_AGENTBOX_SNAPSHOT_LEAD_SECONDS:-}}
+      FLUFFYBOT_AGENTBOX_SHELL_CHANNEL: ${FLUFFYBOT_AGENTBOX_SHELL_CHANNEL:-${DOTBOX_AGENTBOX_SHELL_CHANNEL:-}}
+      # Discord (all three, or none)
+      DISCORD_BOT_TOKEN: ${DISCORD_BOT_TOKEN:-}
+      DISCORD_APP_ID: ${DISCORD_APP_ID:-}
+      DISCORD_OWNER_IDS: ${DISCORD_OWNER_IDS:-}
+      DISCORD_GUILD_IDS: ${DISCORD_GUILD_IDS:-}
+      DISCORD_RATE_LIMIT: ${DISCORD_RATE_LIMIT:-5}
+      FLUFFYBOT_DISCORD_BOT_ID: ${FLUFFYBOT_DISCORD_BOT_ID:-${DOTBOX_BOT_ID:-}}
+      FLUFFYBOT_PUBLIC_BOT_ID: ${FLUFFYBOT_PUBLIC_BOT_ID:-${DOTBOX_PUBLIC_BOT_ID:-}}
+  caddy:
+    image: ${CADDY_IMAGE:-caddy:2}
+    restart: unless-stopped
+    network_mode: service:fluffybot
+    environment:
+      FLUFFYBOT_HTTPS_HOST: ${FLUFFYBOT_HTTPS_HOST:-${OMB_HTTPS_HOST:-}}
+      FLUFFYBOT_BIND_ADDRESS: ${FLUFFYBOT_BIND_ADDRESS:-${OMB_BIND_ADDRESS:-127.0.0.1}}
+      FLUFFYBOT_UPSTREAM_SCHEME: http
+    command: ["caddy", "run", "--config", "/etc/caddy/Caddyfile", "--adapter", "caddyfile"]
+    depends_on:
+      fluffybot:
+        condition: service_healthy
+    volumes:
+      - ./deploy/local/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+# The volumes keep the names this project gave them as Dotbox, so an install made then keeps its home and certificates.
+# An install that set COMPOSE_PROJECT_NAME then sets FLUFFYBOT_VOLUME_PREFIX to that name.
+volumes:
+  data:
+    name: ${FLUFFYBOT_VOLUME_PREFIX:-dotbox}_data
+  caddy_data:
+    name: ${FLUFFYBOT_VOLUME_PREFIX:-dotbox}_caddy_data
+  caddy_config:
+    name: ${FLUFFYBOT_VOLUME_PREFIX:-dotbox}_caddy_config

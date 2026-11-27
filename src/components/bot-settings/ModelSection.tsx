@@ -7,6 +7,7 @@ import { ProposalStatus } from "./ProposalStatus";
 import { ThreadModelsLine } from "../ThreadModelsLine";
 import { t } from "@/lib/i18n";
 import { Select } from "../Select";
+import { Switch } from "../SettingsPrimitives";
 
 export function ModelSection({ bot }: { bot: Bot }) {
   const { state, dispatch } = useStore();
@@ -45,11 +46,25 @@ export function ModelSection({ bot }: { bot: Bot }) {
           </div>
         }
       />
+      {!draft && <FallbackOnFailureRow on={bot.fallbackOnFailure !== false}
+        onChange={(fallbackOnFailure) => dispatch({ type: "updateBot", botId: bot.id, patch: { fallbackOnFailure } })} />}
       {!draft && <FallbackChain bot={bot} onChange={(fallback) => dispatch({ type: "updateBot", botId: bot.id, patch: { fallback } })} />}
       {!draft && state.config?.cacheKeepWarm && (
         <KeepWarmRow bot={bot} workspaceOn={state.config.cacheKeepWarm.enabled}
           onChange={(cacheKeepWarm) => dispatch({ type: "updateBot", botId: bot.id, patch: { cacheKeepWarm } })} />
       )}
+    </div>
+  );
+}
+
+function FallbackOnFailureRow({ on, onChange }: { on: boolean; onChange: (on: boolean) => void }) {
+  return (
+    <div className="flex items-center justify-between gap-4 rounded-xl bg-card p-4">
+      <div>
+        <div className="text-[15px] font-medium text-ink">{t("model.fallbackOnFailure.title")}</div>
+        <div className="mt-0.5 text-[13px] text-ink-secondary">{t(on ? "model.fallbackOnFailure.on" : "model.fallbackOnFailure.off")}</div>
+      </div>
+      <Switch checked={on} aria-label={t("model.fallbackOnFailure.title")} onClick={() => onChange(!on)} />
     </div>
   );
 }

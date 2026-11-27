@@ -4,6 +4,7 @@
 // state change and the dedicated IP across archive/resume, so never persist either.
 import { createHash } from "node:crypto";
 
+import { LEGACY_BOAT_NAME_PREFIX } from "../shared/legacy-names.ts";
 import { DATA_DIR, type AppConfig } from "./config.ts";
 import { loadEnvironmentId } from "./environment.ts";
 import { boatCredential, boatProviderApi, type ServiceCredential } from "./included-services.ts";
@@ -68,25 +69,33 @@ const BOAT_DELETE_OPERATION_POLL_DELAYS_MS = [0, 100, 250, 500, 1_000, 2_000] as
 const BOAT_INVENTORY_PAGE_SIZE = 200;
 // Bounded: a broken or adversarial cursor must not hold Settings open.
 const MAX_BOAT_INVENTORY_PAGES = 10;
-const LEGACY_MANAGED_BOAT_NAME = /^ogb-[a-z0-9]{1,8}-[a-f0-9]{6}$/;
-const SCOPED_MANAGED_BOAT_NAME = /^ogb-[a-f0-9]{12}-[a-z0-9]{1,8}-[a-f0-9]{6}$/;
+const BOAT_NAME_PREFIX = "fluffybot-";
+const LEGACY_MANAGED_BOAT_NAME = new RegExp(`^${LEGACY_BOAT_NAME_PREFIX}[a-z0-9]{1,8}-[a-f0-9]{6}$`);
+const SCOPED_MANAGED_BOAT_NAME = new RegExp(`^(?:${BOAT_NAME_PREFIX}|${LEGACY_BOAT_NAME_PREFIX})[a-f0-9]{12}-[a-z0-9]{1,8}-[a-f0-9]{6}$`);
 const BOAT_ID = /^bx_[23456789abcdefghjkmnpqrstuvwxyz]{8}$/;
-/** Sandbox.state in v1, plus Dotbox's own `removing` for a sandbox whose deletion is under way. */
+/** Sandbox.state in v1, plus FluffyBot's own `removing` for a sandbox whose deletion is under way. */
 const BOAT_STATES = new Set([
   "init", "provisioning", "provisioned", "cloning", "ready", "idle", "running", "archiving", "archived", "error", "cancelled", "removing",
 ]);
 // Names carry a hash of the local environment id, so another installation on the same account never claims these computers.
-let scopedBoatPrefixCache: string | null = null;
+let boatScopeCache: string | null = null;
 
 /** Call only after startup has migrated the data dir and taken its writer lease. */
-function scopedBoatPrefix(): string {
-  if (scopedBoatPrefixCache) return scopedBoatPrefixCache;
-  const scope = createHash("sha256")
+function boatScope(): string {
+  boatScopeCache ??= createHash("sha256")
     .update(loadEnvironmentId(DATA_DIR))
     .digest("hex")
     .slice(0, 12);
-  scopedBoatPrefixCache = `ogb-${scope}-`;
-  return scopedBoatPrefixCache;
+  return boatScopeCache;
+}
+
+function scopedBoatPrefix(): string {
+  return `${BOAT_NAME_PREFIX}${boatScope()}-`;
+}
+
+/** This installation's computers as an older version named them; they stay its own. */
+function earlierScopedBoatPrefix(): string {
+  return `${LEGACY_BOAT_NAME_PREFIX}${boatScope()}-`;
 }
 
 export interface ManagedBoatOwner {
@@ -337,7 +346,12 @@ function boatBotNameParts(botId: string): { prefix: string; hash: string } {
 
 function legacyBoatNameFor(botId: string): string {
   const { prefix, hash } = boatBotNameParts(botId);
-  return `ogb-${prefix}-${hash}`;
+  return `${LEGACY_BOAT_NAME_PREFIX}${prefix}-${hash}`;
+}
+
+function earlierBoatNameFor(botId: string): string {
+  const { prefix, hash } = boatBotNameParts(botId);
+  return `${earlierScopedBoatPrefix()}${prefix}-${hash}`;
 }
 
 export async function boatNameFor(botId: string) {
@@ -346,7 +360,7 @@ export async function boatNameFor(botId: string) {
 }
 
 export async function boatNameMatchesBot(botId: string, name: string): Promise<boolean> {
-  return name === await boatNameFor(botId) || name === legacyBoatNameFor(botId);
+  return name === await boatNameFor(botId) || name === earlierBoatNameFor(botId) || name === legacyBoatNameFor(botId);
 }
 
 export async function runCommand(cfg: AppConfig, boxId: string, command: string, { timeoutMs = 120_000, signal }: { timeoutMs?: number; signal?: AbortSignal } = {}) {
@@ -489,6 +503,7 @@ export async function listManagedBoats(
 
   const namedOwners = await Promise.all(owners.map(async (owner) => ({
     currentName: await boatNameFor(owner.botId),
+    earlierName: earlierBoatNameFor(owner.botId),
     legacyName: legacyBoatNameFor(owner.botId),
     owner,
   })));
@@ -506,7 +521,7 @@ export async function listManagedBoats(
     try {
       recoveries = boatCreateRecoverySnapshot();
     } catch {
-      return invalidInventory("Dotbox could not safely read its cloud computer recovery records");
+      return invalidInventory("FluffyBot could not safely read its cloud computer recovery records");
     }
     for (const recovery of recoveries) {
       if (!recovery.resolved || !recovery.boxId) continue;
@@ -515,12 +530,12 @@ export async function listManagedBoats(
 
       const matchingRows = candidates.filter((candidate) => candidate?.id === recovery.boxId);
       if (matchingRows.length > 1) {
-        return invalidInventory("boat.dev returned a conflicting id for an OpenMaus-managed cloud computer — refresh or repair it in boat.dev");
+        return invalidInventory("boat.dev returned a conflicting id for a FluffyBot-managed cloud computer — refresh or repair it in boat.dev");
       }
       if (matchingRows.length === 1) {
         const listedName = typeof matchingRows[0]?.name === "string" ? matchingRows[0].name : "";
-        if (listedName !== namedOwner.currentName && listedName !== namedOwner.legacyName) {
-          return invalidInventory("A remembered cloud computer no longer has its Dotbox owner name — repair it in boat.dev before continuing");
+        if (listedName !== namedOwner.currentName && listedName !== namedOwner.earlierName && listedName !== namedOwner.legacyName) {
+          return invalidInventory("A remembered cloud computer no longer has its FluffyBot owner name — repair it in boat.dev before continuing");
         }
         continue;
       }
@@ -536,9 +551,10 @@ export async function listManagedBoats(
       }
       if (
         inspected.identity.name !== namedOwner.currentName
+        && inspected.identity.name !== namedOwner.earlierName
         && inspected.identity.name !== namedOwner.legacyName
       ) {
-        return invalidInventory("A remembered cloud computer no longer has its Dotbox owner name — repair it in boat.dev before continuing");
+        return invalidInventory("A remembered cloud computer no longer has its FluffyBot owner name — repair it in boat.dev before continuing");
       }
       const directCandidate = {
         id: inspected.identity.boxId,
@@ -552,7 +568,7 @@ export async function listManagedBoats(
     try {
       deletions = boatDeletionSnapshot();
     } catch {
-      return invalidInventory("Dotbox could not safely read its cloud computer deletion records");
+      return invalidInventory("FluffyBot could not safely read its cloud computer deletion records");
     }
     for (const deletion of deletions) {
       let state: BoatDeletionReconciliation;
@@ -598,7 +614,7 @@ export async function listManagedBoats(
       });
     }
   }
-  const ownerByCurrentName = new Map(namedOwners.map(({ currentName, owner }) => [currentName, owner] as const));
+  const ownerByCurrentName = new Map(namedOwners.flatMap(({ currentName, earlierName, owner }) => [[currentName, owner], [earlierName, owner]] as const));
   const ownerByLegacyName = new Map(namedOwners.map(({ legacyName, owner }) => [legacyName, owner] as const));
   const boatIdCounts = new Map<string, number>();
   for (const candidate of candidates) {
@@ -614,17 +630,17 @@ export async function listManagedBoats(
     if (!owner) continue;
     const boxId = typeof candidate.id === "string" ? candidate.id : "";
     if (!BOAT_ID.test(boxId)) {
-      return invalidInventory("boat.dev returned an invalid id for an OpenMaus-managed cloud computer — refresh or repair it in boat.dev");
+      return invalidInventory("boat.dev returned an invalid id for a FluffyBot-managed cloud computer — refresh or repair it in boat.dev");
     }
     const existing = ownedBoatByBot.get(owner.botId);
     if (existing && existing !== boxId) {
-      return invalidInventory("boat.dev returned conflicting cloud computers for one OpenMaus bot — repair them in boat.dev before continuing");
+      return invalidInventory("boat.dev returned conflicting cloud computers for one FluffyBot bot — repair them in boat.dev before continuing");
     }
     ownedBoatByBot.set(owner.botId, boxId);
   }
   const instances: ManagedBoatInventoryInstance[] = [];
   const seenBoatIds = new Set<string>();
-  const scopedPrefix = scopedBoatPrefix();
+  const scopedPrefixes = [scopedBoatPrefix(), earlierScopedBoatPrefix()];
   for (const candidate of candidates) {
     if (!candidate || typeof candidate !== "object") continue;
     const boxId = typeof candidate.id === "string" ? candidate.id : "";
@@ -632,7 +648,7 @@ export async function listManagedBoats(
     let owner: ManagedBoatOwner | null = null;
     let legacyOwner = false;
     if (SCOPED_MANAGED_BOAT_NAME.test(name)) {
-      if (!name.startsWith(scopedPrefix)) continue;
+      if (!scopedPrefixes.some((prefix) => name.startsWith(prefix))) continue;
       owner = ownerByCurrentName.get(name) ?? null;
     } else if (LEGACY_MANAGED_BOAT_NAME.test(name)) {
       owner = ownerByLegacyName.get(name) ?? null;
@@ -643,16 +659,16 @@ export async function listManagedBoats(
     }
     // Throw, never skip: deletion must not mistake provider corruption for absence.
     if (!BOAT_ID.test(boxId)) {
-      return invalidInventory("boat.dev returned an invalid id for an OpenMaus-managed cloud computer — refresh or repair it in boat.dev");
+      return invalidInventory("boat.dev returned an invalid id for a FluffyBot-managed cloud computer — refresh or repair it in boat.dev");
     }
     if ((boatIdCounts.get(boxId) ?? 0) !== 1 || seenBoatIds.has(boxId)) {
-      return invalidInventory("boat.dev returned a conflicting id for an OpenMaus-managed cloud computer — refresh or repair it in boat.dev");
+      return invalidInventory("boat.dev returned a conflicting id for a FluffyBot-managed cloud computer — refresh or repair it in boat.dev");
     }
     if (legacyOwner && owner && options.adoptLegacy !== false) {
       try {
         adoptResolvedBoat(owner.botId, boxId);
       } catch {
-        return invalidInventory("Dotbox could not safely remember this legacy cloud computer's owner — repair it in boat.dev before continuing");
+        return invalidInventory("FluffyBot could not safely remember this legacy cloud computer's owner — repair it in boat.dev before continuing");
       }
     }
     seenBoatIds.add(boxId);
@@ -740,7 +756,7 @@ async function revalidateManagedBoat(
   if (!inventory.available) throw inventoryFailure(inventory);
   const instance = inventory.instances.find((candidate) => candidate.boxId === boxId);
   if (!instance) {
-    throw Object.assign(new Error("that OpenMaus-managed cloud computer no longer exists"), { status: 404 });
+    throw Object.assign(new Error("that FluffyBot-managed cloud computer no longer exists"), { status: 404 });
   }
   return instance;
 }
@@ -852,16 +868,18 @@ export async function findBoat(cfg: AppConfig, botId: string) {
     boatIdCache.delete(botId);
   }
   const name = await boatNameFor(botId);
+  const earlierName = earlierBoatNameFor(botId);
   const legacyName = legacyBoatNameFor(botId);
   const listed = await listBoatPages(cfg);
   if (!listed.ok) {
     throw Object.assign(new Error(listed.problem), { status: 503, transient: listed.unreachable === true });
   }
-  const expected = listed.boats.filter((candidate: any) => candidate?.name === name || candidate?.name === legacyName);
+  const expected = listed.boats.filter((candidate: any) => [name, earlierName, legacyName].includes(candidate?.name));
   if (expected.some((candidate: any) => !BOAT_ID.test(candidate?.id))) {
     throw Object.assign(new Error("boat.dev returned an invalid cloud computer identity"), { status: 503 });
   }
   const found = expected.find((candidate: any) => candidate.name === name && !TERMINAL.has(candidate.state))
+    ?? expected.find((candidate: any) => candidate.name === earlierName && !TERMINAL.has(candidate.state))
     ?? expected.find((candidate: any) => candidate.name === legacyName && !TERMINAL.has(candidate.state))
     ?? null;
   if (found) {
@@ -924,7 +942,7 @@ export async function verifyToken(token: string): Promise<{ ok: true } | { ok: f
 }
 
 const INCLUDED_BOAT_UNAVAILABLE = "The cloud computers included with your Cloud plan aren't available right now. Try again later.";
-const boatServiceName = (included: boolean) => included ? "MausBot Cloud's computer service" : "boat.dev";
+const boatServiceName = (included: boolean) => included ? "FluffyBot Cloud's computer service" : "boat.dev";
 
 export function boatErrorMessage(status: number, what: string, body?: any, included = false): string {
   const theirs = typeof body?.message === "string" ? body.message.trim() : "";
@@ -1188,19 +1206,19 @@ export async function execOnBoat(cfg: AppConfig, botId: string, command: string)
 // Base64 over command stdout came back with a corrupted length on upstream Boat (probed 2026-08-12) and is capped at
 // 1 MiB on GMI, so an inline frame is used only when its length and JPEG markers check out; otherwise it comes over HTTP.
 // X11 captures leave the pointer out by default, hence scrot --pointer and ffmpeg -draw_mouse.
-const PANEL_PATH = "/tmp/ogb-panel.jpg";
+const PANEL_PATH = "/tmp/fluffybot-panel.jpg";
 export const PANEL_FRAME_WIDTH = 1920;
 export const PANEL_FRAME_QUALITY = 85;
 // ffmpeg's -q:v runs 2 (best) to 31; 3 lands near JPEG quality 85.
 const PANEL_FRAME_FFMPEG_Q = 3;
-const INLINE_FRAME = "dotbox-frame:";
+const INLINE_FRAME = "fluffybot-frame:";
 
 export interface PanelShot {
   width?: number;
   quality?: number;
   framePath?: string;
   nativeSize?: boolean;
-  /** Also print the frame as `dotbox-frame:<bytes>:<base64>`, so one command returns it. */
+  /** Also print the frame as `fluffybot-frame:<bytes>:<base64>`, so one command returns it. */
   inline?: boolean;
   /** Wait this long before capturing, so the screen shows the effect of an action just taken. */
   settleMs?: number;

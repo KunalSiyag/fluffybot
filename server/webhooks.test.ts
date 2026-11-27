@@ -8,7 +8,7 @@ import { WEBHOOK_KEY_FILE, WebhookManager, type WebhookManagerOptions } from "./
 const dirs: string[] = [];
 
 function harness() {
-  const dir = mkdtempSync(join(tmpdir(), "omb-webhooks-"));
+  const dir = mkdtempSync(join(tmpdir(), "fluffybot-webhooks-"));
   dirs.push(dir);
   const file = join(dir, "webhooks.json");
   let now = new Date("2026-08-16T10:00:00.000Z").getTime();
@@ -260,7 +260,7 @@ describe("WebhookManager", () => {
     expect(h.posted).toHaveLength(0);
   });
 
-  it("gives a delivery:\"post\" webhook one stable dedicated thread, independent of the bot's live selection, and it survives a restart (Dotbox#2071)", () => {
+  it("gives a delivery:\"post\" webhook one stable dedicated thread, independent of the bot's live selection, and it survives a restart (FluffyBot#2071)", () => {
     const h = harness();
     const { webhook, secret } = h.manager.create({ name: "Brief", prompt: "", botId: "maus-1", delivery: "post" });
 
@@ -645,7 +645,7 @@ describe("turning a webhook back on, Run now, and a deleted bot's webhooks", () 
 
     expect(h.manager.list().map((trigger) => trigger.id)).toEqual([other.webhook.id]);
     expect(h.manager.listAttempts()).toEqual([]);
-    expect(h.cancelled).toContainEqual({ id: webhook.id, message: "The assigned MAUS was deleted" });
+    expect(h.cancelled).toContainEqual({ id: webhook.id, message: "The assigned bot was deleted" });
     expect(h.emitted).toContainEqual({ kind: "webhook.deleted", webhookId: webhook.id });
     expect(() => h.manager.receive(webhook.endpointId, secret, { payload: {} })).toThrow("Invalid webhook URL or secret");
     const saved = JSON.parse(readFileSync(h.file, "utf8"));

@@ -58,7 +58,7 @@ Windows CUA smoke and every smoke that needs a second macOS runner wait for
 the night or a release. A change that breaks only Windows shows up in its own
 PR when it can (Windows below), and otherwise in main's run after it merges; a
 change that breaks only macOS shows up in the nightly run or in the release
-lane, which only an emergency `ship_without_ci` release skips.
+lane.
 
 - A push to main is scoped by its own commits (`before..after`): docs only
   (root Markdown, Markdown under `docs/`, `.github/FUNDING.yml`), or a
@@ -95,9 +95,9 @@ Windows run eight shards each, macOS four (the full lane only);
 `scripts/ci-scope.mjs` builds the matrix.
 
 **Which files run where.** Linux runs every file. Most e2e files drive
-OMB's own logic through a real server and fake engines, which is the same on
+FluffyBot's own logic through a real server and fake engines, which is the same on
 every OS, and they were 70% of a Windows shard's time, so only Linux runs
-them: the Windows and macOS shards set `OMB_VITEST_E2E=host`, and
+them: the Windows and macOS shards set `FLUFFYBOT_VITEST_E2E=host`, and
 `vite.config.ts` then leaves out every e2e file not listed in
 `scripts/testing/host-e2e.ts`. The list keeps an e2e file on every host when
 it has a test that never runs on Linux (Auto on the person's own desktop, the
@@ -134,28 +134,28 @@ To reproduce a failing Vitest job locally:
 2. Use the same OS. Shard weights are platform-specific, so Windows shard 3
    and Linux shard 3 do not contain the same files.
 3. Copy the expanded command from **Run tests**, including any file filters
-   and the complete `--shard=n/count` fraction. Copy its `OMB_VITEST_E2E`
-   and `OMB_VITEST_SUBSET` environment values too. On Boat, the static job
+   and the complete `--shard=n/count` fraction. Copy its `FLUFFYBOT_VITEST_E2E`
+   and `FLUFFYBOT_VITEST_SUBSET` environment values too. On Boat, the static job
    contains each shard's output in a `vitest (ubuntu-latest, ...)` lane's
    log group; the lane uses the same matrix values.
 
 For example, a full Windows shard 3/8 uses PowerShell syntax:
 
 ```powershell
-$env:OMB_VITEST_E2E = "host"
-$env:OMB_VITEST_SUBSET = ""
+$env:FLUFFYBOT_VITEST_E2E = "host"
+$env:FLUFFYBOT_VITEST_SUBSET = ""
 pnpm exec vitest run --shard=3/8
 ```
 
 The full Linux shard 3/8 uses a POSIX shell:
 
 ```sh
-OMB_VITEST_E2E=all OMB_VITEST_SUBSET= pnpm exec vitest run --shard=3/8
+FLUFFYBOT_VITEST_E2E=all FLUFFYBOT_VITEST_SUBSET= pnpm exec vitest run --shard=3/8
 ```
 
 Docs and locale jobs select smaller file lists and have their own shard
 counts. Keep their file filters: removing them changes the set the sequencer
-divides, even with the same `--shard`. `OMB_VITEST_SUBSET` suppresses the CI
+divides, even with the same `--shard`. `FLUFFYBOT_VITEST_SUBSET` suppresses the CI
 warning about missing weighted files; the command's file filters select the
 tests. Copy the current job's list rather than assuming it is the full suite.
 
@@ -216,7 +216,7 @@ PR's running checks.
 
 ## Browser driver (S4)
 
-`browser driver S4 (<os>)` runs the omb-cdp conformance suites
+`browser driver S4 (<os>)` runs the fluffybot-cdp conformance suites
 (`server/browser/cdp/s4-*.e2e.test.ts`) against real Chrome: snapshots across
 out-of-process frames and closed shadow roots, every action, dialogs,
 downloads, popups and tabs, both evaluation worlds, waiting, the calibrated
@@ -247,14 +247,14 @@ options and a code, and no passkey registered) and
 answered by an upload, a dropdown list drawn by the viewer, a download served
 to it, the page's cursor and copied text).
 
-- The job uses the runner's installed Google Chrome (`OMB_CDP_E2E=1`) on the
+- The job uses the runner's installed Google Chrome (`FLUFFYBOT_CDP_E2E=1`) on the
   same platforms as the vitest shards: Linux, and Windows where a PR runs it,
   on PRs, all three in the full lane. Pushes to main and merge groups leave it
   out. Linux runs
   under Xvfb so the headed-identity case has a display.
 - On Linux it then builds the server image's `runtime` stage and runs the
   suites inside it as a non-root user against the image's Chrome for
-  Testing, with `OMB_BROWSER_SANDBOX=0` because the image has no setuid
+  Testing, with `FLUFFYBOT_BROWSER_SANDBOX=0` because the image has no setuid
   sandbox helper yet.
 - It is advisory, outside the `CI` gate, until it has run green for a while.
 - The latency targets hold wherever Chrome itself can meet them. The suite
@@ -268,11 +268,11 @@ to it, the page's cursor and copied text).
   release, and the GoogleUpdater it starts swaps the new version into the app
   about a minute and a half after Chrome first runs, in the middle of the
   suites.
-- Locally: `OMB_CDP_CHROME=<chrome executable> pnpm exec vitest run
+- Locally: `FLUFFYBOT_CDP_CHROME=<chrome executable> pnpm exec vitest run
   server/browser/cdp/s4- server/browser/checklist.e2e server/browser/passkey-wall.e2e
   server/browser/viewers/viewers.e2e server/browser/viewers/stream-v2.e2e` (or
-  `OMB_CDP_E2E=1` for the installed Google Chrome). Without either the suites
-  skip. `OMB_CDP_TEST_TMP` moves the throwaway profiles.
+  `FLUFFYBOT_CDP_E2E=1` for the installed Google Chrome). Without either the suites
+  skip. `FLUFFYBOT_CDP_TEST_TMP` moves the throwaway profiles.
 - `pnpm bench:browser-stream` measures the panel's stream on the installed
   Google Chrome with this computer's display: frame and page sizes, input to
   photon, frame rate, bytes and CPU. It is not part of CI.
@@ -287,8 +287,10 @@ push can join, so nothing a merge does cancels it: a merge group is named by
 its own ref, and the nightly run and each manual run (the release branch's CI
 and the release lane among them) by their event and branch.
 
-`release.yml` ships only a commit whose code passed CI
-(`scripts/release-ci.mjs`, overlapping the platform builds). A run counts only
+A release ships only a commit whose code passed CI. `scripts/release-ci.mjs`
+is that gate, written for a release workflow to run while the platforms build.
+This repository has no release workflow yet: `prepare-release.yml` opens the
+version-bump PR and starts its CI, and nothing publishes. A run counts only
 when its `CI` gate passed and every platform's every vitest shard ran and
 passed. A scoped run (docs- or version-only, vitest skipped) is never proof,
 and neither is a partial one: a push to main or a merge group runs Linux's and
@@ -316,8 +318,7 @@ script re-runs the failed jobs once itself
 `actions: write` allows) and keeps waiting. Main's run is never re-run that
 way: a re-run joins main's concurrency group, where it would cancel the
 newest merge's waiting run and re-run main-only deploys from an older tree.
-The script starts CI in the lane instead. A manual release can skip the
-wait with `ship_without_ci`, for emergencies only.
+The script starts CI in the lane instead.
 
 ## Flaky tests and Windows timeouts
 
@@ -362,7 +363,7 @@ instead (Settings → Secrets and variables → Actions → Variables; anything 
   this repository, when the repository owner authored the PR and both pushed
   and started the run (`github.actor`, `github.triggering_actor`). Boat runs a
   public repository's job only for the users on its allow-list
-  (`boat ci public milind-soni on --users "milind-soni"`) and fails any
+  (`boat ci public <owner> on --users "<user>"`) and fails any
   other job at once (a teammate's PR got nine failed Boat jobs that way), so
   every other run stays on GitHub: forks, teammates, bots, re-runs by anyone
   else, the nightly run and manual runs (the release lane needs every
@@ -388,8 +389,8 @@ instead (Settings → Secrets and variables → Actions → Variables; anything 
   permission tests read files set to mode 000, the server starts Boat's
   Hermes in every test home, and Team Cloud turns run in boxes they never get
   on GitHub.
-- **Cost.** One Boat start per run, and the account's daily start limit is
-  shared with customers' Cloud computers: keep it to one job. The job takes
+- **Cost.** One Boat start per run, and it counts toward the account's daily
+  start limit: keep it to one job. The job takes
   about 25 minutes: 4 for setup and the checks, 21 for the lanes, whose
   slowest shard sets the time.
 - **Where to look.** `boat ci` (setup, problems, the last jobs), `boat ci job
@@ -415,11 +416,9 @@ per merge group, the main lane, and the same `CI` check name.
 
 GitHub offers the queue only to repositories an organization owns ("Pull
 request merge queues are available in any public repository owned by an
-organization", GitHub's docs, October 2026). `milind-soni/OpenMausBot` is
-owned by a user account, so the rule below appears only after the repository
-moves to an organization (such as `SupaMaus`). The move changes the URL the
-desktop updater reads (see Updater migration invariant in `releasing.md`), so
-it is the owner's decision. Then:
+organization", GitHub's docs, October 2026). In a repository a user account
+owns, the rule below appears only after the repository moves to an
+organization. Then:
 
 **Settings → Rules → Rulesets → `main-ci-gate` → Edit** (it targets the
 default branch):
@@ -447,7 +446,7 @@ default branch):
 The same rule through the API, keeping the ruleset's existing check:
 
 ```sh
-gh api -X PUT repos/<org>/OpenMausBot/rulesets/<main-ci-gate id> --input - <<'JSON'
+gh api -X PUT repos/<org>/<repo>/rulesets/<main-ci-gate id> --input - <<'JSON'
 {"rules": [
   {"type": "required_status_checks", "parameters": {"required_status_checks": [{"context": "CI", "integration_id": 15368}],
     "strict_required_status_checks_policy": false, "do_not_enforce_on_create": false}},
@@ -464,7 +463,7 @@ only the control-plane job and the broker deploy, because the merge group
 already tested that exact commit. To turn the queue off, remove the **Require
 merge queue** rule; nothing in the workflow needs to change.
 
-While the repository stays user-owned, the one setting that stops two green PRs
+While a repository is user-owned, the one setting that stops two green PRs
 from landing red together is **Require branches to be up to date before
 merging** on the same ruleset: a PR merges only after CI passed on it with
 main's newest commit in it. Every merge then makes the other open PRs update

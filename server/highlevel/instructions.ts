@@ -24,10 +24,10 @@ export const HIGHLEVEL_PROMPT =
 
 /** The failed-call text when the connection is signed out: the bot asks the person to reconnect and ends the turn. */
 export const HIGHLEVEL_SIGNED_OUT_TEXT =
-  "Dotbox note: HighLevel is signed out (its sign-in expired or was revoked), so this call did not run. " +
-  "Ask the person to reconnect HighLevel under Connected apps in Dotbox, then end this turn. Do not retry this call before they reconnect.";
+  "FluffyBot note: HighLevel is signed out (its sign-in expired or was revoked), so this call did not run. " +
+  "Ask the person to reconnect HighLevel under Connected apps in FluffyBot, then end this turn. Do not retry this call before they reconnect.";
 
 /** The failed-call text when no connection exists at all. */
 export const HIGHLEVEL_NOT_CONNECTED_TEXT =
-  "Dotbox note: HighLevel is not connected, so this call did not run. " +
-  "Ask the person to connect HighLevel under Connected apps in Dotbox, then end this turn.";
+  "FluffyBot note: HighLevel is not connected, so this call did not run. " +
+  "Ask the person to connect HighLevel under Connected apps in FluffyBot, then end this turn.";

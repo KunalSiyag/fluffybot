@@ -14,7 +14,7 @@ let now = 1_000_000;
 const clock = () => now;
 
 beforeEach(() => {
-  root = mkdtempSync(join(tmpdir(), "omb-secret-vault-"));
+  root = mkdtempSync(join(tmpdir(), "fluffybot-secret-vault-"));
   now = 1_000_000;
 });
 afterEach(() => rmSync(root, { recursive: true, force: true }));
@@ -138,6 +138,18 @@ posix("secret files", () => {
     vault.sweep([join(root, "workspaces", "atlas")], savedAt, exists);
     expect(existsSync(join(base, "thread-1"))).toBe(false);
     expect(vault.savedFor("card-1")).toBeNull();
+  });
+
+  it("sweeps the folder an earlier version saved secrets in, and removes it once empty", () => {
+    const vault = new SecretVault(clock);
+    const earlier = join(root, "workspaces", "atlas", ".openmausbot-secrets");
+    mkdirSync(join(earlier, "thread-1"), { recursive: true });
+    writeFileSync(join(earlier, "thread-1", "card-1"), "sk_earlier");
+    vault.sweep([join(root, "workspaces", "atlas")], () => now, (thread) => thread === "thread-1");
+    expect(readFileSync(join(earlier, "thread-1", "card-1"), "utf8")).toBe("sk_earlier");
+    now += SECRET_FILE_TTL_MS;
+    vault.sweep([join(root, "workspaces", "atlas")], () => now - SECRET_FILE_TTL_MS, (thread) => thread === "thread-1");
+    expect(existsSync(earlier)).toBe(false);
   });
 
   it("removes a link planted in the secrets folder without following it", () => {

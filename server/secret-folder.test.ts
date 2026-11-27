@@ -15,39 +15,39 @@ import { SECRET_FILE_REFUSAL, SECRET_FOLDER } from "./secret-folder.ts";
 import { excludedWorkspaceAuthPath } from "./workspace-backup-policy.ts";
 import { omittedFromWorkspaceBackup } from "./workspace-backup.ts";
 
-let data = "";
-let workspace = "";
-let secret = "";
+describe.each([SECRET_FOLDER, ".openmausbot-secrets"])("a bot's private secret files in %s", (folder) => {
+  let data = "";
+  let workspace = "";
+  let secret = "";
 
-beforeEach(() => {
-  data = mkdtempSync(join(tmpdir(), "omb-secret-folder-"));
-  workspace = join(data, "workspaces", "atlas");
-  mkdirSync(join(workspace, SECRET_FOLDER, "thread-1"), { recursive: true });
-  secret = join(workspace, SECRET_FOLDER, "thread-1", "card-1");
-  writeFileSync(secret, "sk_canary_secret");
-  writeFileSync(join(workspace, "notes.txt"), "plain notes");
-  writeFileSync(join(workspace, "index.html"), "<p>page</p>");
-});
-afterEach(() => rmSync(data, { recursive: true, force: true }));
+  beforeEach(() => {
+    data = mkdtempSync(join(tmpdir(), "fluffybot-secret-folder-"));
+    workspace = join(data, "workspaces", "atlas");
+    mkdirSync(join(workspace, folder, "thread-1"), { recursive: true });
+    secret = join(workspace, folder, "thread-1", "card-1");
+    writeFileSync(secret, "sk_canary_secret");
+    writeFileSync(join(workspace, "notes.txt"), "plain notes");
+    writeFileSync(join(workspace, "index.html"), "<p>page</p>");
+  });
+  afterEach(() => rmSync(data, { recursive: true, force: true }));
 
-describe("a bot's private secret files", () => {
   it("never go into a workspace backup, a move to a Cloud or into a team, or Cloud Files", async () => {
-    for (const path of [`workspaces/atlas/${SECRET_FOLDER}`, `workspaces/atlas/${SECRET_FOLDER}/thread-1/card-1`,
-      `workspaces/atlas--member-ab12/${SECRET_FOLDER}/t/c`, `vm-home/${SECRET_FOLDER}/t/c`, `vm-homes/0123456789abcdef/${SECRET_FOLDER}/t/c`]) {
+    for (const path of [`workspaces/atlas/${folder}`, `workspaces/atlas/${folder}/thread-1/card-1`,
+      `workspaces/atlas--member-ab12/${folder}/t/c`, `vm-home/${folder}/t/c`, `vm-homes/0123456789abcdef/${folder}/t/c`]) {
       expect(excludedWorkspaceAuthPath(path), path).toBe(true);
       expect(omittedFromWorkspaceBackup(path), path).toBe(true);
     }
     expect(excludedWorkspaceAuthPath("workspaces/atlas/notes.txt")).toBe(false);
     const moved = (await listBotFiles(data, ["atlas"])).map((file) => file.path);
     expect(moved).toContain("workspaces/atlas/notes.txt");
-    expect(moved.some((path) => path.includes(SECRET_FOLDER))).toBe(false);
-    expect(skipped(SECRET_FOLDER, true)).toBe(true);
+    expect(moved.some((path) => path.includes(folder))).toBe(false);
+    expect(skipped(folder, true)).toBe(true);
   });
 
   it("cannot be opened or listed through a chat link, which attach_file uses too", async () => {
     await expect(openMessageFile(pathToFileURL(secret).href, [workspace])).rejects.toMatchObject({ status: 403, message: SECRET_FILE_REFUSAL });
-    await expect(openMessageFile(`${SECRET_FOLDER}/thread-1/card-1`, [workspace])).rejects.toMatchObject({ status: 403 });
-    await expect(listMessageFolder(pathToFileURL(join(workspace, SECRET_FOLDER, "thread-1")).href, [workspace])).rejects.toMatchObject({ status: 403 });
+    await expect(openMessageFile(`${folder}/thread-1/card-1`, [workspace])).rejects.toMatchObject({ status: 403 });
+    await expect(listMessageFolder(pathToFileURL(join(workspace, folder, "thread-1")).href, [workspace])).rejects.toMatchObject({ status: 403 });
     const opened = await openMessageFile(pathToFileURL(join(workspace, "notes.txt")).href, [workspace]);
     await opened.handle.close();
   });

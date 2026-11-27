@@ -7,6 +7,7 @@ import { controlRefusal, type ControlState } from "./control-client.ts";
 import { HARNESS_CALL_BUDGET_MS } from "./harness-budget.ts";
 import { compileToolSchema } from "./mcp-schema-validator.ts";
 import { DESKTOP_MODE_OFF, DESKTOP_TOOL_NAMES, DESKTOP_TOOLS, desktopCommand, desktopResult } from "./desktop-tools.ts";
+import { sandboxCommand } from "./sandbox-commands.ts";
 
 const coordinate = { type: "integer", minimum: 0, maximum: 32767 };
 const tool = (name: string, description: string, properties: Record<string, unknown> = {}, required: string[] = []) =>
@@ -43,7 +44,7 @@ const scrollButtons: Record<string, number> = { up: 4, down: 5, left: 6, right: 
 const SETTLE_MS: Record<string, number> = { click: 300, move: 200, drag: 300, type_text: 300, key_press: 300, scroll: 300, open_url: 1500 };
 const CDP_UP = "curl -sf --max-time 2 http://127.0.0.1:9222/json/version >/dev/null";
 /** Chrome needs about 20 s on 2 vCPUs before its CDP port answers. */
-const ENSURE_BROWSER = `{ ${CDP_UP} || { dotbox-browser about:blank >/dev/null 2>&1; for i in $(seq 120); do ${CDP_UP} && break; sleep 0.5; done; }; }`;
+const ENSURE_BROWSER = `{ ${CDP_UP} || { ${sandboxCommand("browser")} about:blank >/dev/null 2>&1; for i in $(seq 120); do ${CDP_UP} && break; sleep 0.5; done; }; }`;
 const AGENT_BROWSER = "agent-browser --cdp 9222";
 const PAGE_SNAPSHOT = `${AGENT_BROWSER} snapshot -i -c`;
 const MAX_PAGE_TEXT = 60_000;
@@ -166,7 +167,7 @@ export async function cloudComputerRpc(
     signal: AbortSignal;
     /** The whole call, the gate's wait included, answers within this. */
     budgetMs?: number;
-    /** Dotbox: the person asked for desktop (accessibility-tree) control in this turn. */
+    /** FluffyBot: the person asked for desktop (accessibility-tree) control in this turn. */
     desktopMode?(): boolean;
   },
 ): Promise<{ tools: Array<(typeof CLOUD_COMPUTER_TOOLS)[number] | (typeof DESKTOP_TOOLS)[number]> } | CloudComputerResult> {

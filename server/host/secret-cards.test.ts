@@ -11,7 +11,7 @@ const dirs: string[] = [];
 afterEach(() => { for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true }); });
 
 function fixture(language?: string) {
-  const dataDir = mkdtempSync(join(tmpdir(), "omb-secret-cards-"));
+  const dataDir = mkdtempSync(join(tmpdir(), "fluffybot-secret-cards-"));
   dirs.push(dataDir);
   const lines: Message[] = [];
   let ids = 0;
@@ -44,8 +44,8 @@ describe("the card a bot asks for a key or secret with", () => {
     expect(cards.requestCredential(bot, "ledger-main", { credentialId: "xaiApiKey" }).status).toBe(201);
     expect(cards.requestCredential(bot, "ledger-main", { label: "Stripe-Testschlüssel", reason: "Für Testzahlungen.", delivery: "file" }).status).toBe(201);
     expect(lines.map((line) => line.text)).toEqual([
-      "Gib xAI API key sicher in Dotbox auf deinem Telefon oder Computer ein. Es wird nie in den Chat übernommen.",
-      "Gib Stripe-Testschlüssel sicher in Dotbox auf deinem Telefon oder Computer ein. Es wird nie in den Chat übernommen.",
+      "Gib xAI API key sicher in FluffyBot auf deinem Telefon oder Computer ein. Es wird nie in den Chat übernommen.",
+      "Gib Stripe-Testschlüssel sicher in FluffyBot auf deinem Telefon oder Computer ein. Es wird nie in den Chat übernommen.",
     ]);
     expect(lines[0]!.secret!.description).toBe("Used by the built-in Grok provider. Ledger kann es verwenden, aber nie auslesen.");
     expect(lines[1]!.secret!.description)
@@ -55,7 +55,7 @@ describe("the card a bot asks for a key or secret with", () => {
   it("asks in English where no language is known", () => {
     const { cards, lines, bot } = fixture();
     cards.requestCredential(bot, "ledger-main", { label: "Notion token", reason: "For Notion's MCP server.", delivery: "ref" });
-    expect(lines[0]!.text).toBe("Securely provide the Notion token from Dotbox on your phone or computer. It is never added to chat.");
-    expect(lines[0]!.secret!.description).toBe("For Notion's MCP server. Ledger gets a one-use reference for Dotbox's own tools and never sees it.");
+    expect(lines[0]!.text).toBe("Securely provide the Notion token from FluffyBot on your phone or computer. It is never added to chat.");
+    expect(lines[0]!.secret!.description).toBe("For Notion's MCP server. Ledger gets a one-use reference for FluffyBot's own tools and never sees it.");
   });
 });

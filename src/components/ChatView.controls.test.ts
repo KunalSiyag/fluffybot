@@ -93,7 +93,7 @@ describe("the header's right side", () => {
 
   it("keeps the computer and ⋯ in a remote client's Simple header, whose settings panel has no room for them", () => {
     fixture.advanced = false;
-    window.ogb = { remoteClient: { active: true } } as NonNullable<Window["ogb"]>;
+    window.fluffybot = { remoteClient: { active: true } } as NonNullable<Window["fluffybot"]>;
     try {
       const { markup } = header();
       expect(markup).not.toContain("data-test-model-control");
@@ -102,7 +102,7 @@ describe("the header's right side", () => {
       const more = fixture.menus.find((menu) => menu.ariaLabel === "More")!;
       expect(more.items.map((item) => item.key)).toEqual(["find", "new-thread", "copy", "download"]);
     } finally {
-      delete window.ogb;
+      delete window.fluffybot;
       fixture.advanced = true;
     }
   });
@@ -159,13 +159,13 @@ describe("the Simple header", () => {
       for (const gone of ["data-chathead-role", "data-background-activity", "data-chathead-back", 'data-testid="chat-more"']) {
         expect(simple, gone).not.toContain(gone);
       }
-      window.ogb = { remoteClient: { active: true } } as NonNullable<Window["ogb"]>;
+      window.fluffybot = { remoteClient: { active: true } } as NonNullable<Window["fluffybot"]>;
       try {
         const remote = renderToStaticMarkup(createElement(ChatView, { bot: busyElsewhere }));
         expect(remote).not.toContain("data-chathead-elsewhere");
         expect(remote).toContain("data-background-activity");
       } finally {
-        delete window.ogb;
+        delete window.fluffybot;
       }
     } finally {
       fixture.advanced = true;
@@ -246,8 +246,12 @@ describe("header name", () => {
         const start = markup.indexOf("data-chathead-pill");
         return markup.slice(start, markup.indexOf("data-chathead-status", start));
       };
+      const withoutMascot = (markup: string) => markup.replace(/<svg class="fluffy"[\s\S]*?<\/svg>/g, "<svg/>");
+      const mascotSize = (markup: string) => /<svg class="fluffy" width="(\d+)" height="(\d+)"/.exec(markup)?.slice(1);
       expect(pillOf(busyMarkup)).not.toContain("animate-status-pulse");
-      expect(pillOf(busyMarkup)).toBe(pillOf(idleMarkup));
+      expect(withoutMascot(pillOf(busyMarkup))).toBe(withoutMascot(pillOf(idleMarkup)));
+      expect(mascotSize(pillOf(busyMarkup))).toEqual(mascotSize(pillOf(idleMarkup)));
+      expect(mascotSize(pillOf(busyMarkup))).toBeDefined();
       expect(busyMarkup).toMatch(/<span role="status" class="sr-only" data-chathead-status="true">Working…<\/span>/);
       expect(idleMarkup).toMatch(/<span role="status" class="sr-only" data-chathead-status="true"><\/span>/);
       expect(busyMarkup).toContain(advanced ? 'title="Stop this turn"' : 'aria-label="Stop this turn"');
@@ -361,25 +365,25 @@ describe("thread control placement", () => {
   it("offers trusted modes in the composer without requiring a Full bot default", () => {
     const fullBot = { ...bot, busy: false, approvalMode: "full" as const };
     expect(renderToStaticMarkup(createElement(ChatView, { bot: fullBot }))).not.toContain("Use bot’s Full access for this thread");
-    window.ogb = { approvals: { setMode: vi.fn() } } as unknown as NonNullable<Window["ogb"]>;
+    window.fluffybot = { approvals: { setMode: vi.fn() } } as unknown as NonNullable<Window["fluffybot"]>;
     expect(renderToStaticMarkup(createElement(ChatView, { bot: fullBot }))).not.toContain("Use bot’s Full access for this thread");
     renderToStaticMarkup(createElement(ChatView, { bot }));
     expect(fixture.approval?.trustedModesAvailable).toBe(true);
     fixture.approval!.onSelect("custom");
     expect(fixture.dispatch).toHaveBeenLastCalledWith({ type: "updateTask", botId: "bot", threadId: "selected", patch: { approvalMode: "custom" } });
-    delete window.ogb;
+    delete window.fluffybot;
   });
 
   it("applies Full access from the composer at once, with or without the desktop bridge", () => {
     for (const bridge of [false, true]) {
-      if (bridge) window.ogb = { approvals: { setMode: vi.fn() } } as unknown as NonNullable<Window["ogb"]>;
+      if (bridge) window.fluffybot = { approvals: { setMode: vi.fn() } } as unknown as NonNullable<Window["fluffybot"]>;
       fixture.dispatch.mockClear();
       const markup = renderToStaticMarkup(createElement(ChatView, { bot }));
       expect(fixture.approval?.trustedModesAvailable).toBe(bridge);
       fixture.approval!.onSelect("full");
       expect(fixture.dispatch).toHaveBeenCalledExactlyOnceWith({ type: "updateTask", botId: "bot", threadId: "selected", patch: { approvalMode: "full" } });
       expect(markup).not.toContain('role="alertdialog"');
-      delete window.ogb;
+      delete window.fluffybot;
     }
     fixture.dispatch.mockClear();
     renderToStaticMarkup(createElement(ChatView, { bot }));
@@ -409,7 +413,7 @@ describe("thread control placement", () => {
   });
   it("sends a Codex usage limit to the account's Codex usage page, not Retry", () => {
     const codex = { instanceId: "codex", driverKind: "codex", displayName: "Codex", snapshot: { state: "available", authenticated: true } } as unknown as InstanceInfo;
-    const limit = `${CODEX_USAGE_LIMIT_REACHED} This is OpenAI's limit, not your MausBot plan. It resets at 5:23 PM (UTC).`;
+    const limit = `${CODEX_USAGE_LIMIT_REACHED} This is OpenAI's limit, not your FluffyBot plan. It resets at 5:23 PM (UTC).`;
     const markup = renderToStaticMarkup(createElement(FailedTurnRow, { tool: failedTurnTool(limit), engine: codex, onRetry: () => {} }));
     expect(markup).toContain(limit.replaceAll("'", "&#x27;"));
     expect(markup).toContain(`href="${CODEX_USAGE_URL}"`);
@@ -536,29 +540,29 @@ describe("thread control placement", () => {
   it("offers the matching macOS Settings and relaunch actions only for a named CUA permission failure", () => {
     fixture.platform = "darwin";
     fixture.localMessage = "Screen Recording required";
-    window.ogb = { platform: "darwin", permOpenSettings: vi.fn(), relaunch: vi.fn() } as unknown as NonNullable<Window["ogb"]>;
+    window.fluffybot = { platform: "darwin", permOpenSettings: vi.fn(), relaunch: vi.fn() } as unknown as NonNullable<Window["fluffybot"]>;
     const screen = renderToStaticMarkup(createElement(ErrorRow, {
-      message: "Dotbox can't use this computer yet — embedded host failed: Screen Recording required. Relaunch Dotbox after granting any missing macOS permission.",
+      message: "FluffyBot can't use this computer yet — embedded host failed: Screen Recording required. Relaunch FluffyBot after granting any missing macOS permission.",
     }));
     expect(screen).toContain("Open Screen Recording Settings");
-    expect(screen).toContain("Relaunch Dotbox");
+    expect(screen).toContain("Relaunch FluffyBot");
     expect(screen).not.toContain("Open Accessibility Settings");
     fixture.localMessage = "Accessibility required";
     const accessibility = renderToStaticMarkup(createElement(ErrorRow, {
-      message: "Dotbox can't use this computer yet — Accessibility required",
+      message: "FluffyBot can't use this computer yet — Accessibility required",
     }));
     expect(accessibility).toContain("Open Accessibility Settings");
     expect(accessibility).not.toContain("Open Screen Recording Settings");
     expect(renderToStaticMarkup(createElement(ErrorRow, {
-      message: "Dotbox can't use this computer yet — Screen Recording required",
+      message: "FluffyBot can't use this computer yet — Screen Recording required",
     }))).not.toContain("Open Screen Recording Settings");
     expect(renderToStaticMarkup(createElement(ErrorRow, { message: "Network timeout" }))).not.toContain("Open Screen Recording Settings");
     fixture.localReasonCode = "remote-server";
-    expect(renderToStaticMarkup(createElement(ErrorRow, { message: "Dotbox can't use this computer yet — Screen Recording required" }))).not.toContain("Open Screen Recording Settings");
+    expect(renderToStaticMarkup(createElement(ErrorRow, { message: "FluffyBot can't use this computer yet — Screen Recording required" }))).not.toContain("Open Screen Recording Settings");
     fixture.localReasonCode = "cua-driver-unavailable";
     fixture.platform = "other";
     fixture.localMessage = "";
-    delete window.ogb;
+    delete window.fluffybot;
   });
   it.each([
     "شغّل الاختبارات\nThen run typecheck\nوبعدها ارفع الفرع",
@@ -614,11 +618,11 @@ describe("thread control placement", () => {
   });
 
   it("keeps both controls hidden for remote clients", () => {
-    window.ogb = { remoteClient: { active: true } } as NonNullable<Window["ogb"]>;
+    window.fluffybot = { remoteClient: { active: true } } as NonNullable<Window["fluffybot"]>;
     const markup = renderToStaticMarkup(createElement(ChatView, { bot }));
     expect(markup).not.toContain("data-test-model-control");
     expect(markup).not.toContain("data-test-approval-control");
-    delete window.ogb;
+    delete window.fluffybot;
   });
 
   it.each([true, false])("pins a place per conversation from the composer only in Advanced (advanced: %s)", (advanced) => {

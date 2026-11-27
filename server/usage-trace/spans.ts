@@ -31,7 +31,7 @@ export interface ToolSpan {
   endedAt?: number;
   status: TraceStatus;
   error?: string;
-  timedBy: "engine" | "omb";
+  timedBy: "engine" | "fluffybot";
 }
 
 export type SpanRecord = StepSpan | ToolSpan;
@@ -145,6 +145,7 @@ export async function readSpans(dataDir: string, days: Iterable<string>, turns: 
       try {
         const value: unknown = JSON.parse(line);
         if (!isSpan(value) || !turns.has(`${value.threadId}:${value.turnId}`)) continue;
+        if (value.kind === "tool" && value.timedBy !== "engine") value.timedBy = "fluffybot";
         latest.delete(value.id);
         latest.set(value.id, value);
       } catch {

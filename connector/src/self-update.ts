@@ -4,21 +4,23 @@
 // settles the outcome with one atomic rename in the state volume, so they can never both win.
 import { randomUUID } from "node:crypto";
 
+import { currentEnvName, ENV_PREFIX } from "./brand.generated.ts";
 import type { ContainerInfo, ContainerSpec, Docker } from "./docker.ts";
 import { errorText, type Log } from "./log.ts";
 import type { ConnectorIdentity, Job, JobReply } from "./protocol.ts";
 import { LABELS, NAMES } from "./settings.ts";
 import type { SelfUpdateRecord, StateStore } from "./state.ts";
+import { LEGACY_CONNECTOR_ENV_PREFIX } from "./legacy-names.generated.ts";
 
 export const SELF_UPDATE_DEADLINE_MS = 3 * 60_000;
-const INSTANCE_ENV = "MAUSBOT_INSTANCE";
-const IMAGE_ENV = "MAUSBOT_CONNECTOR_IMAGE";
+const INSTANCE_ENV = "FLUFFYBOT_INSTANCE";
+const IMAGE_ENV = "FLUFFYBOT_CONNECTOR_IMAGE";
 
 export interface SelfUpdateDeps {
   docker: Docker;
   state: StateStore;
   log: Log;
-  /** This connector's MAUSBOT_INSTANCE, also its container's instance label. */
+  /** This connector's FLUFFYBOT_INSTANCE, also its container's instance label. */
   instance: string;
   identity: () => ConnectorIdentity;
   now?: () => number;
@@ -35,17 +37,37 @@ export async function ownContainer(docker: Docker, instance: string): Promise<Co
 
 const HOST_CONFIG_KEYS = ["Binds", "Mounts", "NetworkMode", "RestartPolicy", "SecurityOpt", "CapAdd", "CapDrop", "ReadonlyRootfs", "Tmpfs", "Init", "LogConfig"] as const;
 
+/** Each of the connector's own settings under its current name and its earlier one: the Admin may pick an image that
+ * reads only the earlier names. */
+function connectorSettings(entries: readonly (readonly [string, string])[]): string[] {
+  const out = new Map<string, string>();
+  for (const [name, value] of entries) out.set(name, value);
+  for (const [name, value] of entries) {
+    if (!name.startsWith(ENV_PREFIX)) continue;
+    const earlier = LEGACY_CONNECTOR_ENV_PREFIX + name.slice(ENV_PREFIX.length);
+    if (!out.has(earlier)) out.set(earlier, value);
+  }
+  return [...out].map(([name, value]) => `${name}=${value}`);
+}
+
 /**
- * The same container as `current`, on `image`, with a new instance id. Only the connector's own MAUSBOT_ settings carry
- * over: the rest of an inspected environment is the old image's own ENV, which the new image sets for itself.
+ * The same container as `current`, on `image`, with a new instance id. Only the connector's own settings (under any name
+ * they have had) carry over: the rest of an inspected environment is the old image's own ENV, which the new image sets
+ * for itself.
  */
 export function successorSpec(current: ContainerInfo, image: string, instance: string): ContainerSpec {
-  const env = (current.Config.Env ?? []).filter((entry) => entry.startsWith("MAUSBOT_") && !entry.startsWith(`${INSTANCE_ENV}=`) && !entry.startsWith(`${IMAGE_ENV}=`));
+  const carried = (current.Config.Env ?? []).flatMap((entry): [string, string][] => {
+    const at = entry.indexOf("=");
+    const name = at < 0 ? entry : entry.slice(0, at);
+    const now = currentEnvName(name);
+    return now === undefined || now === INSTANCE_ENV || now === IMAGE_ENV ? [] : [[name, at < 0 ? "" : entry.slice(at + 1)]];
+  });
+  const env = connectorSettings([...carried, [INSTANCE_ENV, instance], [IMAGE_ENV, image]]);
   const hostConfig: Record<string, unknown> = {};
   for (const key of HOST_CONFIG_KEYS) if (current.HostConfig[key] !== undefined && current.HostConfig[key] !== null) hostConfig[key] = current.HostConfig[key];
   return {
     Image: image,
-    Env: [...env, `${INSTANCE_ENV}=${instance}`, `${IMAGE_ENV}=${image}`],
+    Env: env,
     ...(current.Config.Cmd ? { Cmd: current.Config.Cmd } : {}),
     Labels: { ...current.Config.Labels, [LABELS.instance]: instance, [LABELS.role]: "connector" },
     HostConfig: hostConfig as ContainerSpec["HostConfig"],
@@ -111,7 +133,7 @@ export class SelfUpdater {
     await docker.removeContainer(NAMES.connectorNext).catch(() => {});
     state.clearSelfUpdateOutcome();
     agent.resume();
-    return this.fail(job, `The new connector did not connect to MausBot within ${Math.round((this.deps.deadlineMs ?? SELF_UPDATE_DEADLINE_MS) / 60_000)} minutes; kept this one.`);
+    return this.fail(job, `The new connector did not connect to FluffyBot within ${Math.round((this.deps.deadlineMs ?? SELF_UPDATE_DEADLINE_MS) / 60_000)} minutes; kept this one.`);
   }
 
   private async awaitOutcome(record: SelfUpdateRecord): Promise<"confirmed" | "aborted"> {

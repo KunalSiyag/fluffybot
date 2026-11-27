@@ -1,20 +1,49 @@
-// The sidecar's own state directory, never the harness's ~/.openmausbot.
+// The sidecar's own state directory, never the harness's ~/.fluffybot.
 import { randomUUID } from "node:crypto";
 import {
   chmodSync,
   closeSync,
   fsyncSync,
+  lstatSync,
   mkdirSync,
   openSync,
   renameSync,
+  symlinkSync,
   unlinkSync,
   writeFileSync,
 } from "node:fs";
 import { homedir } from "node:os";
-import { join } from "node:path";
+import { basename, dirname, join } from "node:path";
+import { LEGACY_COMPANION_DIR_NAMES } from "./legacy-names.generated.ts";
 
-/** OMB_COMPANION_DIR isolates a test rig from a real paired fleet. */
-export const DATA_DIR = process.env.OMB_COMPANION_DIR ?? join(homedir(), ".openmausbot-companion");
+const DIR_NAME = ".fluffybot-companion";
+/** FLUFFYBOT_COMPANION_DIR isolates a test rig from a real paired fleet. */
+export const DATA_DIR = process.env.FLUFFYBOT_COMPANION_DIR ?? join(homedir(), DIR_NAME);
+
+/**
+ * Moves the folder an earlier version kept the paired phones in to `dataDir` when that has the folder's own name and
+ * does not exist yet, leaving a link at the old path. Call it before anything reads DATA_DIR.
+ */
+export function adoptLegacyDataDir(dataDir = DATA_DIR): void {
+  if (basename(dataDir) !== DIR_NAME) return;
+  try {
+    lstatSync(dataDir);
+    return;
+  } catch {}
+  for (const name of LEGACY_COMPANION_DIR_NAMES) {
+    const legacy = join(dirname(dataDir), name);
+    try {
+      if (!lstatSync(legacy).isDirectory()) continue;
+      renameSync(legacy, dataDir);
+    } catch {
+      continue;
+    }
+    try {
+      symlinkSync(process.platform === "win32" ? dataDir : basename(dataDir), legacy, process.platform === "win32" ? "junction" : undefined);
+    } catch {}
+    return;
+  }
+}
 
 /** The paired fleet's hashes are an offline target, and the 0755/0644 defaults
  * would publish which phones someone owns to every account on the machine. */

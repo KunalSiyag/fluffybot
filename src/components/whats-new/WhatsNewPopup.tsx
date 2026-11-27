@@ -1,9 +1,7 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { ArrowLeft, ArrowRight, Check, X } from "lucide-react";
-import cloudHomeDark from "@/assets/whats-new/cloud-home-dark.webp";
-import cloudHomeLight from "@/assets/whats-new/cloud-home-light.webp";
+import { MascotAvatar } from "@/components/Avatar";
 import { cn } from "@/lib/cn";
-import { useColorScheme } from "@/lib/color-scheme";
 import { t } from "@/lib/i18n";
 import { newCloudUrl, startTeamUrl, type WhatsNewAction, type WhatsNewSlide, type WhatsNewView } from "@/lib/whats-new";
 import type { LocaleKey } from "@/locales";
@@ -25,14 +23,12 @@ const titleId = (slide: WhatsNewSlide) => `whats-new-${slide}-title`;
 const controls = (popup: Element | null) => [...(popup?.querySelectorAll<HTMLElement>("button:not([disabled])") ?? [])].filter(button => !button.closest("[inert]"));
 
 /** A slide's picture, at least half as tall as it is wide; the new Cloud's grows into the room the taller Team slide leaves,
- * showing more of the page, centered once all of it fits. */
+ * with the mascot in its middle. */
 function Picture({ slide, active }: { slide: WhatsNewSlide; active: boolean }) {
-  const scheme = useColorScheme();
   return <div data-whats-new-picture={slide} className="relative aspect-[2/1] shrink-0 grow overflow-hidden bg-ink/[0.035] [@media(max-height:600px)]:hidden">
     {slide === "pro"
-      ? <div className="absolute inset-0 flex flex-col items-center px-[4%] pt-3.5">
-        <img src={scheme === "dark" ? cloudHomeDark : cloudHomeLight} alt={t("whatsNew.cloud.pictureAlt")} width={1120} height={762} decoding="async" draggable={false}
-          className="my-auto w-full max-w-none select-none" />
+      ? <div className="absolute inset-0 grid place-items-center">
+        <MascotAvatar color="chrome" state="happy" size={132} animated={active} trackPointer={false} />
       </div>
       : <TeamPicture active={active} />}
   </div>;
@@ -93,11 +89,11 @@ export function WhatsNewPopup({ view, report, onBuy, onDone }: {
   const actions = (of: WhatsNewSlide): ReactNode => of === "pro"
     ? <>
       <button type="button" className={cn(PRIMARY, "ui-button-lg")} onClick={() => buy("pro")}>{t("cloudBuy.card.get", { plan: view.plans.pro?.name ?? "Pro" })}</button>
-      <LinkButton url={newCloudUrl(view.staging)} label={t("whatsNew.cloud.see")} className={cn(QUIET, "ui-button-lg gap-1.5")} onOpened={() => end("see_cloud")} />
+      <LinkButton url={newCloudUrl(view.site)} label={t("whatsNew.cloud.see")} className={cn(QUIET, "ui-button-lg gap-1.5")} onOpened={() => end("see_cloud")} />
     </>
     : view.audience === "own"
       ? <button type="button" className={cn(PRIMARY, "ui-button-lg")} onClick={() => buy("team")}>{t("whatsNew.team.start")}</button>
-      : <LinkButton url={startTeamUrl(view.staging)} label={t("whatsNew.team.start")} className={cn(PRIMARY, "ui-button-lg gap-1.5")} onOpened={() => end("start_team")} />;
+      : <LinkButton url={startTeamUrl(view.site)} label={t("whatsNew.team.start")} className={cn(PRIMARY, "ui-button-lg gap-1.5")} onOpened={() => end("start_team")} />;
 
   return <div className="ui-scrim fixed inset-0 z-50 flex items-center justify-center p-4 sm:p-6" onMouseDown={event => { if (event.target === event.currentTarget) end("close"); }}>
     <div role="dialog" aria-modal="true" aria-labelledby={titleId(slide)} data-whats-new={slide} tabIndex={-1}

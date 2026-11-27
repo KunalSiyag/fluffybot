@@ -1,12 +1,13 @@
 import { memo, useEffect, useRef, useState } from "react";
 import { ActivityIndicator, Animated, Easing, Image, Pressable, StyleSheet, Text, View } from "react-native";
 import { attachmentUrl, authHeaders } from "../api";
-import { Mascot } from "../components/Avatar";
 import { tap } from "../components/Buttons";
 import { Icon } from "../components/Icon";
 import { phrase, type LiveStatus, type Thought } from "../live";
-import { Markdown } from "../markdown/Markdown";
+import { fileBaseName, useFileOpener, type MessageFile } from "../files";
+import { FileLinkContext, Markdown } from "../markdown/Markdown";
 import type { AttachedRef } from "../markdown/parse";
+import { FluffyAnimated, FluffyStill } from "../mascot/Fluffy";
 import { colors, fonts } from "../theme";
 import { useBot } from "../store";
 import type { Bot, Message, Session } from "../types";
@@ -37,20 +38,38 @@ function AuthImage({ session, path, size }: { session: Session; path: string; si
   );
 }
 
-function FileChip({ name }: { name: string }) {
+function FileChip({ name, opening, onPress }: { name: string; opening: boolean; onPress: () => void }) {
   return (
-    <View style={rowStyles.fileChip}>
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={`Open ${name}`}
+      onPress={() => { tap(); onPress(); }}
+      style={({ pressed }) => [rowStyles.fileChip, pressed && { backgroundColor: colors.pressed }]}
+    >
       <Icon name="document-outline" size={18} color={colors.secondary} />
       <Text style={rowStyles.fileName} numberOfLines={1}>{name}</Text>
-    </View>
+      {opening ? <ActivityIndicator size="small" color={colors.muted} /> : <Icon name="share-outline" size={16} color={colors.muted} />}
+    </Pressable>
   );
+}
+
+function TappableImage({ session, path, size, onPress }: { session: Session; path: string; size: number; onPress: () => void }) {
+  return (
+    <Pressable accessibilityRole="button" accessibilityLabel="Open image" onPress={() => { tap(); onPress(); }}>
+      <AuthImage session={session} path={path} size={size} />
+    </Pressable>
+  );
+}
+
+function FileError({ text }: { text: string }) {
+  return text ? <Text style={rowStyles.fileError}>{text}</Text> : null;
 }
 
 export function SpeakerLabel({ speaker }: { speaker: Speaker }) {
   const bot = useBot(speaker.botId);
   return (
     <View style={rowStyles.speaker}>
-      <Mascot color={bot?.color ?? speaker.color} body={bot?.mascotBody} faceColor={bot?.mascotFaceColor} size={20} />
+      <FluffyStill color={bot?.color ?? speaker.color} faceColor={bot?.mascotFaceColor} size={20} />
       <Text style={rowStyles.speakerName} numberOfLines={1}>{bot?.name ?? speaker.name}</Text>
     </View>
   );
@@ -84,13 +103,16 @@ export function GoalCard({ message }: { message: Message }) {
   );
 }
 
-export const UserBubble = memo(function UserBubble({ session, text, attached, pending, senderName }: { session: Session; text: string; attached: AttachedRef[]; pending?: boolean; senderName?: string }) {
+export const UserBubble = memo(function UserBubble({ session, threadId, messageId, text, attached, pending, senderName }: { session: Session; threadId: string; messageId: string; text: string; attached: AttachedRef[]; pending?: boolean; senderName?: string }) {
+  const files = useFileOpener(session);
+  const target = (path: string, name: string): MessageFile => ({ threadId, messageId, path, name });
   return (
     <View style={rowStyles.userRow}>
       {!!senderName && <Text style={rowStyles.senderName}>{senderName}</Text>}
       {attached.map((file) => (file.kind === "image"
-        ? <AuthImage key={file.path} session={session} path={file.path} size={220} />
-        : <FileChip key={file.path} name={file.name} />))}
+        ? <TappableImage key={file.path} session={session} path={file.path} size={220} onPress={() => void files.open(target(file.path, file.name || fileBaseName(file.path)))} />
+        : <FileChip key={file.path} name={file.name} opening={files.opening === file.path} onPress={() => void files.open(target(file.path, file.name))} />))}
+      <FileError text={files.error} />
       {!!text && (
         <View style={[rowStyles.userBubble, pending && { opacity: 0.6 }]}>
           <Text selectable style={rowStyles.userText}>{text}</Text>
@@ -100,20 +122,27 @@ export const UserBubble = memo(function UserBubble({ session, text, attached, pe
   );
 });
 
-export const BotBubble = memo(function BotBubble({ session, message }: { session: Session; message: Message }) {
+export const BotBubble = memo(function BotBubble({ session, threadId, message }: { session: Session; threadId: string; message: Message }) {
+  const opener = useFileOpener(session);
   const images = (message.attachments ?? []).filter((attachment) => attachment.kind === "image");
   const files = (message.attachments ?? []).filter((attachment) => attachment.kind !== "image");
+  const open = (path: string, name?: string, mime?: string) =>
+    void opener.open({ threadId, messageId: message.id, path, name: name || fileBaseName(path), mime });
   return (
     <View style={rowStyles.botRow}>
-      {images.map((image) => <AuthImage key={image.path} session={session} path={image.path} size={260} />)}
+      {images.map((image) => <TappableImage key={image.path} session={session} path={image.path} size={260} onPress={() => open(image.path, image.name, image.mime)} />)}
       {!!message.text?.trim() && (
         <View style={rowStyles.botBubble}>
-          <Markdown text={message.text} />
+          <FileLinkContext.Provider value={(path) => open(path)}>
+            <Markdown text={message.text} />
+          </FileLinkContext.Provider>
         </View>
       )}
-      {files.map((file) => (
-        <FileChip key={file.path} name={("name" in file && file.name) || file.path.split("/").pop() || "file"} />
-      ))}
+      {files.map((file) => {
+        const name = ("name" in file && file.name) || fileBaseName(file.path) || "file";
+        return <FileChip key={file.path} name={name} opening={opener.opening === file.path} onPress={() => open(file.path, name, file.mime)} />;
+      })}
+      <FileError text={opener.error} />
     </View>
   );
 });
@@ -242,23 +271,14 @@ function clock(ms: number): string {
 
 export function WorkingLine({ bot, status, startedAt, waking }: { bot: Bot; status: LiveStatus | null; startedAt: number | undefined; waking: string | null }) {
   const [now, setNow] = useState(Date.now());
-  const pulse = useRef(new Animated.Value(0)).current;
   useEffect(() => {
     const timer = setInterval(() => setNow(Date.now()), 1000);
-    const loop = Animated.loop(Animated.sequence([
-      Animated.timing(pulse, { toValue: 1, duration: 700, useNativeDriver: true }),
-      Animated.timing(pulse, { toValue: 0, duration: 700, useNativeDriver: true }),
-    ]));
-    loop.start();
-    return () => { clearInterval(timer); loop.stop(); };
-  }, [pulse]);
-  const scale = pulse.interpolate({ inputRange: [0, 1], outputRange: [0.92, 1.06] });
+    return () => clearInterval(timer);
+  }, []);
   const words = waking ?? phrase(status);
   return (
     <View style={rowStyles.working}>
-      <Animated.View style={{ transform: [{ scale }] }}>
-        <Mascot color={bot.color} body={bot.mascotBody} faceColor={bot.mascotFaceColor} size={26} />
-      </Animated.View>
+      <FluffyAnimated color={bot.color} faceColor={bot.mascotFaceColor} size={34} mood={status?.activity === "thinking" ? "thinking" : "working"} accessibilityLabel={`${bot.name} is working`} />
       <Text style={rowStyles.workingText} numberOfLines={1}>
         <Text style={rowStyles.workingLead}>Working</Text>
         {startedAt ? <Text style={rowStyles.workingClock}>{`  ${clock(now - startedAt)}`}</Text> : null}
@@ -272,7 +292,7 @@ const rowStyles = StyleSheet.create({
   speaker: { flexDirection: "row", alignItems: "center", gap: 7, marginBottom: -4, marginLeft: 4 },
   speakerName: { color: colors.secondary, fontSize: 13.5, fontWeight: "600" },
   senderName: { color: colors.muted, fontSize: 12.5, marginRight: 6 },
-  goal: { backgroundColor: colors.surface, borderRadius: 20, padding: 14, gap: 6, marginRight: 18, borderWidth: StyleSheet.hairlineWidth, borderColor: "#ffffff1a" },
+  goal: { backgroundColor: colors.surface, borderRadius: 20, padding: 14, gap: 6, marginRight: 18, borderWidth: StyleSheet.hairlineWidth, borderColor: colors.edge },
   goalHead: { flexDirection: "row", alignItems: "center", gap: 8 },
   goalTitle: { flex: 1, color: colors.text, fontSize: 15.5, fontWeight: "600" },
   goalTurns: { color: colors.muted, fontSize: 13 },
@@ -286,13 +306,14 @@ const rowStyles = StyleSheet.create({
   cursor: { width: 9, height: 9, borderRadius: 5, backgroundColor: colors.secondary, marginTop: 6 },
   imageFallback: { borderRadius: 18, backgroundColor: colors.surface, alignItems: "center", justifyContent: "center" },
   fileChip: { flexDirection: "row", alignItems: "center", gap: 8, backgroundColor: colors.surface, borderRadius: 14, paddingHorizontal: 12, paddingVertical: 10, maxWidth: 260 },
+  fileError: { color: colors.danger, fontSize: 13, lineHeight: 18 },
   fileName: { color: colors.text, fontSize: 15, flexShrink: 1 },
   thought: { paddingHorizontal: 6, paddingVertical: 4, gap: 6 },
   thoughtHead: { flexDirection: "row", alignItems: "center", gap: 8 },
   thoughtTitle: { color: colors.muted, fontSize: 15, fontWeight: "500" },
   thoughtSnippet: { color: colors.faint, fontSize: 14, lineHeight: 20, marginLeft: 26 },
   thoughtBody: { color: colors.muted, fontSize: 14.5, lineHeight: 21, marginLeft: 26, borderLeftWidth: 2, borderLeftColor: colors.border, paddingLeft: 10 },
-  work: { backgroundColor: "#1d1d1d", borderRadius: 18, borderWidth: StyleSheet.hairlineWidth, borderColor: "#ffffff12", overflow: "hidden", marginRight: 18 },
+  work: { backgroundColor: colors.code, borderRadius: 18, borderWidth: StyleSheet.hairlineWidth, borderColor: colors.edge, overflow: "hidden", marginRight: 18 },
   workHead: { flexDirection: "row", alignItems: "center", gap: 10, paddingHorizontal: 14, paddingVertical: 12 },
   workTitle: { flex: 1, color: colors.secondary, fontSize: 15 },
   steps: { paddingHorizontal: 14, paddingBottom: 10, gap: 2 },
@@ -300,7 +321,7 @@ const rowStyles = StyleSheet.create({
   stepTitle: { flex: 1, color: colors.muted, fontSize: 14.5, fontFamily: undefined },
   stepDetail: { color: colors.muted, fontFamily: fonts.mono, fontSize: 12.5, lineHeight: 18, backgroundColor: colors.code, borderRadius: 10, padding: 10, marginBottom: 6 },
   notice: { flexDirection: "row", gap: 8, alignItems: "flex-start", paddingHorizontal: 6, paddingVertical: 4 },
-  noticeError: { backgroundColor: "#3a1f22", borderRadius: 14, padding: 12 },
+  noticeError: { backgroundColor: colors.dangerSoft, borderRadius: 14, padding: 12 },
   noticeText: { flex: 1, color: colors.muted, fontSize: 14.5, lineHeight: 20 },
   divider: { flexDirection: "row", alignItems: "center", gap: 10, paddingVertical: 6 },
   dividerLine: { flex: 1, height: StyleSheet.hairlineWidth, backgroundColor: colors.border },

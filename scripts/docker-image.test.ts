@@ -53,8 +53,9 @@ afterEach(() => {
 });
 
 describe("container images", () => {
-  it("keeps the self-hosted server the default target, and Cloud home a target of the same file", () => {
-    expect(all.at(-1)!.name).toBe("server");
+  it("builds the FluffyBot image by default, on the self-hosted server, and keeps Cloud home a target of the same file", () => {
+    expect(all.at(-1)!.name).toBe("fluffybot");
+    expect(all.at(-1)!.from).toBe("server");
     expect(all.find(s => s.name === "cloud-home")!.from).toBe("runtime");
     expect(all.find(s => s.name === "server")!.from).toBe("runtime");
     // the build arg docker-compose.yml passes keeps its name and empty default
@@ -109,7 +110,7 @@ describe("container images", () => {
     expect(home.filter(step => step.args.includes("--from=build")).map(step => step.args)).toEqual([
       "/src/dist-native/duckdb/linux-x64 ./duckdb", "/src/dist-server ./dist-server", "/src/dist ./dist", "/src/skills ./skills",
     ].map(path => `--from=build ${path}`));
-    expect(chain("server").filter(step => step.args.includes("--from=build")).every(step => step.args.startsWith("--from=build --chown=maus:maus "))).toBe(true);
+    expect(chain("server").filter(step => step.args.includes("--from=build")).every(step => step.args.startsWith("--from=build --chown=fluffy:fluffy "))).toBe(true);
   });
 
   it("installs the pinned Grok in Cloud home only, beneath the engines and the app, from a home the same step removes", () => {
@@ -136,7 +137,7 @@ describe("container images", () => {
     const cache = new RegExp(/cache = re\.compile\(r"(.*)"\)/.exec(scan)![1]);
     const removed = shipped().flatMap(step => [...step.args.matchAll(/\brm -rf ([^;&|]+)/g)].flatMap(match => match[1].trim().split(/\s+/)));
     const throwaway = [...new Set(removed.filter(path => path.startsWith("/tmp/")))].sort();
-    expect(throwaway).toEqual(["/tmp/grok-install", "/tmp/node-compile-cache", "/tmp/npm-cache", "/tmp/omb-build-home"]);
+    expect(throwaway).toEqual(["/tmp/fluffybot-build-home", "/tmp/grok-install", "/tmp/node-compile-cache", "/tmp/npm-cache"]);
     for (const path of throwaway) expect(cache.test(`${path.slice(1)}/leftover`), path).toBe(true);
     expect(scan).toContain('grok = files["usr/local/bin/grok"]');
   });
@@ -144,7 +145,9 @@ describe("container images", () => {
   it("keeps each image's runtime contract", () => {
     const last = (steps: Step[], op: string) => steps.filter(step => step.op === op).at(-1)?.args;
     const server = chain("server");
-    expect(last(server, "USER")).toBe("maus");
+    expect(last(server, "USER")).toBe("fluffy");
+    expect(last(server, "ENTRYPOINT")).toBe('["/usr/local/bin/fluffybot-entrypoint"]');
+    expect(last(chain("fluffybot"), "ENTRYPOINT")).toBe('["/usr/local/bin/fluffybot-entrypoint"]');
     expect(last(server, "VOLUME")).toBe('["/data"]');
     expect(last(server, "CMD")).toBe('["node", "dist-server/server-launcher.js"]');
     expect(last(server, "HEALTHCHECK")).toContain("http://127.0.0.1:8799/api/health");
@@ -154,23 +157,49 @@ describe("container images", () => {
     expect(last(home, "EXPOSE")).toBe("8080");
     expect(last(home, "CMD")).toBe('["node", "/app/dist-server/cloud-home-start.js"]');
     expect(last(home, "HEALTHCHECK")).toContain("http://127.0.0.1:8080/api/health");
-    expect(last(chain("runtime"), "ENV")).toMatch(/^AGENT_BROWSER_EXECUTABLE_PATH=\/opt\/openmausbot-browser\/chrome .*NODE_ENV=production$/);
+    expect(last(chain("runtime"), "ENV")).toMatch(/^AGENT_BROWSER_EXECUTABLE_PATH=\/opt\/fluffybot-browser\/chrome .*NODE_ENV=production$/);
+  });
+
+  it("keeps the uid and gid 1001 its user had as maus, so a volume an older image wrote stays the user's", () => {
+    const user = chain("runtime").find(step => step.op === "RUN" && step.args.includes("useradd"))!.args;
+    expect(user).toContain("groupadd --gid 1001 fluffy");
+    expect(user).toContain("useradd --uid 1001 --gid 1001 --create-home --home-dir /data --shell /bin/bash fluffy");
+  });
+
+  it("moves the data folder an older image left on the volume before the program starts, and leaves a link behind", () => {
+    if (process.platform === "win32") return;
+    const volume = mkdtempSync(join(tmpdir(), "fluffybot-entrypoint-"));
+    temporaryDirectories.push(volume);
+    mkdirSync(join(volume, ".openmausbot", "dotbox"), { recursive: true });
+    writeFileSync(join(volume, ".openmausbot", "store.json"), "kept");
+    writeFileSync(join(volume, ".openmausbot", "dotbox", "adapter-token"), "token");
+    const run = (env: Record<string, string>) => spawnSync("sh", [join(import.meta.dirname, "../deploy/fluffybot/entrypoint.sh"), "sh", "-c", "cat \"$FLUFFYBOT_DATA_DIR/fluffybot/adapter-token\" 2>/dev/null; echo started"], {
+      encoding: "utf8", env: { PATH: process.env.PATH ?? "/usr/bin:/bin", HOME: volume, ...env },
+    });
+    const first = run({ FLUFFYBOT_DATA_DIR: join(volume, ".fluffybot") });
+    expect(first.stdout).toBe("tokenstarted\n");
+    expect(readFileSync(join(volume, ".fluffybot", "store.json"), "utf8")).toBe("kept");
+    expect(readFileSync(join(volume, ".openmausbot", "store.json"), "utf8")).toBe("kept");
+    expect(readdirSync(join(volume, ".fluffybot")).sort()).toEqual(["dotbox", "fluffybot", "store.json"]);
+    // Run again, and with only the earlier name of the setting: nothing more moves.
+    expect(run({ OMB_DATA_DIR: join(volume, ".fluffybot") }).stdout).toBe("started\n");
+    expect(readdirSync(volume).sort()).toEqual([".fluffybot", ".openmausbot"]);
   });
 
   it("hands the Cloud home's server every setting the image's ENV gives it", () => {
     // The root supervisor passes the server an allow-listed environment; a setting the image sets but the list drops is
-    // lost silently (OMB_DUCKDB_DIR was: the server then found neither the 1Password SDK nor DuckDB in /app/duckdb).
+    // lost silently (FLUFFYBOT_DUCKDB_DIR was: the server then found neither the 1Password SDK nor DuckDB in /app/duckdb).
     const image: Record<string, string> = {};
     for (const step of chain("cloud-home").filter(step => step.op === "ENV")) {
       for (const [, name, value] of step.args.matchAll(/(?:^|\s)([A-Z][A-Z0-9_]*)=(\S*)/g)) image[name] = value;
     }
-    expect(image.OMB_DUCKDB_DIR).toBe("/app/duckdb");
-    const contract = { OMB_CLOUD_ROLE: "home", OMB_CLOUD_MACHINE_ID: "3f9c2a4e-8b1d-4c6e-9a7f-2d5e8c1b0a93", OMB_CLOUD_ADMIN_URL: "https://cloud.example.test",
-      OMB_PUBLIC_URL: "https://omb-u-1a2b3c4d5e6f.fly.dev", OMB_CLOUD_BOOTSTRAP_SECRET: "S".repeat(43) };
+    expect(image.FLUFFYBOT_DUCKDB_DIR).toBe("/app/duckdb");
+    const contract = { FLUFFYBOT_CLOUD_ROLE: "home", FLUFFYBOT_CLOUD_MACHINE_ID: "3f9c2a4e-8b1d-4c6e-9a7f-2d5e8c1b0a93", FLUFFYBOT_CLOUD_ADMIN_URL: "https://cloud.example.test",
+      FLUFFYBOT_PUBLIC_URL: "https://fluffybot-u-1a2b3c4d5e6f.fly.dev", FLUFFYBOT_CLOUD_BOOTSTRAP_SECRET: "S".repeat(43) };
     const { server } = cloudHomeChildEnvironments(cloudHomeConfiguration(contract)!, { ...image, ...contract }, "/data");
     // The launcher sets HOME, the ports and the data folder itself; everything else must come through unchanged.
     for (const name of Object.keys(image)) expect(server, name).toHaveProperty(name);
-    expect(server.OMB_DUCKDB_DIR).toBe("/app/duckdb");
+    expect(server.FLUFFYBOT_DUCKDB_DIR).toBe("/app/duckdb");
   });
 
   it("never runs a build step with HOME on the volume, so nothing lands in what a fresh volume starts with", () => {
@@ -190,7 +219,7 @@ describe("container images", () => {
     expect(end).toBeGreaterThan(start);
     const prune = args.slice(start, end);
     const run = (target: string, elf = true) => {
-      const root = mkdtempSync(join(tmpdir(), "omb-agent-browser-"));
+      const root = mkdtempSync(join(tmpdir(), "fluffybot-agent-browser-"));
       temporaryDirectories.push(root);
       const bin = join(root, "lib/node_modules/agent-browser/bin");
       mkdirSync(bin, { recursive: true });
@@ -213,7 +242,7 @@ describe("container images", () => {
 
   it("builds Cloud home from the same Dockerfile in CI, with its own layer cache", () => {
     const smoke = workflow.jobs["build-and-smoke"].steps.map((step: { run?: string }) => step.run ?? "").join("\n");
-    expect(smoke).toContain("docker build --target cloud-home --build-arg CLOUD_HOME_ENGINES= -t omb-cloud-home:ci .");
+    expect(smoke).toContain("docker build --target cloud-home --build-arg CLOUD_HOME_ENGINES= -t fluffybot-cloud-home:ci .");
     const steps = workflow.jobs.publish.steps as { id?: string; uses?: string; with?: Record<string, string> }[];
     const server = steps.find(step => step.uses?.startsWith("docker/build-push-action@") && step.id !== "home")!;
     const home = steps.find(step => step.id === "home")!;
@@ -247,7 +276,7 @@ describe("container images", () => {
   it.skipIf(!jq)("resolves the current Chrome and engine releases, and keys on the date when a lookup fails", () => {
     const keys = (workflow.jobs.publish.steps as { id?: string; run?: string; env?: Record<string, string> }[]).find(step => step.id === "keys")!;
     const resolve = (ok: boolean) => {
-      const root = mkdtempSync(join(tmpdir(), "omb-docker-keys-"));
+      const root = mkdtempSync(join(tmpdir(), "fluffybot-docker-keys-"));
       temporaryDirectories.push(root);
       const fake = (name: string, body: string) => writeFileSync(join(root, name), `#!/bin/sh\n${ok ? body : "exit 1"}\n`, { mode: 0o755 });
       fake("curl", `echo '{"channels":{"Stable":{"version":"154.0.8037.92","downloads":{}}}}'`);
@@ -270,10 +299,10 @@ describe("container images", () => {
   });
 
   // An init collects browser processes whose parents exit, and Chrome gets the
-  // shared memory Dotbox's desktop containers give it.
+  // shared memory FluffyBot's desktop containers give it.
   it("runs every compose service of the server image with an init and Chrome's shared memory", () => {
     for (const file of ["../compose.yaml", "../deploy/docker-compose.yml", "../deploy/podman/compose.yaml"]) {
-      const service = parse(readFileSync(new URL(file, import.meta.url), "utf8")).services.omb;
+      const service = parse(readFileSync(new URL(file, import.meta.url), "utf8")).services.fluffybot;
       expect(service.init, file).toBe(true);
       expect(service.shm_size, file).toBe("512m");
     }

@@ -213,7 +213,7 @@ export function ProviderSignIn({ session, instance, onSignedIn }: ProviderSignIn
   }, [stage, method, session, instanceId, succeed]);
 
   if (!method) {
-    return <Text style={styles.muted}>Sign in to this engine on the computer running Dotbox.</Text>;
+    return <Text style={styles.muted}>Sign in to this engine on the computer running FluffyBot.</Text>;
   }
 
   const flow = stage.kind === "waiting" ? stage.flow : null;

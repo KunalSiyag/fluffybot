@@ -6,6 +6,7 @@ import { tap } from "../../components/Buttons";
 import { Icon } from "../../components/Icon";
 import { listStyles, Note, SectionLabel } from "../../components/List";
 import { errorText, isAdmin, useApp, useSession } from "../../store";
+import { PLAIN_NAMES, storageKey } from "../../stored-keys";
 import { colors } from "../../theme";
 import type { Session } from "../../types";
 
@@ -82,7 +83,7 @@ export function confirm(title: string, message: string, action: string): Promise
   });
 }
 
-const TIME_ZONE_AUTO_KEY = "dotbox.tz-auto";
+const TIME_ZONE_AUTO_KEY = storageKey(PLAIN_NAMES.timeZoneAuto);
 
 export async function readTimeZoneAuto(): Promise<boolean> {
   try {

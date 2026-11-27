@@ -1,5 +1,6 @@
 // The connector's one connection to the Admin: outbound, held open, re-opened with backoff. Jobs arrive on it and
 // their replies go back on it, again on each new connection until the Admin acknowledges them.
+import { currentEnvName } from "./brand.generated.ts";
 import { errorText, type Log } from "./log.ts";
 import { CLOSE_REPLACED, CLOSE_UNAUTHORIZED, CONNECT_PATH, HEARTBEAT_INTERVAL_MS, checkJob, type Heartbeat, type Job, type JobAck, type JobReply } from "./protocol.ts";
 import type { StatusRecord } from "./state.ts";
@@ -125,7 +126,7 @@ export class Agent {
     try {
       this.socket!.send(text);
     } catch (error) {
-      this.options.log(`could not send to MausBot: ${errorText(error)}`);
+      this.options.log(`could not send to FluffyBot: ${errorText(error)}`);
     }
   }
 
@@ -135,7 +136,7 @@ export class Agent {
     try {
       socket = (this.options.socket ?? nodeSocket)(connectUrl(this.options.admin), { authorization: `Bearer ${this.options.token}` });
     } catch (error) {
-      this.options.log(`could not open the connection to MausBot: ${errorText(error)}`);
+      this.options.log(`could not open the connection to FluffyBot: ${errorText(error)}`);
       this.scheduleRetry(backoffMs(this.attempt++, this.random()));
       return;
     }
@@ -144,7 +145,7 @@ export class Agent {
       if (this.socket !== socket) return;
       this.openedAt = this.now();
       this.options.status?.({ connected: true, unauthorized: false, lastConnectedAt: this.openedAt, lastError: null });
-      this.options.log("connected to MausBot");
+      this.options.log("connected to FluffyBot");
       for (const { text } of this.unacked.values()) socket.send(text);
       this.startBeat();
       this.onConnected?.();
@@ -160,13 +161,13 @@ export class Agent {
       this.stopBeat();
       if (lasted >= STABLE_MS) this.attempt = 0;
       if (event.code === CLOSE_UNAUTHORIZED) {
-        this.options.status?.({ connected: false, unauthorized: true, lastError: "MausBot no longer knows this server" });
-        this.options.log("MausBot no longer knows this server; run the install command again with a new code to connect it");
+        this.options.status?.({ connected: false, unauthorized: true, lastError: "FluffyBot no longer knows this server" });
+        this.options.log("FluffyBot no longer knows this server; run the install command again with a new code to connect it");
         this.scheduleRetry(UNAUTHORIZED_RETRY_MS);
         return;
       }
-      this.options.status?.({ connected: false, lastError: wasOpen ? `the connection closed (${event.code})` : "MausBot could not be reached" });
-      if (wasOpen) this.options.log(`the connection to MausBot closed (${event.code}${event.reason ? `: ${event.reason}` : ""})`);
+      this.options.status?.({ connected: false, lastError: wasOpen ? `the connection closed (${event.code})` : "FluffyBot could not be reached" });
+      if (wasOpen) this.options.log(`the connection to FluffyBot closed (${event.code}${event.reason ? `: ${event.reason}` : ""})`);
       this.scheduleRetry(event.code === CLOSE_REPLACED ? REPLACED_RETRY_MS : backoffMs(this.attempt++, this.random()));
     };
   }
@@ -205,21 +206,21 @@ export class Agent {
   private received(data: unknown): void {
     const text = typeof data === "string" ? data : Buffer.isBuffer(data) ? data.toString("utf8") : data instanceof ArrayBuffer ? Buffer.from(data).toString("utf8") : null;
     if (text === null || text.length > MAX_MESSAGE_BYTES) {
-      this.options.log("ignored a message from MausBot that is not a job");
+      this.options.log("ignored a message from FluffyBot that is not a job");
       return;
     }
     let message: unknown;
     try {
       message = JSON.parse(text);
     } catch {
-      this.options.log("ignored a message from MausBot that is not JSON");
+      this.options.log("ignored a message from FluffyBot that is not JSON");
       return;
     }
     if (isAck(message)) {
       this.unacked.delete(message.ack);
       return;
     }
-    const checked = checkJob(message);
+    const checked = checkJob(message, currentEnvName);
     if (!checked.ok) {
       if (checked.id) this.reply({ id: checked.id, ok: false, error: { code: checked.code, message: checked.message } });
       else this.options.log(`ignored a job without a valid id: ${checked.message}`);

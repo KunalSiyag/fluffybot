@@ -9,11 +9,18 @@ const flat = (value: unknown) => JSON.stringify(value);
 describe("redactSecrets", () => {
   it("omits private MCP descriptors even when a credential uses an ordinary header name", () => {
     const descriptor = JSON.stringify({ url: "https://example.test/mcp", headers: { "x-tenant": "private-synthetic-value" } });
+    const record = `FLUFFYBOT_REMOTE_MCP_CONFIG_${"0".repeat(64)}`;
+    const logged = redactSecrets({ params: { mcpServers: [{ env: [{ name: "FLUFFYBOT_GATE_UPSTREAM", value: descriptor }] }] }, env: { FLUFFYBOT_REMOTE_MCP_SERVER: descriptor, [record]: JSON.stringify({ FLUFFYBOT_REMOTE_MCP_SERVER: descriptor }) } });
+    expect(flat(logged)).not.toContain("private-synthetic-value");
+    expect(flat(logged)).toContain("FLUFFYBOT_GATE_UPSTREAM");
+    expect(flat(logged)).toContain(record);
+  });
+  it("omits private MCP descriptors under the names earlier versions gave them", () => {
+    const descriptor = JSON.stringify({ url: "https://example.test/mcp", headers: { "x-tenant": "private-synthetic-value" } });
     const record = `OMB_REMOTE_MCP_CONFIG_${"0".repeat(64)}`;
-    const logged = redactSecrets({ params: { mcpServers: [{ env: [{ name: "OMB_GATE_UPSTREAM", value: descriptor }] }] }, env: { OMB_REMOTE_MCP_SERVER: descriptor, [record]: JSON.stringify({ OMB_REMOTE_MCP_SERVER: descriptor }) } });
+    const logged = redactSecrets({ env: [{ name: "OMB_GATE_UPSTREAM", value: descriptor }], more: { omb_remote_mcp_server: descriptor, [record]: descriptor } });
     expect(flat(logged)).not.toContain("private-synthetic-value");
     expect(flat(logged)).toContain("OMB_GATE_UPSTREAM");
-    expect(flat(logged)).toContain(record);
   });
   it("masks the tokens in an ACP session/new, keeping the shape", () => {
     const sessionNew = {
@@ -28,8 +35,8 @@ describe("redactSecrets", () => {
             command: "/usr/bin/node",
             args: ["/app/agents-proxy.js"],
             env: [
-              { name: "OMB_BOT_ID", value: "bot-123" },
-              { name: "OMB_COMMS_TOKEN", value: "s3cret-comms-token-value" },
+              { name: "FLUFFYBOT_BOT_ID", value: "bot-123" },
+              { name: "FLUFFYBOT_COMMS_TOKEN", value: "s3cret-comms-token-value" },
             ],
           },
           {
@@ -37,8 +44,8 @@ describe("redactSecrets", () => {
             command: "/usr/bin/node",
             args: ["/app/computer-proxy.js"],
             env: [
-              { name: "OGB_BOX_ID", value: "boat-9" },
-              { name: "OGB_BOX_TOKEN", value: "box_live_abcdefghijklmnop" },
+              { name: "FLUFFYBOT_BOX_ID", value: "boat-9" },
+              { name: "FLUFFYBOT_BOX_TOKEN", value: "box_live_abcdefghijklmnop" },
             ],
           },
         ],
@@ -50,8 +57,8 @@ describe("redactSecrets", () => {
     expect(out).not.toContain("s3cret-comms-token-value");
     expect(out).not.toContain("box_live_abcdefghijklmnop");
     expect(out).toContain("session/new");
-    expect(out).toContain("OMB_COMMS_TOKEN");
-    expect(out).toContain("OGB_BOX_TOKEN");
+    expect(out).toContain("FLUFFYBOT_COMMS_TOKEN");
+    expect(out).toContain("FLUFFYBOT_BOX_TOKEN");
     expect(out).toContain("bot-123");
     expect(out).toContain("boat-9");
     expect(out).toContain("/app/agents-proxy.js");
@@ -66,7 +73,7 @@ describe("redactSecrets", () => {
           url: "https://app.composio.dev/tool_router/v3/trs_test/mcp",
           headers: { "x-api-key": "ak_live_supersecret" },
         },
-        computer: { env: { ELECTRON_RUN_AS_NODE: "1", OGB_BOX_TOKEN: "box_live_zzz" } },
+        computer: { env: { ELECTRON_RUN_AS_NODE: "1", FLUFFYBOT_BOX_TOKEN: "box_live_zzz" } },
       },
     };
 
@@ -230,7 +237,7 @@ describe("redactSecretsInText", () => {
 
   it("masks an assignment to any name ending in KEY, whatever the value looks like", () => {
     expect(redactSecretsInText(`OPENAI_API_KEY=sk-${"a".repeat(20)} pnpm test`)).toBe("OPENAI_API_KEY=«redacted 23 chars» pnpm test");
-    expect(redactSecretsInText("X_KEY=value pnpm control:omb doctor")).toBe("X_KEY=«redacted 5 chars» pnpm control:omb doctor");
+    expect(redactSecretsInText("X_KEY=value pnpm control:fluffybot doctor")).toBe("X_KEY=«redacted 5 chars» pnpm control:fluffybot doctor");
     expect(redactSecretsInText("export xai-key='abc.def'")).toBe("export xai-key='«redacted 7 chars»'");
   });
 
@@ -279,7 +286,7 @@ describe("redactSecretsInText", () => {
   it("is idempotent for structurally identified credentials", () => {
     const input = {
       apiKey: "abcdefgh12345678",
-      env: [{ name: "OMB_COMMS_TOKEN", value: "abcdefghijklmnop" }],
+      env: [{ name: "FLUFFYBOT_COMMS_TOKEN", value: "abcdefghijklmnop" }],
     };
     const once = redactSecrets(input);
 

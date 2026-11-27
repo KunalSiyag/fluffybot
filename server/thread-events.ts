@@ -2,6 +2,7 @@ import { closeSync, fstatSync, openSync, readSync, type Stats } from "node:fs";
 import { join } from "node:path";
 import type { RuntimeEvent } from "./contracts.ts";
 import type { InspectorEntry, InspectorPage, NativeRecord } from "../shared/inspector.ts";
+import { isTurnRecovery } from "../shared/turn-recovery.ts";
 
 export type { InspectorEntry, InspectorPage, NativeRecord } from "../shared/inspector.ts";
 
@@ -216,7 +217,7 @@ export function isRuntimeEvent(value: unknown): value is RuntimeEvent {
     case "thread.token-usage.updated":
       return typeof value.input === "number" && typeof value.output === "number";
     case "runtime.notice":
-      return typeof value.message === "string";
+      return typeof value.message === "string" && (value.recovery === undefined || isTurnRecovery(value.recovery));
     case "runtime.error":
       return typeof value.message === "string" &&
         (value.setup === undefined || typeof value.setup === "boolean") &&

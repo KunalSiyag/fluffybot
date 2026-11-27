@@ -1,15 +1,17 @@
-appId: com.dotbox.app
-productName: Dotbox
-artifactName: Dotbox-${version}-${arch}.${ext}
+appId: com.fluffybot.app
+productName: FluffyBot
+copyright: Copyright © 2026 The FluffyBot authors
+artifactName: FluffyBot-${version}-${arch}.${ext}
 
-# The scheme stays openmausbot: the server builds pairing links with it (server/cli-pairing.ts).
+# Links are written as fluffybot://; the earlier schemes stay registered so links already in people's chats,
+# bookmarks and other programs still open.
 protocols:
-  - name: Dotbox package install
-    schemes: [openmausbot]
+  - name: FluffyBot link
+    schemes: [fluffybot, dotbox, openmausbot]
 
-# No publish feed: Dotbox has no update server, and pointing electron-updater at the upstream's
-# GitHub releases would "update" a Dotbox install into OpenMausBot. Auto-update defaults off since
-# the rebrand; it stays off until Dotbox ships its own releases.
+# No publish feed: FluffyBot has no update server, and pointing electron-updater at the upstream's
+# GitHub releases would "update" a FluffyBot install into the upstream's app. Auto-update defaults off
+# since the rebrand; it stays off until FluffyBot ships its own releases.
 
 directories:
   buildResources: build
@@ -30,7 +32,8 @@ files:
   - "!electron/resources/speech-helper"
   - "!electron/resources/speech-helper.swift"
   - "!electron/resources/speech-helper-Info.plist"
-  - "!electron/resources/OpenMausBot Speech.app/**"
+  - "!electron/resources/FluffyBot Speech.app/**"
+  - "!electron/resources/Dotbox Speech.app/**"
   # The Teach a skill recorder is gone, but a machine that once ran
   # `pnpm build:recorder` may still hold its helper build; never ship it.
   - "!electron/resources/recorder-helper"
@@ -49,7 +52,7 @@ extraResources:
   - from: NOTICE
     to: licenses/OpenMausBot-NOTICE.txt
   # cloudflared is distributed under Apache-2.0 as a separate executable.
-  # OpenMausBot itself uses the same full license text; ship another named
+  # FluffyBot itself uses the same full license text; ship another named
   # copy so the third-party executable's terms remain unambiguous.
   - from: LICENSE
     to: licenses/cloudflared-LICENSE.txt
@@ -103,8 +106,8 @@ mac:
   entitlementsInherit: build/entitlements.mac.plist
   # the dictation helper is a signed background app — Windows and Linux never see it
   extraResources:
-    - from: electron/resources/OpenMausBot Speech.app
-      to: OpenMausBot Speech.app
+    - from: electron/resources/FluffyBot Speech.app
+      to: FluffyBot Speech.app
     # CUA must live outside ASAR. prepare-cua stages the signed executable and
     # a self-contained JS/native SDK bundle selected for macOS arm64.
     # ${arch} resolves per built arch — each bundle carries its own natives
@@ -124,10 +127,10 @@ mac:
     - from: dist-native/duckdb/darwin-${arch}/node_modules
       to: duckdb/node_modules
   extendInfo:
-    NSMicrophoneUsageDescription: OpenMausBot uses the microphone for voice dictation into the composer.
-    NSSpeechRecognitionUsageDescription: OpenMausBot transcribes your voice on-device to type messages for you.
-    NSAccessibilityUsageDescription: OpenMausBot uses Accessibility when you let a bot control this Mac.
-    NSScreenCaptureUsageDescription: OpenMausBot uses Screen Recording so bots can see this Mac before acting.
+    NSMicrophoneUsageDescription: FluffyBot uses the microphone for voice dictation into the composer.
+    NSSpeechRecognitionUsageDescription: FluffyBot transcribes your voice on-device to type messages for you.
+    NSAccessibilityUsageDescription: FluffyBot uses Accessibility when you let a bot control this Mac.
+    NSScreenCaptureUsageDescription: FluffyBot uses Screen Recording so bots can see this Mac before acting.
   # Notarization runs manually after the build (notarytool + staple),
   # mirroring the BlueyLite ship_release.sh flow.
   notarize: false
@@ -137,7 +140,7 @@ dmg:
   # ${arch} is load-bearing: without it the x64 dmg silently overwrites
   # the arm64 one when both arches build (this section overrides both the
   # top-level and mac-level artifactName, so it must carry the arch itself)
-  artifactName: OpenMausBot-${version}-${arch}.dmg
+  artifactName: FluffyBot-${version}-${arch}.dmg
   # x/y are icon centres in points. electron-builder 26.15.3 sizes the window
   # from build/background.png and ignores dmg.window whenever a background is set.
   iconSize: 112
@@ -174,7 +177,7 @@ win:
   # No signing config yet (would go under win.signtoolOptions or
   # win.azureSignOptions — eb 26 nests it, there is no top-level
   # win.certificateFile). The installer is unsigned, so SmartScreen shows
-  # "unknown publisher" on first run (README says so). verifyUpdateCodeSignature
+  # "unknown publisher" on first run. verifyUpdateCodeSignature
   # defaults true, but electron-updater skips the check when app-update.yml
   # carries no publisherName — so auto-update still works today. Do NOT set
   # publisherName without actually signing, or every update is rejected as
@@ -184,15 +187,13 @@ win:
 nsis:
   oneClick: true
   perMachine: false
-  shortcutName: OpenMausBot
-  # Versioned, like the .dmg. The README's /latest/download/ button needs a
-  # STABLE filename, so ship a second copy named OpenMausBot-setup.exe on the
-  # release — the same trick as OpenMausBot.dmg beside OpenMausBot-${version}.dmg.
-  artifactName: OpenMausBot-${version}-setup.${ext}
+  shortcutName: FluffyBot
+  # Versioned, like the .dmg.
+  artifactName: FluffyBot-${version}-setup.${ext}
 
 linux:
-  # AppImage only: the deb's trust machinery (build/linux-after-install.sh, the AppArmor profile)
-  # hardcodes /opt/OpenMausBot and must be renamed before a Dotbox deb can ship.
+  # AppImage only. The deb's scripts (build/linux-after-*.sh, the AppArmor profile) target /opt/FluffyBot but
+  # have not been through a deb build and install.
   target:
     - target: AppImage
       arch: x64
@@ -200,11 +201,11 @@ linux:
   # lone 1024px PNG is not indexed by GNOME's hicolor theme on Ubuntu 24.04.
   icon: build/icon.svg
   category: Utility
-  executableName: dotbox
+  executableName: fluffybot
   synopsis: Your agent, with its own computer
   description: Your agent, with its own computer — running on GMI Cloud.
   maintainer: Kunal Siyag <kunalsiyag@rediffmail.com>
-  vendor: Dotbox
+  vendor: FluffyBot
   syncDesktopName: true
   # The reviewed x64 CLI runtime is staged before packaging and remains
   # outside ASAR so executable modes and adjacent sidecars are preserved.
@@ -217,11 +218,11 @@ linux:
       to: browser-engine
     - from: dist-native/duckdb/linux-x64/node_modules
       to: duckdb/node_modules
-    - from: build/linux-openmausbot-browser.apparmor
-      to: openmausbot-browser.apparmor
+    - from: build/linux-fluffybot-browser.apparmor
+      to: fluffybot-browser.apparmor
   desktop:
     entry:
-      Name: Dotbox
+      Name: FluffyBot
       Comment: Your agent, with its own computer
       Keywords: AI;Agents;Chat;Productivity;
 

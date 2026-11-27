@@ -9,11 +9,14 @@ import en from "./en.json";
 import { locales } from "./index";
 
 const RETIRED: ReadonlyArray<readonly [string, RegExp, string]> = [
-  ["OMB Cloud", /OMB Cloud/i, "Dotbox Cloud"],
-  ["OpenMausBot Cloud", /OpenMausBot Cloud/i, "Dotbox Cloud"],
-  ["MausBot Pro", /MausBot Pro\b/, "Dotbox Cloud"],
-  // \b before "_" fails, so environment names such as OMB_PUBLIC_IPV4 pass.
-  ["OMB", /\bOMB\b/, "Dotbox"],
+  ["OMB Cloud", /OMB Cloud/i, "FluffyBot Cloud"],
+  ["OpenMausBot Cloud", /OpenMausBot Cloud/i, "FluffyBot Cloud"],
+  ["Dotbox Cloud", /Dotbox Cloud/i, "FluffyBot Cloud"],
+  ["MausBot Pro", /MausBot Pro\b/, "FluffyBot Cloud"],
+  // \b before "_" fails, so environment names such as FLUFFYBOT_PUBLIC_IPV4 pass.
+  ["OMB", /\bOMB\b(?!-WORKSPACE-1)/, "FluffyBot"],
+  ["Dotbox", /\bDotbox\b/, "FluffyBot"],
+  ["OpenMausBot", /\b(?:Open)?MausBot\b/, "FluffyBot"],
   ["Cloud box", /Cloud box/i, "cloud desktop"],
   ["Hosted desktop", /Hosted desktop/i, "cloud desktop"],
   ["Cloud VM", /Cloud VM/i, "cloud desktop"],
@@ -57,9 +60,10 @@ const isSource = (name: string) => /\.(?:ts|tsx|mjs|cjs|js)$/.test(name) && !/\.
 const ALLOWED: ReadonlyArray<{ file: string; snippet?: string; why: string }> = [
   { file: "shared/credential-request.ts", snippet: "when Boat is selected", why: "the card that asks for a person's own Boat key" },
   { file: "server/boat-create-idempotency.ts", snippet: "unnamed Boat", why: "own-key repair: boat.dev's own name for a machine" },
-  { file: "src/lib/boat-offer.ts", snippet: "MausBot introduced me", why: "the email a person sends Boat to claim its credit" },
-  { file: "server/workspace-backup.ts", snippet: "OMB-WORKSPACE-1", why: "a backup file's format marker" },
-  { file: "electron/company-backups.mjs", snippet: "OMB-WORKSPACE-1", why: "a backup file's format marker" },
+  { file: "src/lib/boat-offer.ts", snippet: "FluffyBot introduced me", why: "the email a person sends Boat to claim its credit" },
+  { file: "shared/legacy-names.ts", why: "the names the product had before, which it still reads" },
+  { file: "electron/legacy-names.generated.mjs", why: "the desktop's copy of shared/legacy-names.ts" },
+  { file: "server/browser-engine-release.ts", snippet: "github.com/milind-soni/OpenMausBot/releases/", why: "the sha256-pinned browser download, from the upstream's release" },
 ];
 
 function* sources(dir: string): Generator<string> {
@@ -103,7 +107,7 @@ const allows = (entry: (typeof ALLOWED)[number], finding: { file: string; text: 
   entry.file === finding.file && (entry.snippet === undefined || finding.text.includes(entry.snippet));
 
 describe("one name per thing", () => {
-  it("English copy uses Dotbox Cloud, the Cloud, Cloud desktop, This computer and Plan page", () => {
+  it("English copy uses FluffyBot Cloud, the Cloud, Cloud desktop, This computer and Plan page", () => {
     const offending = Object.entries(en as Record<string, string>)
       .filter(([key]) => !PENDING_KEY_PREFIXES.some((prefix) => key.startsWith(prefix)) && !Object.hasOwn(EN_ALLOWED, key))
       // English keys are UI copy, so lower-case "boat" counts too.
@@ -111,13 +115,13 @@ describe("one name per thing", () => {
     expect(offending).toEqual([]);
   });
 
-  const productNames = RETIRED.filter(([, , use]) => use === "Dotbox Cloud");
-  it("translations never show OMB, T3 or an old name for Dotbox Cloud, keep its name as it is, and say Boat only where the English does", () => {
+  const productNames = RETIRED.filter(([, , use]) => use === "FluffyBot Cloud");
+  it("translations never show an old product name, T3 or an old name for FluffyBot Cloud, keep its name as it is, and say Boat only where the English does", () => {
     const offending = Object.entries(locales).filter(([code]) => code !== "en").flatMap(([code, pack]) =>
       Object.entries(pack)
         .filter(([key]) => !PENDING_KEY_PREFIXES.some((prefix) => key.startsWith(prefix)))
-        .filter(([key, value]) => /\bOMB\b|\bT3\b/.test(value!) || productNames.some(([, pattern]) => pattern.test(value!))
-          || (/Dotbox Cloud/.test((en as Record<string, string>)[key]!) && !/Dotbox Cloud/.test(value!))
+        .filter(([key, value]) => /\bOMB\b|\bDotbox\b|MausBot|\bT3\b/.test(value!) || productNames.some(([, pattern]) => pattern.test(value!))
+          || (/FluffyBot Cloud/.test((en as Record<string, string>)[key]!) && !/FluffyBot Cloud/.test(value!))
           || (/boat/i.test(value!) && !/\bboats?\b/i.test((en as Record<string, string>)[key]!)))
         .map(([key]) => `${code}: ${key}`));
     expect([...new Set(offending)]).toEqual([]);
@@ -136,8 +140,8 @@ describe("one name per thing", () => {
     expect(staleKeys).toEqual([]);
   });
 
-  it("the public docs name MausBot Cloud and the Cloud as the app does", () => {
-    const names = new Set(["OMB Cloud", "OpenMausBot Cloud", "MausBot Pro", "Connect to my Cloud", "your Cloud", "my Cloud"]);
+  it("the public docs name FluffyBot Cloud and the Cloud as the app does", () => {
+    const names = new Set(["OMB Cloud", "OpenMausBot Cloud", "Dotbox Cloud", "MausBot Pro", "Connect to my Cloud", "your Cloud", "my Cloud"]);
     const cloudNames = RETIRED.filter(([word]) => names.has(word));
     const pages = (dir: string): string[] => readdirSync(dir).flatMap((name) => {
       const path = join(dir, name);
@@ -171,15 +175,15 @@ describe("one name per thing", () => {
 
   it("the check catches each retired word, and lets own-key Boat and env names through", () => {
     for (const bad of [
-      "Sign in to OMB Cloud", "Sign in to OpenMausBot Cloud", "Get OpenMausBot Pro", "MausBot Pro plans",
-      "restart OMB", "Cloud box", "Hosted desktop", "Run it in its cloud VM", "Boat cloud runner",
+      "Sign in to OMB Cloud", "Sign in to OpenMausBot Cloud", "Sign in to Dotbox Cloud", "Get OpenMausBot Pro", "MausBot Pro plans",
+      "restart OMB", "Open Dotbox", "Ask MausBot", "Cloud box", "Hosted desktop", "Run it in its cloud VM", "Boat cloud runner",
       "Open your Cloud dashboard", "Connect to my Cloud", "Your Cloud is ready", "Let my Cloud use this Mac",
       "Local (this computer)", "Choose Cloud to wake", "Auto, Cloud or Browser", "including one from T3",
       "Auto uses this Boat", "New Boat computer",
     ]) expect(retiredIn(bad), bad).not.toEqual([]);
     for (const good of [
-      "Sign in to Dotbox Cloud", "Pro active · verified by Dotbox Cloud", "Restart OpenMausBot", "locked by another OpenMausBot process",
-      "set OMB_PUBLIC_IPV4", "Open My Cloud", "Open the Cloud", "Choose Cloud desktop to wake", "Auto, Cloud desktop or Browser",
+      "Sign in to FluffyBot Cloud", "Pro active · verified by FluffyBot Cloud", "Restart FluffyBot", "locked by another FluffyBot process",
+      "set FLUFFYBOT_PUBLIC_IPV4", "Open My Cloud", "Open the Cloud", "Choose Cloud desktop to wake", "Auto, Cloud desktop or Browser",
       "Included with your Cloud plan", "Add a Boat API key in Settings → API keys", "Connect Boat", "Check boat.dev",
       "Bots here can get their own cloud desktops from Boat, a paid service", "Cloud desktops by Boat",
       "Local VM", "Open your Plan page",

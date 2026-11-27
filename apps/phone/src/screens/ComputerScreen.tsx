@@ -5,9 +5,7 @@ import {
   ActivityIndicator,
   Alert,
   Image,
-  KeyboardAvoidingView,
   Modal,
-  Platform,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -22,6 +20,7 @@ import { Button, CircleButton, tap } from "../components/Buttons";
 import { Icon, type IconName } from "../components/Icon";
 import { EmptyState, Group, Row } from "../components/List";
 import { Screen } from "../components/Screen";
+import { KeyboardAvoid } from "../components/KeyboardAvoid";
 import { giveBackControl, releaseLease, releaseStaleLease, takeControl } from "../computer/control";
 import type { ComputerDetail, ComputerState } from "../computer/describe";
 import { useAppForeground, useElapsedSeconds } from "../computer/hooks";
@@ -333,9 +332,9 @@ function ComputerView({ bot, session }: { bot: Bot; session: Session }) {
           <Text style={computerStyles.noticeText}>{notice}</Text>
         </Pressable>
       )}
-      <KeyboardAvoidingView style={computerStyles.flex} behavior={Platform.OS === "ios" ? "padding" : undefined}>
+      <KeyboardAvoid>
         {body}
-      </KeyboardAvoidingView>
+      </KeyboardAvoid>
       <OptionsMenu
         open={menuOpen}
         items={menuItems}
@@ -374,7 +373,7 @@ function IdleStage({
     if (detail.setup === "unconfigured") {
       return (
         <Centered>
-          <EmptyState icon="cloud-offline-outline" title="Cloud computers are off" body="This Dotbox server has no cloud computer provider set up." />
+          <EmptyState icon="cloud-offline-outline" title="Cloud computers are off" body="This FluffyBot server has no cloud computer provider set up." />
         </Centered>
       );
     }
@@ -476,15 +475,9 @@ function ReadyStage(props: ReadyStageProps) {
     return (
       <View style={computerStyles.flex}>
         <SnapshotView snapshot={snapshots.snapshot} error={snapshots.error} />
-        {!liveTarget && (
-          <Text style={computerStyles.caption}>
-            {detail.desktopAvailable ? "Live view needs this bot set to a cloud computer." : "The desktop isn't available yet, so this shows snapshots."}
-          </Text>
-        )}
+        {!liveTarget && <Text style={computerStyles.caption}>The desktop isn't available yet, so this shows snapshots.</Text>}
         <View style={[computerStyles.bar, bar]}>
-          {liveTarget
-            ? <Button label="Live view" primary onPress={props.onUseLive} style={computerStyles.flex} />
-            : <View style={computerStyles.flex} />}
+          {liveTarget ? <Button label="Live view" primary onPress={props.onUseLive} style={computerStyles.flex} /> : <View style={computerStyles.flex} />}
           <CircleButton icon="refresh" accessibilityLabel="Refresh snapshot" onPress={snapshots.refresh} />
         </View>
       </View>
@@ -757,9 +750,9 @@ const computerStyles = StyleSheet.create({
     paddingHorizontal: 12,
     paddingVertical: 7,
     borderRadius: 999,
-    backgroundColor: "#161616e6",
+    backgroundColor: colors.scrim,
     borderWidth: StyleSheet.hairlineWidth,
-    borderColor: "#ffffff22",
+    borderColor: colors.edge,
   },
   pillDot: { width: 8, height: 8, borderRadius: 4 },
   pillText: { color: colors.text, fontSize: 13, fontWeight: "600", flexShrink: 1 },
@@ -779,7 +772,7 @@ const computerStyles = StyleSheet.create({
   keyText: { color: colors.text, fontSize: 14, fontWeight: "600" },
   inputRow: { flexDirection: "row", alignItems: "center", gap: 8, paddingHorizontal: 16 },
   input: { flex: 1, paddingVertical: 11 },
-  backdrop: { flex: 1, justifyContent: "flex-end", backgroundColor: "#00000080" },
+  backdrop: { flex: 1, justifyContent: "flex-end", backgroundColor: colors.scrim },
   sheet: { paddingHorizontal: 12, gap: 10 },
   cancel: { borderRadius: 22 },
 });

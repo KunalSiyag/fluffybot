@@ -127,13 +127,13 @@ function ProviderPanel({ session, entry, onInstances, onRefresh, onUseKey }: Pan
       </>
     ) : installsOnServer(instance) ? (
       <>
-        <Text style={styles.muted}>{`Install ${entry.title} on your Dotbox server, then sign in here.`}</Text>
+        <Text style={styles.muted}>{`Install ${entry.title} on your FluffyBot server, then sign in here.`}</Text>
         <Button label={`Install ${entry.title}`} primary disabled={busy !== null} loading={busy === "install"} onPress={() => void install()} />
         {busy === "install" && <Text style={panelStyles.faint}>Installing can take a few minutes.</Text>}
       </>
     ) : (
       <>
-        <Text style={styles.muted}>Install it on the computer running Dotbox with its own installer, then pull down to refresh.</Text>
+        <Text style={styles.muted}>Install it on the computer running FluffyBot with its own installer, then pull down to refresh.</Text>
         {!!instance.install?.docsUrl && (
           <Button label="Open install guide" onPress={() => { if (instance.install?.docsUrl) void Linking.openURL(instance.install.docsUrl).catch(() => undefined); }} />
         )}
@@ -147,7 +147,7 @@ function ProviderPanel({ session, entry, onInstances, onRefresh, onUseKey }: Pan
       </>
     );
   } else if (instance.authentication?.method === "browser-pkce") {
-    body = <Text style={styles.muted}>Continue with ChatGPT on the computer running Dotbox. From a phone, sign in to Codex instead.</Text>;
+    body = <Text style={styles.muted}>Continue with ChatGPT on the computer running FluffyBot. From a phone, sign in to Codex instead.</Text>;
   } else {
     body = <Text style={styles.muted}>{instance.snapshot.authenticationUnavailableReason || instance.snapshot.reason || "Sign in on the server with its command."}</Text>;
   }
@@ -262,7 +262,7 @@ export function ProvidersScreen(_props: ScreenProps<"Providers">) {
         )}
 
         {plans.length > 0 && (
-          <Section label="Sign in with your plan" note="Your bots use your own subscriptions. Sign-ins stay on your Dotbox server.">
+          <Section label="Sign in with your plan" note="Your bots use your own subscriptions. Sign-ins stay on your FluffyBot server.">
             <Group>
               {plans.map((entry) => (
                 <ProviderItem
@@ -280,7 +280,7 @@ export function ProvidersScreen(_props: ScreenProps<"Providers">) {
         )}
 
         {!instances.loading && (
-          <Section label="API keys" note="Keys are saved on your Dotbox server and never shown again.">
+          <Section label="API keys" note="Keys are saved on your FluffyBot server and never shown again.">
             <Group>
               {(keyEntries.length ? keyEntries : KEY_ENTRIES).map((entry) => (
                 <ProviderKeyItem

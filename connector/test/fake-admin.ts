@@ -1,4 +1,4 @@
-// A stand-in for the MausBot Cloud Admin's side of the connector protocol (connector/src/protocol.ts): one-time codes,
+// A stand-in for the FluffyBot Cloud Admin's side of the connector protocol (connector/src/protocol.ts): one-time codes,
 // enrolment, the agent WebSocket with its Bearer token, heartbeats, jobs and their replies, and export uploads. The
 // unit tests drive it in process; the e2e runs it as a program and drives it over its /control routes on loopback:
 //   node connector/test/fake-admin.ts <port> <code>
@@ -165,7 +165,7 @@ export class FakeAdmin {
       let request: EnrollRequest;
       try { request = JSON.parse((await this.body(req)).toString("utf8")) as EnrollRequest; } catch { return this.json(res, 400, { error: "invalid_body" }); }
       if (!this.codes.delete(request.code)) return this.json(res, 401, { error: "invalid_code" });
-      const answer: EnrollResponse = { serverId: `srv_${randomBytes(6).toString("hex")}`, cloudId: `cloud_${randomBytes(6).toString("hex")}`, agentToken: `ombs_${randomBytes(32).toString("base64url")}` };
+      const answer: EnrollResponse = { serverId: `srv_${randomBytes(6).toString("hex")}`, cloudId: `cloud_${randomBytes(6).toString("hex")}`, agentToken: `fluffybots_${randomBytes(32).toString("base64url")}` };
       this.servers.set(answer.serverId, { ...answer, token: answer.agentToken, enroll: request });
       return this.json(res, 200, answer);
     }

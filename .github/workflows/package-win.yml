@@ -1,15 +1,12 @@
 # Windows installer, built on a real Windows runner and published as a
 # workflow artifact.
 #
-# Why this exists: releases are cut by hand from a Mac, which cannot build
-# an NSIS installer (electron-builder needs wine, and a cross-built exe
-# that never ran on Windows is exactly the artifact that looks fine and
-# breaks in the field). So every release so far shipped Windows behind the
-# mac build — different trees under one version number. Run this from the
-# same commit as the mac build and attach the artifact to the release.
+# A Mac or Linux machine cannot build an NSIS installer without wine, and a
+# cross-built exe that never ran on Windows is exactly the artifact that
+# looks fine and breaks in the field. Run this from the same commit as the
+# other platforms' builds.
 #
-# Deliberately artifact-only: the full release workflow is the one place
-# allowed to create a GitHub release.
+# Deliberately artifact-only: this workflow never creates a GitHub release.
 name: Package Windows
 
 on:
@@ -46,7 +43,7 @@ jobs:
         run: node scripts/smoke-browser-bundle.mjs --resources "${{ github.workspace }}/release/win-unpacked/resources"
       - name: Verify the packaged server discovers its browser
         env:
-          OMB_SMOKE_DIST: ${{ github.workspace }}/release/win-unpacked/resources/server
+          FLUFFYBOT_SMOKE_DIST: ${{ github.workspace }}/release/win-unpacked/resources/server
         run: node scripts/smoke-packaged-server.mjs --browser-bundle "${{ github.workspace }}/release/win-unpacked/resources/browser-engine"
       - name: report what was built
         shell: bash
@@ -55,10 +52,9 @@ jobs:
           echo "commit:  $(git rev-parse HEAD)"
           ls -lh release/*.exe release/*.yml 2>/dev/null || true
       # Three things silently produce an installer that builds fine and is
-      # broken in the field, and none of them can be checked from the Mac the
-      # release is cut on — the artifact carries only the .exe. So assert them
-      # here, where the unpacked tree exists, and fail the build instead of
-      # shipping it.
+      # broken in the field, and none of them can be checked from the .exe
+      # alone. So assert them here, where the unpacked tree exists, and fail
+      # the build instead of shipping it.
       - name: verify the packaged tree
         shell: bash
         run: |
@@ -85,10 +81,10 @@ jobs:
             "$res/cloudflared/cloudflared.exe" version | grep -Fq "cloudflared version 2026.10.3 " || {
               echo "::error::packaged cloudflared has the wrong version"; fail=1; }
           fi
-          [ -f "$res/app-update.yml" ] || { echo "::error::missing $res/app-update.yml"; fail=1; }
+          # electron-builder 26.15.3 writes app-update.yml only when a publish
+          # feed is configured or a publish token such as GH_TOKEN is in the
+          # environment.
           if [ -f "$res/app-update.yml" ]; then
-            grep -Eq '^repo: OpenMausBot$' "$res/app-update.yml" || {
-              echo "::error::app-update.yml does not point at milind-soni/OpenMausBot"; fail=1; }
             # while the build is unsigned, a publisherName makes
             # electron-updater reject every update as untrusted
             if grep -q "publisherName" "$res/app-update.yml"; then
@@ -107,8 +103,8 @@ jobs:
         shell: bash
         run: |
           res=release/win-unpacked/resources
-          HOME="$RUNNER_TEMP/omb-smoke" USERPROFILE="$RUNNER_TEMP/omb-smoke" \
-            OMB_PORT=21987 node "$res/server/index.js" > "$RUNNER_TEMP/server.log" 2>&1 &
+          HOME="$RUNNER_TEMP/fluffybot-smoke" USERPROFILE="$RUNNER_TEMP/fluffybot-smoke" \
+            FLUFFYBOT_PORT=21987 node "$res/server/index.js" > "$RUNNER_TEMP/server.log" 2>&1 &
           pid=$!
           for _ in $(seq 1 90); do
             if curl -fsS --max-time 2 http://127.0.0.1:21987/api/health >/dev/null 2>&1; then

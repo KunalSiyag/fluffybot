@@ -18,6 +18,7 @@ import { createHash } from "node:crypto";
 import { AUTOMATION_KINDS, BOT_PARTS, EMPTY, MOVE_BOT_PARTS, MOVE_KINDS, PICTURE_PART, differenceSignature, failedSummary, itemKey, parseSendSummary, pendingRows, planSend, resultKey } from "./cloud-send-parts.mjs";
 import { collectConnections, releaseConnections, sendConnections } from "./cloud-connections.mjs";
 import { createMoveKinds, mergeRoutines } from "./cloud-send-kinds.mjs";
+import { askEnvironment } from "./environment-descriptor.mjs";
 import { botsOnCloud } from "./cloud-logins.mjs";
 import { checkChats, checkPassed, checkSecrets, manifestGaps, missingAttachments, roomsRemovedThere, roomsThatGo, rowIdChunks } from "./cloud-send-check.mjs";
 
@@ -237,7 +238,7 @@ export function createCloudSend({ local, cloud, handoff, store, onChange = () =>
   async function localJson(route) {
     if (!allowed(route)) throw new CloudSendError("invalid", "Unsupported local request.");
     const response = await local(route);
-    if (!response.ok) throw new CloudSendError("local", "Dotbox on this computer did not answer. Try again in a moment.");
+    if (!response.ok) throw new CloudSendError("local", "FluffyBot on this computer did not answer. Try again in a moment.");
     return response.json();
   }
   async function localBytes(route) {
@@ -342,7 +343,7 @@ export function createCloudSend({ local, cloud, handoff, store, onChange = () =>
   async function sendTo(origin, job, { keys, force, reason }) {
     const result = { ...emptyResult(), ...(reason === "move" ? movedResult() : {}) };
     const mine = parseSendSummary(await localJson(reason === "move" ? scoped("/api/cloud-send?move=1") : "/api/cloud-send"));
-    if (!mine) throw new CloudSendError("local", "Dotbox on this computer did not answer. Try again in a moment.");
+    if (!mine) throw new CloudSendError("local", "FluffyBot on this computer did not answer. Try again in a moment.");
     const withChats = !keys && CHAT_REASONS.has(reason);
     const latest = await sendItems(origin, mine, result, { keys, force, job, withChats });
     const outcome = { at: now(), reason, result };
@@ -357,7 +358,7 @@ export function createCloudSend({ local, cloud, handoff, store, onChange = () =>
 
   /** A move goes only to a Cloud that says it takes one: an older one would lose the owner's lines and the checks. */
   async function assertTakesMove(session) {
-    const described = await session.call("GET", "/.well-known/openmausbot/environment");
+    const described = await askEnvironment((path) => session.call("GET", path));
     if (!(Number(described.body?.capabilities?.move) >= 1)) throw new CloudSendError("outdated", OUTDATED_FOR_MOVE);
   }
 

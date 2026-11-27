@@ -3,22 +3,22 @@
 <plist version="1.0">
   <dict>
     <key>CFBundleDisplayName</key>
-    <string>Dotbox</string>
+    <string>FluffyBot</string>
     <key>CFBundleExecutable</key>
     <string>speech-helper</string>
     <key>CFBundleIdentifier</key>
-    <string>com.openmausbot.app.speech-helper</string>
+    <string>com.fluffybot.app.speech-helper</string>
     <key>CFBundleInfoDictionaryVersion</key>
     <string>6.0</string>
     <key>CFBundleName</key>
-    <string>Dotbox Speech</string>
+    <string>FluffyBot Speech</string>
     <key>CFBundlePackageType</key>
     <string>APPL</string>
     <key>LSBackgroundOnly</key>
     <true/>
     <key>NSMicrophoneUsageDescription</key>
-    <string>Dotbox listens while you dictate messages or talk to a bot.</string>
+    <string>FluffyBot listens while you dictate messages or talk to a bot.</string>
     <key>NSSpeechRecognitionUsageDescription</key>
-    <string>Dotbox converts your speech into text during dictation and calls.</string>
+    <string>FluffyBot converts your speech into text during dictation and calls.</string>
   </dict>
 </plist>

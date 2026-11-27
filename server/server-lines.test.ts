@@ -5,8 +5,8 @@ import { serverLine } from "./server-lines.ts";
 
 describe("serverLine", () => {
   it("writes the line in the language given, with its values filled in", () => {
-    expect(serverLine("de", "server.reports.sent", { report: "r-1" })).toBe("An das Dotbox-Team gesendet (Bericht r-1). Die Entwickler bekommen ihn per E-Mail.");
-    expect(serverLine(undefined, "server.reports.sent", { report: "r-1" })).toBe("Sent to the Dotbox team (report r-1). The developers get it by email.");
+    expect(serverLine("de", "server.reports.sent", { report: "r-1" })).toBe("An das FluffyBot-Team gesendet (Bericht r-1). Die Entwickler bekommen ihn per E-Mail.");
+    expect(serverLine(undefined, "server.reports.sent", { report: "r-1" })).toBe("Sent to the FluffyBot team (report r-1). The developers get it by email.");
     expect(serverLine("en", "server.reports.when.minutes", { count: 5 })).toBe("in about 5 minutes");
   });
 
@@ -18,6 +18,6 @@ describe("serverLine", () => {
   });
 
   it("leaves a {name} it was given no value for as it is", () => {
-    expect(serverLine("en", "server.reports.refused", {})).toBe("The Dotbox team's server refused this bug report, so nothing was sent: {detail}.");
+    expect(serverLine("en", "server.reports.refused", {})).toBe("The FluffyBot team's server refused this bug report, so nothing was sent: {detail}.");
   });
 });

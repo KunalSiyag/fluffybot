@@ -1,4 +1,4 @@
-// Discord wiring for the Dotbox bridge: mentions, DMs and replies in a Dotbox thread become Dotbox requests; approval
+// Discord wiring for the FluffyBot bridge: mentions, DMs and replies in a FluffyBot thread become FluffyBot requests; approval
 // cards become buttons only owners can press; slash commands steer the conversation from a phone.
 import { randomBytes } from "node:crypto";
 
@@ -20,7 +20,7 @@ import {
 } from "discord.js";
 
 import type { BridgeConfig } from "./config.ts";
-import type { DotboxApi } from "./dotbox-api.ts";
+import type { FluffyBotApi } from "./fluffybot-api.ts";
 import type { AccessPolicy, Audience } from "./policy.ts";
 import { followRequest, outgoingText, sendIdFor, type Outcome, type PendingCard, type Picture, type Progress, type Sink } from "./relay.ts";
 import { answeredCard, cardMessage, finishedEmbed, noticeEmbed, progressEmbed, replyMessages, type ButtonAction } from "./render.ts";
@@ -35,29 +35,29 @@ const MAX_FOLLOWING = { owner: 8, public: 6 } as const;
 export const SLASH_COMMANDS = [
   {
     name: "ask",
-    description: "Ask Dotbox to do something. Starts a new thread.",
+    description: "Ask FluffyBot to do something. Starts a new thread.",
     options: [
-      { name: "prompt", description: "What should Dotbox do?", type: ApplicationCommandOptionType.String, required: true, max_length: 1800 },
+      { name: "prompt", description: "What should FluffyBot do?", type: ApplicationCommandOptionType.String, required: true, max_length: 1800 },
       { name: "desktop", description: "Use desktop control (accessibility tree) instead of screenshots", type: ApplicationCommandOptionType.Boolean },
     ],
   },
-  { name: "new", description: "Start a fresh Dotbox conversation in this thread." },
-  { name: "stop", description: "Stop what Dotbox is doing in this thread." },
+  { name: "new", description: "Start a fresh FluffyBot conversation in this thread." },
+  { name: "stop", description: "Stop what FluffyBot is doing in this thread." },
   {
     name: "mode",
-    description: "How Dotbox controls its computer in this thread.",
+    description: "How FluffyBot controls its computer in this thread.",
     options: [{
       name: "control", description: "screen: screenshots and clicks. desktop: accessibility tree.", type: ApplicationCommandOptionType.String, required: true,
       choices: [{ name: "screen (default)", value: "pixel" }, { name: "desktop", value: "desktop" }],
     }],
   },
-  { name: "screen", description: "Show what's on Dotbox's computer right now." },
-  { name: "status", description: "Which Dotbox conversation this thread is linked to." },
+  { name: "screen", description: "Show what's on FluffyBot's computer right now." },
+  { name: "status", description: "Which FluffyBot conversation this thread is linked to." },
 ] as const;
 
 export interface BridgeDeps {
   config: BridgeConfig;
-  api: DotboxApi;
+  api: FluffyBotApi;
   policy: AccessPolicy;
   links: LinkStore;
   log?: (line: string, detail?: Record<string, unknown>) => void;
@@ -65,7 +65,7 @@ export interface BridgeDeps {
 
 const titleFrom = (text: string) => {
   const line = text.replace(/\s+/g, " ").trim();
-  return (line.length > 90 ? `${line.slice(0, 89)}…` : line) || "Dotbox";
+  return (line.length > 90 ? `${line.slice(0, 89)}…` : line) || "FluffyBot";
 };
 
 export function stripMention(text: string, botUserId: string): string {
@@ -152,7 +152,7 @@ export function createDiscordBridge(deps: BridgeDeps) {
     intents: [GatewayIntentBits.Guilds, GatewayIntentBits.GuildMessages, GatewayIntentBits.MessageContent, GatewayIntentBits.DirectMessages],
     partials: [Partials.Channel],
   });
-  /** Button key -> what it does. In memory: after a restart, old buttons say to answer in Dotbox instead. */
+  /** Button key -> what it does. In memory: after a restart, old buttons say to answer in FluffyBot instead. */
   const buttons = new Map<string, ButtonAction>();
   /** Discord thread id -> requests being followed, so /stop can end them. */
   const following = new Map<string, Set<AbortController>>();
@@ -200,7 +200,7 @@ export function createDiscordBridge(deps: BridgeDeps) {
       });
     } catch (error) {
       log("request failed", { error: error instanceof Error ? error.message : String(error) });
-      await sink.finished("failed", error instanceof Error ? error.message : "Something went wrong talking to Dotbox.");
+      await sink.finished("failed", error instanceof Error ? error.message : "Something went wrong talking to FluffyBot.");
     } finally {
       sink.close();
       set.delete(controller);
@@ -210,7 +210,7 @@ export function createDiscordBridge(deps: BridgeDeps) {
     }
   }
 
-  /** A new Dotbox conversation; `keep` false answers once without linking the Discord channel to it. */
+  /** A new FluffyBot conversation; `keep` false answers once without linking the Discord channel to it. */
   async function newLink(discordId: string, botId: string, audience: Audience, title: string, mode: ComputerMode, createdBy: string, keep = true): Promise<Link> {
     const { threadId } = await api.createTask(botId, title);
     // Only owners steer the computer; the public bot never gets desktop control.
@@ -235,7 +235,7 @@ export function createDiscordBridge(deps: BridgeDeps) {
     const typed = stripMention(message.content, client.user.id);
     const text = admission.audience === "owner" ? typed : typed.replace(/^!desktop\b\s*/i, "");
     if (!text) {
-      await message.reply({ embeds: [noticeEmbed("Tell me what to do, for example: `@Dotbox find the cheapest flight to Goa next Friday`.")], allowedMentions: { repliedUser: false } });
+      await message.reply({ embeds: [noticeEmbed("Tell me what to do, for example: `@FluffyBot find the cheapest flight to Goa next Friday`.")], allowedMentions: { repliedUser: false } });
       return;
     }
     // An owner DM of just "pair" mints a web-app sign-in code instead of starting a conversation.
@@ -262,7 +262,7 @@ export function createDiscordBridge(deps: BridgeDeps) {
     }
     // A mention in a channel: answer in a thread of its own, like a reply under a post. Where no thread can be opened
     // (already in a thread, a forum post, no permission) answer once in place and link nothing, so the rest of that
-    // channel's talk never reaches Dotbox.
+    // channel's talk never reaches FluffyBot.
     const thread = await message.startThread({ name: titleFrom(text).slice(0, 95), autoArchiveDuration: 1440 }).catch(() => null);
     const link = await newLink(thread?.id ?? message.channelId, admission.botId, admission.audience, titleFrom(text), mode, userId, Boolean(thread));
     return run(thread?.id ?? message.channelId, link, (thread ?? message.channel) as SendableChannels, text, message.id, userId, thread ? undefined : message);
@@ -271,11 +271,11 @@ export function createDiscordBridge(deps: BridgeDeps) {
   async function onButton(interaction: ButtonInteraction) {
     const action = buttons.get(interaction.customId);
     if (!action) {
-      await interaction.reply({ content: "This card is no longer live here. Answer it in the Dotbox app.", flags: MessageFlags.Ephemeral });
+      await interaction.reply({ content: "This card is no longer live here. Answer it in the FluffyBot app.", flags: MessageFlags.Ephemeral });
       return;
     }
     if (!policy.isOwner(interaction.user.id)) {
-      await interaction.reply({ content: "Only Dotbox's owners can answer this.", flags: MessageFlags.Ephemeral });
+      await interaction.reply({ content: "Only FluffyBot's owners can answer this.", flags: MessageFlags.Ephemeral });
       return;
     }
     await interaction.deferUpdate();
@@ -298,13 +298,13 @@ export function createDiscordBridge(deps: BridgeDeps) {
     if (interaction.commandName === "ask") {
       const admission = policy.admit({ userId: interaction.user.id, guildId: interaction.guildId, isBot: false });
       if (!admission.ok) return say(admission.reason === "refused" ? admission.message : "Not here.", "warn");
-      if (link && link.audience === "owner" && admission.audience !== "owner") return say("Only Dotbox's owners can do that here.", "warn");
+      if (link && link.audience === "owner" && admission.audience !== "owner") return say("Only FluffyBot's owners can do that here.", "warn");
       const prompt = admission.audience === "owner" ? interaction.options.getString("prompt", true) : interaction.options.getString("prompt", true).replace(/^!desktop\b\s*/i, "");
       const mode: ComputerMode = interaction.options.getBoolean("desktop") && admission.audience === "owner" ? "desktop" : "pixel";
       const response = await interaction.reply({ content: `> ${prompt.slice(0, 1800)}`, allowedMentions: { parse: [] }, withResponse: true });
       const channel = interaction.channel as SendableChannels | null;
       if (!channel) return;
-      // In a Dotbox thread, /ask continues it; it never re-points a thread at another bot.
+      // In a FluffyBot thread, /ask continues it; it never re-points a thread at another bot.
       if (link) return run(here, mode === "desktop" ? { ...link, mode } : link, channel, prompt, interaction.id, interaction.user.id);
       const opener = response.resource?.message;
       const thread = opener && interaction.channel?.type === ChannelType.GuildText
@@ -313,8 +313,8 @@ export function createDiscordBridge(deps: BridgeDeps) {
       const created = await newLink(thread?.id ?? here, admission.botId, admission.audience, titleFrom(prompt), mode, interaction.user.id, Boolean(thread));
       return run(thread?.id ?? here, created, thread ?? channel, prompt, interaction.id, interaction.user.id);
     }
-    if (!link) return say("This channel isn't a Dotbox thread. Start one with `/ask` or by mentioning me.");
-    if (link.audience === "owner" && !owner) return say("Only Dotbox's owners can do that here.", "warn");
+    if (!link) return say("This channel isn't a FluffyBot thread. Start one with `/ask` or by mentioning me.");
+    if (link.audience === "owner" && !owner) return say("Only FluffyBot's owners can do that here.", "warn");
     // In a public thread, only an owner or the person who opened it may reset or stop it, within their rate limit.
     if (!owner && (interaction.commandName === "new" || interaction.commandName === "stop")) {
       if (link.createdBy !== interaction.user.id) return say("Only the person who started this thread can do that.", "warn");
@@ -337,7 +337,7 @@ export function createDiscordBridge(deps: BridgeDeps) {
         const mode = interaction.options.getString("control", true) as ComputerMode;
         links.setMode(here, mode);
         return say(mode === "desktop"
-          ? "Desktop control is on for this thread: Dotbox reads apps through their accessibility tree and still falls back to screenshots."
+          ? "Desktop control is on for this thread: FluffyBot reads apps through their accessibility tree and still falls back to screenshots."
           : "Screen control is on for this thread: screenshots and mouse clicks.");
       }
       case "screen": {
@@ -348,7 +348,7 @@ export function createDiscordBridge(deps: BridgeDeps) {
         return;
       }
       case "status": {
-        const open = config.publicAppUrl ? `\n[Open in Dotbox](${config.publicAppUrl})` : "";
+        const open = config.publicAppUrl ? `\n[Open in FluffyBot](${config.publicAppUrl})` : "";
         return say(`Conversation \`${link.threadId}\` · ${link.audience === "owner" ? "owner bot" : "public bot"} · ${link.mode === "desktop" ? "desktop control" : "screen control"}${open}`);
       }
     }

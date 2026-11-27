@@ -3,9 +3,10 @@
 import { createHash, randomBytes } from "node:crypto";
 import { rmSync } from "node:fs";
 
+import { ENV_PREFIX } from "./brand.generated.ts";
 import { DockerError, type ContainerSpec, type Docker, type Mount } from "./docker.ts";
 import { JobFailure } from "./failure.ts";
-import { publicHost, summarizeHealth, type HealthRead } from "./home-health.ts";
+import { currentHomeEnv, publicHost, summarizeHealth, type HealthRead } from "./home-health.ts";
 import { errorText, registerSecret, type Log } from "./log.ts";
 import { EXPORT_PATH, UPDATE_HEALTH_WINDOW_MS, type CopyInfo, type HomeHealth, type HomeReport, type HomeState, type JobError, type JobReply, type JobResults } from "./protocol.ts";
 import {
@@ -13,8 +14,9 @@ import {
 } from "./settings.ts";
 import type { HomeRecord, Operation, StateStore } from "./state.ts";
 import type { Transfer } from "./transfer.ts";
+import { LEGACY_ENV_PREFIXES, LEGACY_HOST_ID } from "./legacy-names.generated.ts";
 
-const DATA: Mount = { Type: "volume", Source: NAMES.dataVolume, Target: "/data" };
+const dataMount = (): Mount => ({ Type: "volume", Source: NAMES.dataVolume, Target: "/data" });
 /** What a copy of /data needs as root: read every file, and write it back with its owner, mode and times. */
 const COPY_CAPS = ["CHOWN", "DAC_OVERRIDE", "DAC_READ_SEARCH", "FOWNER", "FSETID"];
 const READ_CAPS = ["DAC_READ_SEARCH"];
@@ -25,9 +27,16 @@ export function envDigest(env: Record<string, string>): string {
   return createHash("sha256").update(JSON.stringify(Object.entries(env).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)))).digest("hex");
 }
 
+/** The home's settings and the image it runs, which is named with the prefix the Admin named the settings with: the
+ * image reads one set of names. */
+export function homeEnvironment(image: string, env: Record<string, string>): Record<string, string> {
+  const prefix = [ENV_PREFIX, ...LEGACY_ENV_PREFIXES].find((candidate) => env[`${candidate}CLOUD_ROLE`] !== undefined) ?? ENV_PREFIX;
+  return { ...env, [`${prefix}CLOUD_IMAGE`]: image };
+}
+
 /** The home container, with exactly the settings its bot box needs on a stock Docker host, and nothing more. */
 export function homeSpec(image: string, env: Record<string, string>, seccomp: string): ContainerSpec {
-  const environment = { ...env, OMB_CLOUD_IMAGE: image };
+  const environment = homeEnvironment(image, env);
   return {
     Image: image,
     Env: Object.entries(environment).map(([name, value]) => `${name}=${value}`),
@@ -38,7 +47,7 @@ export function homeSpec(image: string, env: Record<string, string>, seccomp: st
       Init: true,
       ShmSize: HOME_SHM_BYTES,
       PortBindings: { [`${HOME_PORT}/tcp`]: [{ HostIp: "127.0.0.1", HostPort: String(HOME_PORT) }] },
-      Mounts: [DATA],
+      Mounts: [dataMount()],
       SecurityOpt: [`apparmor=${APPARMOR_PROFILE}`, `seccomp=${seccomp}`, "no-new-privileges=true"],
       // Docker's `--security-opt systempaths=unconfined`: no masked or read-only /proc paths (the AppArmor profile denies them).
       MaskedPaths: [],
@@ -92,7 +101,7 @@ export interface HomeOptions {
   state: StateStore;
   log: Log;
   readHealth: HealthRead;
-  /** The seccomp profile install.sh put in /etc/mausbot, as JSON text. */
+  /** The seccomp profile install.sh put in /etc/fluffybot, as JSON text. */
   seccomp: () => string;
   /** Free bytes where Docker keeps its volumes. */
   diskFree: () => number;
@@ -168,7 +177,7 @@ export class Home {
     const env = this.state.homeEnv();
     const info = await this.docker.containerInspect(NAMES.home);
     if (!env || !info?.State.Running) return this.lastHealth;
-    const { status, report } = await this.options.readHealth({ port: HOME_PORT, publicHost: publicHost(env), secret: env.OMB_CLOUD_BOOTSTRAP_SECRET });
+    const { status, report } = await this.options.readHealth({ port: HOME_PORT, publicHost: publicHost(env), secret: currentHomeEnv(env).FLUFFYBOT_CLOUD_BOOTSTRAP_SECRET });
     this.lastHealth = summarizeHealth(status, report, info.Config.Image, this.now());
     return this.lastHealth;
   }
@@ -327,7 +336,7 @@ export class Home {
       try {
         await this.docker.stopContainer(NAMES.home, HOME_STOP_TIMEOUT_S);
         this.phase({ phase: "archive" });
-        const made = await this.helper(image, [{ ...DATA, ReadOnly: true }, this.stateMount()], ["tar", "-C", "/data", "-czf", `/state/${archive}`, "."], READ_CAPS);
+        const made = await this.helper(image, [{ ...dataMount(), ReadOnly: true }, this.stateMount()], ["tar", "-C", "/data", "-czf", `/state/${archive}`, "."], READ_CAPS);
         if (made.code !== 0) throw new JobFailure("docker", `Archiving the data failed (${lastLine(made.output)}).`);
       } catch (error) {
         rmSync(this.state.path(archive), { force: true });
@@ -341,7 +350,7 @@ export class Home {
         const sent = await this.options.transfer.upload(`${admin.origin}${EXPORT_PATH}/${jobId}`, { authorization: `Bearer ${admin.token}` }, this.state.path(archive));
         return { bytes: sent.bytes, sha256: sent.sha256 };
       } catch (error) {
-        throw new JobFailure("transfer_failed", `The data could not be sent to MausBot (${errorText(error)}).`);
+        throw new JobFailure("transfer_failed", `The data could not be sent to FluffyBot (${errorText(error)}).`);
       } finally {
         rmSync(this.state.path(archive), { force: true });
         this.finish({});
@@ -376,7 +385,7 @@ export class Home {
       this.phase({ phase: "extract", dataAtRisk: true });
       try {
         await this.wipeVolume(image, NAMES.dataVolume);
-        const unpacked = await this.helper(image, [DATA, { ...this.stateMount(), ReadOnly: true }], ["tar", "-C", "/data", "-xzpf", `/state/${archive}`], COPY_CAPS);
+        const unpacked = await this.helper(image, [dataMount(), { ...this.stateMount(), ReadOnly: true }], ["tar", "-C", "/data", "-xzpf", `/state/${archive}`], COPY_CAPS);
         if (unpacked.code !== 0) throw new Error(lastLine(unpacked.output) || `tar exited ${unpacked.code}`);
       } catch (error) {
         await this.putBackSnapshot(image);
@@ -494,7 +503,7 @@ export class Home {
   /** Keeps a container made from the same image and environment; anything else is made again. */
   private async ensureContainer(image: string, env: Record<string, string>): Promise<void> {
     const info = await this.docker.containerInspect(NAMES.home);
-    const wanted = envDigest({ ...env, OMB_CLOUD_IMAGE: image });
+    const wanted = envDigest(homeEnvironment(image, env));
     if (info && info.Config.Image === image && info.Config.Labels?.[LABELS.env] === wanted) return;
     await this.createContainer(image, env);
   }
@@ -511,7 +520,7 @@ export class Home {
     } catch (error) {
       const message = errorText(error);
       if (/port is already allocated|address already in use/i.test(message)) {
-        throw new JobFailure("port_in_use", `Port ${HOME_PORT} on this server's loopback is used by another program, and MausBot's home needs it.`);
+        throw new JobFailure("port_in_use", `Port ${HOME_PORT} on this server's loopback is used by another program, and FluffyBot's home needs it.`);
       }
       if (error instanceof DockerError && /apparmor|seccomp/i.test(message)) {
         throw new JobFailure("box_unavailable", "The bot box's security profiles are not installed on this server. Run the install command again to repair it.");
@@ -530,9 +539,9 @@ export class Home {
     const version = imageVersion((await this.docker.imageInspect(image))?.Config?.Labels?.["org.opencontainers.image.version"]);
     if (version && !versionBelow(version, LEASE_FIXED_VERSION)) return;
     if ((await this.docker.containersUsing(NAMES.dataVolume)).some((container) => container.State === "running" || container.State === "paused")) return;
-    const cleared = await this.helper(image, [DATA], [
+    const cleared = await this.helper(image, [dataMount()], [
       "find", "/data", "-maxdepth", "3", "(",
-      "-path", "/data/.openmausbot/openmausbot-server.lease*", "-o", "-path", "/data/.openmausbot/.openmausbot-server-child/openmausbot-server.lease",
+      "-path", `/data/.${LEGACY_HOST_ID}/${LEGACY_HOST_ID}-server.lease*`, "-o", "-path", `/data/.${LEGACY_HOST_ID}/.${LEGACY_HOST_ID}-server-child/${LEGACY_HOST_ID}-server.lease`,
       ")", "-print", "-delete",
     ], DELETE_CAPS);
     const paths = cleared.output.split("\n").map((line) => line.trim()).filter((line) => line.startsWith("/data/"));
@@ -549,7 +558,7 @@ export class Home {
         const why = info ? await this.startupFailure(info.State.ExitCode) : "its container is gone";
         return { ok: false, reason: `the home stopped: ${why}` };
       }
-      const { status, report } = await this.options.readHealth({ port: HOME_PORT, publicHost: publicHost(env), secret: env.OMB_CLOUD_BOOTSTRAP_SECRET });
+      const { status, report } = await this.options.readHealth({ port: HOME_PORT, publicHost: publicHost(env), secret: currentHomeEnv(env).FLUFFYBOT_CLOUD_BOOTSTRAP_SECRET });
       this.lastHealth = summarizeHealth(status, report, image, this.now());
       if (this.lastHealth.ok) return { ok: true };
       if (this.now() >= deadline) return { ok: false, reason: `it did not report ${image} within ${spoken(windowMs)}` };
@@ -569,7 +578,7 @@ export class Home {
   }
 
   private async helper(image: string, mounts: Mount[], command: string[], caps: string[]): Promise<{ code: number; output: string }> {
-    const name = `mausbot-helper-${randomBytes(4).toString("hex")}`;
+    const name = `fluffybot-helper-${randomBytes(4).toString("hex")}`;
     await this.docker.createContainer(name, helperSpec(image, mounts, command, caps));
     try {
       await this.docker.startContainer(name);
@@ -581,7 +590,7 @@ export class Home {
   }
 
   private async ensureRoomForCopy(image: string): Promise<void> {
-    const measured = await this.helper(image, [{ ...DATA, ReadOnly: true }], ["du", "-sk", "/data"], READ_CAPS);
+    const measured = await this.helper(image, [{ ...dataMount(), ReadOnly: true }], ["du", "-sk", "/data"], READ_CAPS);
     const used = Number(/^(\d+)/.exec(measured.output.trim())?.[1] ?? NaN) * 1024;
     if (!Number.isFinite(used)) return;
     const free = this.options.diskFree();

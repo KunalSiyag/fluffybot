@@ -50,19 +50,19 @@ function onlyAppImage() {
 
 async function main() {
   const packaged = onlyAppImage();
-  const workspace = mkdtempSync(path.join(tmpdir(), "omb-update-smoke-"));
+  const workspace = mkdtempSync(path.join(tmpdir(), "fluffybot-update-smoke-"));
   const installDir = path.join(workspace, "opt");
   const applications = path.join(workspace, "applications");
   mkdirSync(installDir);
   mkdirSync(applications);
 
   // The bug shape: a version in the filename, and a launcher pinned to it.
-  const launched = path.join(installDir, "Dotbox-0.0.1-x86_64.AppImage");
+  const launched = path.join(installDir, "FluffyBot-0.0.1-x86_64.AppImage");
   copyFileSync(packaged, launched);
-  const desktopEntry = path.join(applications, "com.openmausbot.app.desktop");
+  const desktopEntry = path.join(applications, "com.fluffybot.app.desktop");
   writeFileSync(
     desktopEntry,
-    `[Desktop Entry]\nName=Dotbox\nExec=${launched} %U\nType=Application\n`,
+    `[Desktop Entry]\nName=FluffyBot\nExec=${launched} %U\nType=Application\n`,
   );
 
   // Isolate every path the updater writes to.

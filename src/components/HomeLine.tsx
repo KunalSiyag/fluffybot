@@ -14,7 +14,7 @@ export function homeLineText(line: Line): string {
  * after a team dropped this person, that they are no longer in it. Nothing to press; it goes with the page. (Who can
  * see a team's private chats is said in the chat itself, by the team's own page.) */
 export function HomeLine() {
-  const bridge = !window.ogb?.remoteClient?.active ? window.ogb?.workspaces : undefined;
+  const bridge = !window.fluffybot?.remoteClient?.active ? window.fluffybot?.workspaces : undefined;
   const [line, setLine] = useState<Line | null>(null);
   useEffect(() => {
     if (!bridge?.line) return;

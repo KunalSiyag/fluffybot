@@ -25,7 +25,7 @@ afterEach(async () => {
 const TOKEN = "eyJhbGciOiJIUzI1NiJ9.eyJleHAiOjQxMDI0NDQ4MDB9.c2lnbmF0dXJlLXZhbHVl";
 /** A Cursor session over a throwaway folder, talking to a stubbed Cursor. */
 function cursor(answer: (url: string) => Response = () => new Response("", { status: 404 })) {
-  const dataDir = mkdtempSync(join(tmpdir(), "omb-cursor-route-"));
+  const dataDir = mkdtempSync(join(tmpdir(), "fluffybot-cursor-route-"));
   dirs.push(dataDir);
   const calls: string[] = [];
   const fetcher = vi.fn(async (url: string | URL | Request) => {
@@ -102,7 +102,7 @@ describe("POST /api/team-library/grok", () => {
     expect(full.status).toBe(200);
     expect(JSON.parse(bodies[1]!)).toMatchObject({
       shareId: ID, name: "DOGE (Department of Grok Efficiency)", creator: "Avid",
-      export: { format: "openmaus.grok/1", name: "DOGE", instructions: recipe.profile.description, creator: "Avid", sourceUrl: `https://x.ai/bot/${ID}` },
+      export: { format: "fluffybot.grok/1", name: "DOGE", instructions: recipe.profile.description, creator: "Avid", sourceUrl: `https://x.ai/bot/${ID}` },
     });
     const out = await post({}, "/api/team-library/cursor/sign-out");
     bodies.push(await out.text());

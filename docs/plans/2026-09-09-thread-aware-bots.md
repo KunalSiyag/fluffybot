@@ -11,13 +11,13 @@ a teammate, and it does not know that it cannot.
 A user asked a bot to "create a new thread for each open PowerPM that is
 waiting for your review". The bot opened three ticket comments instead, then,
 when asked, explained correctly that it has no callable action to create
-OpenMausBot threads and that those come from separate user prompts. It was
+FluffyBot threads and that those come from separate user prompts. It was
 right about the code and wrong to guess; the gap is that nothing told it
 either thing up front.
 
 ## Where the code is today (main 922715f, 0.1.69)
 
-- **Threads exist and run independently.** #981 made Tasks the user-facing
+- **Threads exist and run independently.** Tasks became the user-facing
   Threads: one bot runs up to three direct threads at once (Settings →
   General → Parallel threads, 1–10), each with its own model, approval
   preference, unread state, working directory and Stop. Extra messages queue
@@ -31,7 +31,7 @@ either thing up front.
   dispatches to the same. Ten delegations to one bot are ten turns queued
   behind each other in whichever thread the person happens to be looking at,
   interleaved with their own conversation. The three-slot concurrency that
-  #981 built is never used by bot-to-bot work.
+  built for that is never used by bot-to-bot work.
 - **The delegation ledger is per delegation, not per thread.** `check_delegation`
   and `wait_delegation` key on the delegation's task id; a delegating bot can
   ask about one hand-off but cannot list "the QA threads I opened yesterday"
@@ -43,7 +43,7 @@ either thing up front.
   for `create_bot`, `MAX_ROOM_POSTS_PER_TURN = 3`, `MAX_QUEUED_PER_THREAD` for
   delegations, and the room post budget. Thread creation needs the same shape.
 - **Thread titles are already capped** at 80 characters in `store.createTask`,
-  and #983 cut created titles further at the HTTP edge. Bot-authored titles
+  and created titles are cut further at the HTTP edge. Bot-authored titles
   must go through the same flattening as names and titles do (`fitsOnOneLine`).
 
 ## What to build
@@ -73,7 +73,7 @@ start_thread({ bot_id?, title, message, folder? })
   unattended inheritance, depth cap, `MAX_QUEUED_PER_THREAD`), and the reply
   comes back through the same ledger, so `check_delegation` and
   `wait_delegation` work on the returned id.
-- The new thread is created with `activate = false`. #981's rule that
+- The new thread is created with `activate = false`. The rule that
   selecting a thread never redirects running work also means a bot must never
   switch what the person is looking at. The thread appears beneath the bot in
   the sidebar as a new row; the person opens it if they want.
@@ -121,7 +121,7 @@ That last sentence is the fix for the screenshot.
 ### 6. Notifications and silence
 
 A bot-opened thread is internal work until it needs a person, exactly like
-#773's rule: no badge, no push on open; the peer's card, takeover or question
+The existing rule holds: no badge, no push on open; the peer's card, takeover or question
 still breaks through, deep-linked to that thread; and completion is reported
 once, by the opener's resumed turn, never twice. A thread the person has
 opened in the sidebar behaves as any thread they read.

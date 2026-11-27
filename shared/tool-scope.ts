@@ -1,4 +1,5 @@
 import { agentsCallIdentities } from "./agents-tool-names.ts";
+import { LEGACY_OWN_MCP_SERVER_RENAMES } from "./legacy-names.ts";
 
 export type ToolScope = {
   allow?: string[];
@@ -40,6 +41,16 @@ function selectorIdentity(selector: string): ToolIdentity | undefined {
   }
 }
 
+const OWN_SERVER_RENAMES = new Map(Object.entries(LEGACY_OWN_MCP_SERVER_RENAMES));
+
+/** A selector naming one of the product's own servers by an earlier name, spelled with its current one. */
+function currentSelector(selector: string): string {
+  if (!selector.startsWith("mcp:")) return selector;
+  const separator = selector.indexOf(":", 4);
+  const server = separator < 0 ? undefined : OWN_SERVER_RENAMES.get(selector.slice(4, separator));
+  return server === undefined ? selector : `mcp:${server}${selector.slice(separator)}`;
+}
+
 /** Undefined inherits the existing catalog. A present invalid value never does. */
 export function parseToolScope(value: unknown): ParsedToolScope {
   if (value === undefined) return { ok: true, scope: undefined };
@@ -56,7 +67,7 @@ export function parseToolScope(value: unknown): ParsedToolScope {
     if (!Array.isArray(list) || list.length > MAX_SELECTORS) return invalid;
     // Array.from exposes holes as undefined instead of silently skipping them.
     if (!Array.from(list).every((entry: unknown) => typeof entry === "string" && selectorIdentity(entry))) return invalid;
-    scope[key] = [...new Set(list as string[])];
+    scope[key] = [...new Set((list as string[]).map(currentSelector))];
   }
   return { ok: true, scope };
 }

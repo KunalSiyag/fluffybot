@@ -5,12 +5,14 @@
 //   :8811  127.0.0.1  you         pairing and revocation, never off-machine
 //   :8799  127.0.0.1  the harness spoken to as this machine, unmodified
 //   UDS/pipe            one Electron-owned sidecar generation, never TCP
+import "./legacy-env.ts";
 import { createServer } from "node:http";
 
 import { createAddressWatcher } from "./advertise-watch.ts";
 import { createControlServer, hostCandidates, initialControlToken } from "./control.ts";
 import { createConnectedDeviceTracker } from "./connected-devices.ts";
 import { DeviceRegistry } from "./devices.ts";
+import { adoptLegacyDataDir } from "./state.ts";
 import { companionEndpointCandidates, hostedCompanionUrl } from "./endpoints.ts";
 import { lanAddresses, refreshTailnetName, tailnetName, tailscaleAddress } from "./listener.ts";
 import {
@@ -25,6 +27,7 @@ import { notifyDeviceRevoked } from "./harness-notice.ts";
 import { createProxyHandler } from "./proxy.ts";
 import { companionOriginSocket, listenCompanionOrigin } from "./origin.ts";
 import { gzipTunnelReplies } from "./tunnel-gzip.ts";
+import { LEGACY_BONJOUR_SERVICE_TYPES } from "./legacy-names.generated.ts";
 import { normalizedPhoneSecretPublicKey } from "./phone-secret-key.ts";
 
 // Only Electron supplies this port; Electron children fail closed until initialized.
@@ -38,7 +41,7 @@ const controlReady = controlToken ? Promise.resolve() : new Promise<void>((resol
 parentPort?.on("message", ({ data }) => {
   if (!data || typeof data !== "object") return;
   const message = data as Record<string, unknown>;
-  if (message.type !== "openmausbot:companion-mutation-token") return;
+  if (message.type !== "fluffybot:companion-mutation-token") return;
   if (typeof message.token === "string" && /^[A-Za-z0-9_-]{43}$/.test(message.token)) {
     mutationToken = message.token;
   }
@@ -54,15 +57,15 @@ const num = (value: string | undefined, fallback: number): number => {
   return Number.isInteger(parsed) && parsed > 0 && parsed < 65536 ? parsed : fallback;
 };
 
-const HARNESS_PORT = num(process.env.OMB_PORT, 8799);
-const WEBHOOK_PORT = num(process.env.OMB_WEBHOOK_PORT, HARNESS_PORT + 1);
-const COMPANION_PORT = num(process.env.OMB_COMPANION_PORT, 8810);
-const CONTROL_PORT = num(process.env.OMB_CONTROL_PORT, 8811);
-const SERVICE_TYPE = "_openmausbot._tcp";
-let hostedUrl = hostedCompanionUrl(process.env.OMB_COMPANION_HOSTED_URL);
-const PRIVATE_ORIGIN = companionOriginSocket(process.env.OMB_COMPANION_INTERNAL_ORIGIN);
+const HARNESS_PORT = num(process.env.FLUFFYBOT_PORT, 8799);
+const WEBHOOK_PORT = num(process.env.FLUFFYBOT_WEBHOOK_PORT, HARNESS_PORT + 1);
+const COMPANION_PORT = num(process.env.FLUFFYBOT_COMPANION_PORT, 8810);
+const CONTROL_PORT = num(process.env.FLUFFYBOT_CONTROL_PORT, 8811);
+const SERVICE_TYPE = "_fluffybot._tcp";
+let hostedUrl = hostedCompanionUrl(process.env.FLUFFYBOT_COMPANION_HOSTED_URL);
+const PRIVATE_ORIGIN = companionOriginSocket(process.env.FLUFFYBOT_COMPANION_INTERNAL_ORIGIN);
 const SECRET_PUBLIC_KEY = normalizedPhoneSecretPublicKey(
-  process.env.OMB_PHONE_SECRET_PUBLIC_KEY ?? "",
+  process.env.FLUFFYBOT_PHONE_SECRET_PUBLIC_KEY ?? "",
 );
 
 /** Checked up front: the collision is a race, and the loser's error surfaces
@@ -77,11 +80,11 @@ const conflict = (name: string, port: number): string | null => {
   return owner ? `${name} is set to port ${port}, which is ${owner}` : null;
 };
 
-/** OMB_COMPANION_NAME wins; otherwise the harness's profile name, read once at
+/** FLUFFYBOT_COMPANION_NAME wins; otherwise the harness's profile name, read once at
  * startup. Failures fall back: no part of pairing depends on the name. */
-let cachedName = process.env.OMB_COMPANION_NAME?.trim() || "";
+let cachedName = process.env.FLUFFYBOT_COMPANION_NAME?.trim() || "";
 
-const machineName = (): string => cachedName || "Dotbox";
+const machineName = (): string => cachedName || "FluffyBot";
 
 async function refreshMachineName(): Promise<void> {
   if (cachedName) return;
@@ -97,6 +100,7 @@ async function refreshMachineName(): Promise<void> {
   }
 }
 
+adoptLegacyDataDir();
 const devices = new DeviceRegistry();
 const mdns = new MdnsResponder();
 
@@ -112,6 +116,7 @@ const watcher = createAddressWatcher({
 const service = (): ServiceInfo => ({
   name: dnsLabel(machineName()),
   type: SERVICE_TYPE,
+  alsoTypes: LEGACY_BONJOUR_SERVICE_TYPES,
   port: COMPANION_PORT,
   host: defaultHostName(),
   addresses: advertisableAddresses(),
@@ -167,7 +172,7 @@ const listen = (server: ReturnType<typeof createServer>, port: number, host: str
     const onError = (error: NodeJS.ErrnoException) => {
       server.removeListener("listening", onListening);
       const hint = ` — another copy of the companion may already be running; ${
-        port === COMPANION_PORT ? "OMB_COMPANION_PORT" : "OMB_CONTROL_PORT"
+        port === COMPANION_PORT ? "FLUFFYBOT_COMPANION_PORT" : "FLUFFYBOT_CONTROL_PORT"
       } chooses a different one`;
       reject(
         error.code === "EADDRINUSE"
@@ -191,13 +196,13 @@ const listen = (server: ReturnType<typeof createServer>, port: number, host: str
 
 async function main(): Promise<void> {
   const clash =
-    conflict("OMB_COMPANION_PORT", COMPANION_PORT) ?? conflict("OMB_CONTROL_PORT", CONTROL_PORT);
+    conflict("FLUFFYBOT_COMPANION_PORT", COMPANION_PORT) ?? conflict("FLUFFYBOT_CONTROL_PORT", CONTROL_PORT);
   if (clash) throw new Error(`${clash}. Pick another port.`);
 
   // 127.0.0.1 and 0.0.0.0 on one port collide; name it rather than EADDRINUSE.
   if (COMPANION_PORT === CONTROL_PORT) {
     throw new Error(
-      `OMB_COMPANION_PORT and OMB_CONTROL_PORT are both port ${COMPANION_PORT}, and they cannot share one: ` +
+      `FLUFFYBOT_COMPANION_PORT and FLUFFYBOT_CONTROL_PORT are both port ${COMPANION_PORT}, and they cannot share one: ` +
         `the first is open to your network and the second must never be. Pick another port.`,
     );
   }

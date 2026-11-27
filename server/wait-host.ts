@@ -3,6 +3,7 @@ import { buildNotification } from "./notify.ts";
 import type { RoutineManager, RoutineRun } from "./routines.ts";
 import type { BotRecord, Store } from "./store.ts";
 import type { WaitManager, WaitManagerOptions } from "./waits.ts";
+import { RUN_ON_BOT } from "../shared/legacy-names.ts";
 
 export interface WaitHostDeps {
   store: Pick<Store, "appendMessage" | "patchMessage" | "patchTask" | "messagesFor" | "bot">;
@@ -74,7 +75,7 @@ export function createWaitHost(deps: WaitHostDeps): Pick<WaitManagerOptions, "so
         webhookName: wait.label,
         prompt: `[Wait finished: ${wait.label}] ${wait.followUp}`,
         botId: wait.botId,
-        runOn: "maus",
+        runOn: RUN_ON_BOT,
         deliveryId: wait.id,
         receivedAt: now(),
         eventSource: "wait",

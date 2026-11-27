@@ -34,7 +34,7 @@ const on = (instanceId: string, model: string): ModelSelection => ({ instanceId,
 const KAI = { id: "kai", name: "Kai" };
 
 const freshDir = () => {
-  const dir = mkdtempSync(join(tmpdir(), "omb-limit-takeover-"));
+  const dir = mkdtempSync(join(tmpdir(), "fluffybot-limit-takeover-"));
   dirs.push(dir);
   return dir;
 };
@@ -71,6 +71,13 @@ describe("which AI carries on while one is limited", () => {
     expect(takeover({ engines: () => [CODEX, apiClaude, GO] }).instance.backups("kai", on("codex", "gpt-6"))).toEqual([on("opencode", "go-default")]);
     expect(takeover({ engines: () => [CODEX, apiClaude], chosen: () => [on("claude-api", "claude-opus-5-5")] }).instance.backups("kai", on("codex", "gpt-6")))
       .toEqual([on("claude-api", "claude-opus-5-5")]);
+  });
+
+  it("offers no AI to a bot whose fallback is turned off, whatever its chosen backups", () => {
+    const { instance } = takeover({ chosen: () => [on("opencode", "go-default")], fallbackAllowed: (botId) => botId !== "kai" });
+    expect(instance.backups("kai", on("codex", "gpt-6"))).toEqual([]);
+    expect(instance.backups("kai", on("codex", "gpt-6"), "signed-out")).toEqual([]);
+    expect(instance.backups("ana", on("codex", "gpt-6"))).toEqual([on("opencode", "go-default"), on("claude", "claude-opus-5-5")]);
   });
 
   it("takes the backups the person chose first, then the AI a new bot would get, and never the limited AI", () => {

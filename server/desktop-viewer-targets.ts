@@ -31,3 +31,24 @@ export function localDesktopTarget(target: LocalVmTarget, deps: {
     },
   };
 }
+
+/**
+ * A bot's cloud desktop opens for a bot pinned to it (or owning a team computer) at once; a bot on Auto only while the
+ * computer it is using is that cloud desktop, so opening the viewer never moves it to the cloud.
+ */
+export function cloudDesktopTarget(id: string, bot: { computer?: string; cloudBackend?: string } | undefined, deps: {
+  ownsTeamComputer: boolean;
+  usingCloud: () => Promise<boolean>;
+  resolve: DesktopTarget["resolve"];
+}): DesktopTarget | undefined {
+  if (!bot) return undefined;
+  const pinned = bot.computer === "cloud" || deps.ownsTeamComputer;
+  if (!pinned && (bot.computer !== undefined || bot.cloudBackend === "vps")) return undefined;
+  return {
+    key: id,
+    async resolve(ctx) {
+      if (!pinned && !(await deps.usingCloud())) throw Object.assign(new Error("This bot is not using its cloud computer right now"), { status: 409 });
+      return deps.resolve(ctx);
+    },
+  };
+}

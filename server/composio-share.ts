@@ -1,9 +1,10 @@
-// One person's connected apps on this computer and on their own Cloud. With Dotbox's connected-apps service, this
+// One person's connected apps on this computer and on their own Cloud. With FluffyBot's connected-apps service, this
 // computer's installation mints a code for the Cloud's installation, which then acts as the same Composio user. With the
 // person's own Composio project, the Cloud saves the same key and user. A Cloud whose own apps are already connected
 // keeps them: each app connected here is then connected there once.
 import { createHash } from "node:crypto";
 import { z } from "zod";
+import { COMPOSIO_OWN_ACCOUNT_LABEL } from "../shared/legacy-names.ts";
 
 import * as composio from "./composio.ts";
 import { saveConfig, syncCredentialEnv, type AppConfig } from "./config.ts";
@@ -25,7 +26,7 @@ export interface ComposioIdentity {
 const meSchema = z.object({ installationId: z.string().min(1), user: z.string().regex(/^[0-9a-f]{24}$/u).optional(), shared: z.boolean().optional() });
 const IDENTITY_TTL_MS = 10 * 60_000;
 const APPS_TTL_MS = 10 * 60_000;
-const ownDigest = (userId: string) => createHash("sha256").update(`omb-composio-own:${userId}`).digest("hex").slice(0, 24);
+const ownDigest = (userId: string) => createHash("sha256").update(`${COMPOSIO_OWN_ACCOUNT_LABEL}${userId}`).digest("hex").slice(0, 24);
 
 let identity: { token: string; at: number; value: { installationId: string; user?: string; shared: boolean } } | null = null;
 let apps: { key: string; at: number; slugs: string[] } | null = null;

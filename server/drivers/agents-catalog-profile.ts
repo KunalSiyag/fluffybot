@@ -1,4 +1,4 @@
-// The OMB_* switches the harness gives the agents proxy, read into the profile agents-catalog.ts lists tools for.
+// The FLUFFYBOT_* switches the harness gives the agents proxy, read into the profile agents-catalog.ts lists tools for.
 
 /** Which tools a conversation is shown, the same on every one of its turns. Presentation only: the server still
  * authenticates and scopes every call. */
@@ -22,32 +22,35 @@ export interface CatalogProfile {
   escalations?: boolean;
   /** A Team Cloud: message_person is mounted. */
   team?: boolean;
-  /** The person's MausBot with a Chief's powers: its notification tools are mounted. */
-  mausbot?: boolean;
+  /** The person's helper bot with a Chief's powers: its notification tools are mounted. */
+  helper?: boolean;
   /** A direct chat whose bot may pick where it works (Works on is not Off and no team computer is its own): select_computer
    * is mounted, and the harness refuses a pick on any turn but a person's own message. */
   computerSelection?: boolean;
   /** A room's thread: the widget and page tools, which rooms refuse, and the wait tools, since a room holds no wait,
    * are not mounted. */
   room?: boolean;
+  /** The bot has an email address: email_reply is mounted. */
+  email?: boolean;
 }
 
 /** Everything is off unless the harness says "1". */
 export function catalogProfileFromEnv(env: NodeJS.ProcessEnv): CatalogProfile {
   return {
-    skillAuthoring: env.OMB_SKILL_AUTHORING_ENABLED === "1",
-    sharedComputers: env.OMB_SHARED_COMPUTERS_ENABLED === "1",
-    voiceNotes: env.OMB_VOICE_NOTES === "1",
-    xResearch: env.OMB_X_RESEARCH === "1",
-    research: env.OMB_RESEARCH === "1",
-    cloudHome: env.OMB_CLOUD_HOME === "1",
-    memoryEnabled: env.OMB_MEMORY_ENABLED !== "0",
-    chief: env.OMB_CHIEF_OF_STAFF === "1",
-    botId: env.OMB_BOT_ID ?? "",
-    escalations: env.OMB_ESCALATIONS === "1",
-    team: env.OMB_TEAM_PEOPLE === "1",
-    mausbot: env.OMB_MAUSBOT === "1",
-    computerSelection: env.OMB_COMPUTER_SELECTION === "1",
-    room: env.OMB_ROOM === "1",
+    skillAuthoring: env.FLUFFYBOT_SKILL_AUTHORING_ENABLED === "1",
+    sharedComputers: env.FLUFFYBOT_SHARED_COMPUTERS_ENABLED === "1",
+    voiceNotes: env.FLUFFYBOT_VOICE_NOTES === "1",
+    xResearch: env.FLUFFYBOT_X_RESEARCH === "1",
+    research: env.FLUFFYBOT_RESEARCH === "1",
+    cloudHome: env.FLUFFYBOT_CLOUD_HOME === "1",
+    memoryEnabled: env.FLUFFYBOT_MEMORY_ENABLED !== "0",
+    chief: env.FLUFFYBOT_CHIEF_OF_STAFF === "1",
+    botId: env.FLUFFYBOT_BOT_ID ?? "",
+    escalations: env.FLUFFYBOT_ESCALATIONS === "1",
+    team: env.FLUFFYBOT_TEAM_PEOPLE === "1",
+    helper: env.FLUFFYBOT_HELPER === "1",
+    computerSelection: env.FLUFFYBOT_COMPUTER_SELECTION === "1",
+    room: env.FLUFFYBOT_ROOM === "1",
+    email: env.FLUFFYBOT_EMAIL === "1",
   };
 }

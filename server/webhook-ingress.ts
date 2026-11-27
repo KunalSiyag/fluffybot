@@ -1,5 +1,6 @@
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import { z } from "zod";
+import { LEGACY_WEBHOOK_SECRET_HEADERS } from "../shared/legacy-names.ts";
 
 import { parseJson, type JsonValue } from "./schema.ts";
 import type { WebhookManager } from "./webhooks.ts";
@@ -65,10 +66,13 @@ function header(req: IncomingMessage, name: string): string | undefined {
   return Array.isArray(value) ? value[0] : value;
 }
 
+/** Where a sender without an Authorization header puts the webhook's secret. */
+export const SECRET_HEADER = "x-fluffybot-secret";
+
 function bearerSecret(req: IncomingMessage): string {
   const authorization = header(req, "authorization") ?? "";
   const match = authorization.match(/^Bearer\s+(.+)$/i);
-  return match?.[1]?.trim() || header(req, "x-openmaus-secret")?.trim() || "";
+  return match?.[1]?.trim() || [SECRET_HEADER, ...LEGACY_WEBHOOK_SECRET_HEADERS].map((name) => header(req, name)?.trim()).find(Boolean) || "";
 }
 
 function deliveryId(req: IncomingMessage): string | undefined {
@@ -98,7 +102,7 @@ export function createWebhookIngressHandler(manager: WebhookManager, claimReques
       return json(res, 400, { error: "Invalid request URL" });
     }
     if (req.method === "GET" && url.pathname === "/health") {
-      return json(res, 200, { app: "openmausbot-webhooks", ready: true });
+      return json(res, 200, { app: "fluffybot-webhooks", ready: true });
     }
     const match = url.pathname.match(/^\/hooks\/(wh_[A-Za-z0-9_-]+)(?:\/([^/]+))?$/);
     if (!match) return json(res, 404, { error: "Unknown webhook endpoint" });

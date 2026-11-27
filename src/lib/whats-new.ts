@@ -7,18 +7,20 @@ import { t } from "@/lib/i18n";
 import { WHATS_NEW_NOTICE } from "@/lib/notices";
 
 export type WhatsNewSlide = "pro" | "team";
-/** Who the account is to MausBot Cloud: no plan, a plan of its own, in a team, or something else (being bought, needing
+/** Who the account is to FluffyBot Cloud: no plan, a plan of its own, in a team, or something else (being bought, needing
  * attention, not checked). Null until the sign-in is restored and checked. */
 export type WhatsNewAudience = "none" | "own" | "team" | "other";
 
 /** Each slide's tag on the Cloud's funnel: `src` on its links, and `source` on the checkout the app opens from it. */
 export const WHATS_NEW_SOURCES = { pro: "app_whats_new_pro", team: "app_whats_new_team" } as const satisfies Record<WhatsNewSlide, string>;
-const CLOUD_SITE = "https://cloud.openmausbot.com", STAGING_SITE = "https://omb-cloud-staging.fly.dev";
+export interface CloudSites { live: string; staging: string }
+/** The Cloud website the popup's links open. FluffyBot has no Cloud website, and without one there is no popup. */
+export const CLOUD_SITES: CloudSites = { live: "", staging: "" };
 
 /** The Cloud website's Home, which shows the plans to someone without one; `src` on /cloud opens that page. */
-export const newCloudUrl = (staging = false) => `${staging ? STAGING_SITE : CLOUD_SITE}/cloud?src=${WHATS_NEW_SOURCES.pro}`;
+export const newCloudUrl = (site: string) => `${site}/cloud?src=${WHATS_NEW_SOURCES.pro}`;
 /** The Team plan's checkout, as the website's Get Team opens it: its free trial while the Admin offers one. */
-export const startTeamUrl = (staging = false) => `${staging ? STAGING_SITE : CLOUD_SITE}/pro/buy?plan=team&src=${WHATS_NEW_SOURCES.team}`;
+export const startTeamUrl = (site: string) => `${site}/pro/buy?plan=team&src=${WHATS_NEW_SOURCES.team}`;
 
 const listedCloud = (account: CloudAccountState, team: boolean) =>
   (account.clouds ?? []).some(cloud => cloud.managed !== false && cloud.status !== "ended" && (cloud.teamId !== null) === team);
@@ -43,14 +45,17 @@ export interface WhatsNewView {
   slides: WhatsNewSlide[];
   audience: "none" | "own";
   signedIn: boolean;
-  staging: boolean;
+  /** The Cloud website its links open: the staging Admin's for a staging account. */
+  site: string;
   /** Each slide's plan in the Admin's words: its name, and its price line. */
   plans: Partial<Record<WhatsNewSlide, { name: string; terms: string }>>;
 }
 
 /** "loading" while the account or the offer is read; "none" when nothing is for this account now (a later launch may say
- * otherwise). A slide whose plan the Admin doesn't offer is left out. */
-export function whatsNewView(account: CloudAccountState | null, offer: CloudOffer | null | undefined): WhatsNewView | "loading" | "none" {
+ * otherwise), or there is no Cloud website for its links. A slide whose plan the Admin doesn't offer is left out. */
+export function whatsNewView(account: CloudAccountState | null, offer: CloudOffer | null | undefined, sites: CloudSites = CLOUD_SITES): WhatsNewView | "loading" | "none" {
+  const site = account?.staging === true ? sites.staging : sites.live;
+  if (!site) return "none";
   const audience = whatsNewAudience(account);
   if (audience === null) return "loading";
   if (audience !== "none" && audience !== "own") return "none";
@@ -66,7 +71,7 @@ export function whatsNewView(account: CloudAccountState | null, offer: CloudOffe
   }
   const slides = wanted.filter(slide => plans[slide]);
   if (!slides.length) return "none";
-  return { slides, audience, signedIn: account?.status === "connected", staging: account?.staging === true, plans };
+  return { slides, audience, signedIn: account?.status === "connected", site, plans };
 }
 
 export type WhatsNewAction = "seen" | "next" | "back" | "get_pro" | "see_cloud" | "start_team" | "not_now" | "close";

@@ -1,7 +1,7 @@
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { Plus } from "lucide-react";
-import { MausAvatar } from "./Avatar";
+import { MascotAvatar } from "./Avatar";
 import { NewBotDialog } from "./lazy-screens";
 import { READY_BOT_CATEGORIES, READY_BOTS, matchesReadyBot, type ReadyBotCategory } from "@/lib/ready-bots";
 import { cn } from "@/lib/cn";
@@ -19,22 +19,24 @@ const CATEGORY_KEYS: Record<ReadyBotCategory, LocaleKey> = {
   design: "readyBots.category.design", sales: "readyBots.category.sales", personal: "readyBots.category.personal",
 };
 
-export function ReadyBotGallery({ search, onDialog, onAdded }: {
+export function ReadyBotGallery({ search, onDialog, onAdded, whenNoMatch = null }: {
   search: string;
   /** The New bot dialog is open over Templates, so Templates must leave its keys alone. */
   onDialog: (open: boolean) => void;
   onAdded: (bot: Bot) => void;
+  /** Shown in the gallery's place when a search matches none of its bots. */
+  whenNoMatch?: ReactNode;
 }) {
   const [category, setCategory] = useState<ReadyBotCategory | null>(null);
   const { dispatch } = useStore();
   const [adding, setAdding] = useState<string | null>(null);
   const open = (id: string | null) => {
     // A paired device may not read the host's New bot defaults that the review is filled from.
-    if (id !== null && window.ogb?.remoteClient?.active) { dispatch({ type: "newBot", onCreated: onAdded }); return; }
+    if (id !== null && window.fluffybot?.remoteClient?.active) { dispatch({ type: "newBot", onCreated: onAdded }); return; }
     setAdding(id); onDialog(id !== null);
   };
   const visible = READY_BOTS.filter((bot) => (!category || bot.category === category) && matchesReadyBot(bot, search));
-  if (search.trim() && visible.length === 0) return null;
+  if (search.trim() && visible.length === 0) return whenNoMatch;
   return <section className="mb-8" aria-labelledby="ready-bots-title">
     <div className="mb-1 flex flex-wrap items-baseline justify-between gap-2">
       <h3 id="ready-bots-title" className="text-[12px] font-medium text-ink-secondary">{t("readyBots.title")}</h3>
@@ -51,7 +53,7 @@ export function ReadyBotGallery({ search, onDialog, onAdded }: {
     <div className="grid grid-cols-1 gap-3 md:grid-cols-2 lg:grid-cols-3">
       {visible.map((bot) => <article key={bot.id} data-ready-bot={bot.id} className="flex flex-col rounded-2xl border border-hairline/40 bg-card p-4">
         <div className="flex items-center gap-3">
-          <MausAvatar color={bot.look.color} bodyId={bot.look.mascotBody} size={40} animated={false} label={bot.name} />
+          <MascotAvatar color={bot.look.color} bodyId={bot.look.mascotBody} size={40} animated={false} label={bot.name} />
           <div className="min-w-0 flex-1">
             <h4 className="truncate text-[14px] font-medium text-ink">{bot.name}</h4>
             <p className="truncate text-[12px] text-ink-secondary">{bot.title} · {t(CATEGORY_KEYS[bot.category])}</p>

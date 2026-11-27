@@ -1,7 +1,8 @@
-// Dotbox desktop control mode. Screenshots and mouse clicks (CLOUD_COMPUTER_TOOLS) are always there; when the person
+// FluffyBot desktop control mode. Screenshots and mouse clicks (CLOUD_COMPUTER_TOOLS) are always there; when the person
 // asks for it, by starting a message with "!desktop", the turn also gets vercel-labs/agent-desktop's accessibility-tree
 // tools: read an app as a tree of elements with refs, act on a ref, and only fall back to pixels when the tree is empty.
 import type { WireMessage } from "../shared/wire.ts";
+import { sandboxCommand } from "./sandbox-commands.ts";
 
 export const DESKTOP_MARKER = "!desktop";
 
@@ -142,8 +143,8 @@ export function desktopCommand(name: string, args: Record<string, unknown>): str
     default:
       throw new Error("Unknown desktop tool.");
   }
-  // dotbox-exec joins the desktop's D-Bus and accessibility session; without it (a plain image) run the CLI as is.
-  return `$(command -v dotbox-exec || true) agent-desktop ${argv.join(" ")}`;
+  // fluffybot-exec joins the desktop's D-Bus and accessibility session; without it (a plain image) run the CLI as is.
+  return `${sandboxCommand("exec")} agent-desktop ${argv.join(" ")}`;
 }
 
 const MAX_RESULT = 60_000;

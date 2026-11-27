@@ -1,15 +1,25 @@
 import { parseJson, type JsonValue } from "./schema.ts";
 import { isBotPackage, parseBotPackage, parsePackageDocument, upgradeV1, type PackageDocument, type ParsedBotPackage } from "./bot-package.ts";
 import { PACKAGE_V1_VERSION } from "../shared/package-format.ts";
+import { withCurrentFormat } from "../shared/format-id.ts";
 import { parseTeamManifest, type ParsedTeamManifest } from "./team-manifest.ts";
 import { grokMarketplaceSlugFrom, grokMarketplaceUrl, grokShareIdFrom, grokShareUrl, type GrokTemplateCard } from "../shared/grok-import.ts";
+import { LEGACY_TEAM_FILE_SUFFIXES } from "../shared/legacy-names.ts";
 
-export const TEAM_LIBRARY_REPOSITORY = "https://github.com/milind-soni/openmausbot-teams";
-export const TEAM_LIBRARY_RAW_ROOT = "https://raw.githubusercontent.com/milind-soni/openmausbot-teams/main";
-export const TEAM_LIBRARY_CATALOG_URL = `${TEAM_LIBRARY_RAW_ROOT}/catalog.json`;
+/** `FLUFFYBOT_TEAM_LIBRARY_URL`: the https root of a community catalog, where `catalog.json` sits beside the files it
+ * lists. Without one there is no community catalog and the server asks nobody. */
+export function teamLibraryRoot(env: NodeJS.ProcessEnv = process.env): string | null {
+  const raw = env.FLUFFYBOT_TEAM_LIBRARY_URL?.trim();
+  if (!raw || !URL.canParse(raw)) return null;
+  const url = new URL(raw);
+  if (url.protocol !== "https:" || url.username || url.password || url.search || url.hash) return null;
+  return url.href.replace(/\/+$/, "");
+}
 
 const MAX_CATALOG_BYTES = 256_000;
 const MAX_MANIFEST_BYTES = 1_000_000;
+/** A team file in a catalog or a repository's root: the name written today, then the ones older catalogs use. */
+const TEAM_FILE_SUFFIXES = [".fluffybot.json", ...LEGACY_TEAM_FILE_SUFFIXES] as const;
 
 export interface TeamCatalogEntry {
   slug: string;
@@ -28,9 +38,10 @@ export interface TeamCatalogEntry {
 }
 
 export interface TeamCatalog {
-  format: "openmaus.catalog";
+  format: "fluffybot.catalog";
   version: 1;
-  repositoryUrl: typeof TEAM_LIBRARY_REPOSITORY;
+  /** The catalog's own page for people, or "" when it names none. */
+  repositoryUrl: string;
   teams: TeamCatalogEntry[];
 }
 
@@ -46,14 +57,14 @@ function text(value: unknown, field: string, max: number): string {
   return normalized;
 }
 
-function relativeFile(value: unknown, field: string, suffix: string, prefix: string): string {
+function relativeFile(value: unknown, field: string, suffixes: readonly string[], prefix: string): string {
   const path = text(value, field, 300);
   if (
     path.startsWith("/") ||
     path.includes("\\") ||
     path.split("/").some((part) => !part || part === "." || part === "..") ||
     !path.startsWith(prefix) ||
-    !path.endsWith(suffix)
+    !suffixes.some((suffix) => path.endsWith(suffix))
   ) {
     throw new Error(`${field} is not a safe catalog path`);
   }
@@ -65,9 +76,17 @@ function stringList(value: unknown, field: string, maxItems: number): string[] {
   return value.map((item, index) => text(item, `${field}[${index}]`, 100));
 }
 
+/** A page a person may open from the app: https, with no credentials. */
+function publicPage(value: unknown): string {
+  if (typeof value !== "string" || !URL.canParse(value)) return "";
+  const url = new URL(value);
+  return url.protocol === "https:" && !url.username && !url.password ? url.href : "";
+}
+
 /** Validate the remotely maintained index before any of it reaches the renderer. */
 export function parseTeamCatalog(value: unknown): TeamCatalog {
-  if (!isRecord(value) || value.format !== "openmaus.catalog" || value.version !== 1) {
+  value = withCurrentFormat(value);
+  if (!isRecord(value) || value.format !== "fluffybot.catalog" || value.version !== 1) {
     throw new Error("The team library catalog is not supported");
   }
   if (!Array.isArray(value.teams) || value.teams.length > 100) {
@@ -95,26 +114,26 @@ export function parseTeamCatalog(value: unknown): TeamCatalog {
         : {}),
       ...(typeof raw.featured === "boolean" ? { featured: raw.featured } : {}),
       ...(raw.package !== undefined
-        ? { package: relativeFile(raw.package, `${field}.package`, ".md", "packages/") }
+        ? { package: relativeFile(raw.package, `${field}.package`, [".md"], "packages/") }
         : {}),
-      manifest: relativeFile(raw.manifest, `${field}.manifest`, ".mausteam.json", prefix),
-      readme: relativeFile(raw.readme, `${field}.readme`, "README.md", prefix),
+      manifest: relativeFile(raw.manifest, `${field}.manifest`, TEAM_FILE_SUFFIXES, prefix),
+      readme: relativeFile(raw.readme, `${field}.readme`, ["README.md"], prefix),
       members:
         typeof raw.members === "number" && Number.isSafeInteger(raw.members) && raw.members > 0 && raw.members <= 200
           ? raw.members
           : (() => { throw new Error(`${field}.members is invalid`); })(),
       skills: Array.isArray(raw.skills)
         ? raw.skills.map((skill, skillIndex) =>
-            relativeFile(skill, `${field}.skills[${skillIndex}]`, "SKILL.md", `${prefix}skills/`),
+            relativeFile(skill, `${field}.skills[${skillIndex}]`, ["SKILL.md"], `${prefix}skills/`),
           )
         : (() => { throw new Error(`${field}.skills is invalid`); })(),
       requires: { apps: stringList(requires.apps ?? [], `${field}.requires.apps`, 30) },
     };
   });
   return {
-    format: "openmaus.catalog",
+    format: "fluffybot.catalog",
     version: 1,
-    repositoryUrl: TEAM_LIBRARY_REPOSITORY,
+    repositoryUrl: publicPage(value.repositoryUrl),
     teams,
   };
 }
@@ -154,8 +173,10 @@ async function fetchText(url: string, maxBytes: number, fetcher: Fetcher): Promi
   return raw;
 }
 
-export async function fetchTeamCatalog(fetcher: Fetcher = fetch): Promise<TeamCatalog> {
-  return parseTeamCatalog(await fetchJson(TEAM_LIBRARY_CATALOG_URL, MAX_CATALOG_BYTES, fetcher));
+/** `root`: teamLibraryRoot(). Without one the catalog is empty and nothing is fetched. */
+export async function fetchTeamCatalog(fetcher: Fetcher = fetch, root = teamLibraryRoot()): Promise<TeamCatalog> {
+  if (!root) return { format: "fluffybot.catalog", version: 1, repositoryUrl: "", teams: [] };
+  return parseTeamCatalog(await fetchJson(`${root}/catalog.json`, MAX_CATALOG_BYTES, fetcher));
 }
 
 export type ParsedShareableTeam = ParsedTeamManifest | ParsedBotPackage | PackageDocument;
@@ -173,12 +194,12 @@ async function fetchShareable(url: string, fetcher: Fetcher): Promise<ParsedShar
     : parseShareable(await fetchJson(url, MAX_MANIFEST_BYTES, fetcher));
 }
 
-export async function fetchLibraryTeam(slug: string, fetcher: Fetcher = fetch): Promise<ParsedShareableTeam> {
+export async function fetchLibraryTeam(slug: string, fetcher: Fetcher = fetch, root = teamLibraryRoot()): Promise<ParsedShareableTeam> {
   if (!/^[a-z0-9][a-z0-9-]*$/.test(slug)) throw new Error("That team name is invalid");
-  const catalog = await fetchTeamCatalog(fetcher);
+  const catalog = await fetchTeamCatalog(fetcher, root);
   const entry = catalog.teams.find((team) => team.slug === slug);
   if (!entry) throw Object.assign(new Error("That library team was not found"), { status: 404 });
-  return fetchShareable(`${TEAM_LIBRARY_RAW_ROOT}/${entry.package ?? entry.manifest}`, fetcher);
+  return fetchShareable(`${root}/${entry.package ?? entry.manifest}`, fetcher);
 }
 
 const MAX_CHIEF_TEAMS = 30;
@@ -205,12 +226,12 @@ function libraryRoles(team: ParsedShareableTeam): LibraryRole[] {
 
 /** Each ready-made team's name, one line and roles: enough for a Chief to create the team itself, one specialist at a
  * time. A team whose file cannot be read keeps its name and summary with no roles. */
-export async function libraryTeamRoles(fetcher: Fetcher = fetch): Promise<LibraryTeamRoles[]> {
-  const catalog = await fetchTeamCatalog(fetcher);
+export async function libraryTeamRoles(fetcher: Fetcher = fetch, root = teamLibraryRoot()): Promise<LibraryTeamRoles[]> {
+  const catalog = await fetchTeamCatalog(fetcher, root);
   return Promise.all(catalog.teams.slice(0, MAX_CHIEF_TEAMS).map(async (entry) => ({
     name: entry.name,
     summary: entry.summary,
-    roles: await fetchShareable(`${TEAM_LIBRARY_RAW_ROOT}/${entry.package ?? entry.manifest}`, fetcher).then(libraryRoles, () => []),
+    roles: await fetchShareable(`${root}/${entry.package ?? entry.manifest}`, fetcher).then(libraryRoles, () => []),
   })));
 }
 
@@ -235,14 +256,8 @@ export function githubManifestUrls(input: string): string[] {
   if (url.hostname === "github.com" || url.hostname === "www.github.com") {
     if (parts.length === 2) {
       const [owner, repo] = parts;
-      return [
-        `https://raw.githubusercontent.com/${owner}/${repo}/main/botmrr.md`,
-        `https://raw.githubusercontent.com/${owner}/${repo}/main/team.md`,
-        `https://raw.githubusercontent.com/${owner}/${repo}/main/team.mausteam.json`,
-        `https://raw.githubusercontent.com/${owner}/${repo}/master/botmrr.md`,
-        `https://raw.githubusercontent.com/${owner}/${repo}/master/team.md`,
-        `https://raw.githubusercontent.com/${owner}/${repo}/master/team.mausteam.json`,
-      ];
+      const files = ["botmrr.md", "team.md", ...TEAM_FILE_SUFFIXES.map((suffix) => `team${suffix}`)];
+      return ["main", "master"].flatMap((branch) => files.map((file) => `https://raw.githubusercontent.com/${owner}/${repo}/${branch}/${file}`));
     }
     if (parts.length >= 5 && (parts[2] === "blob" || parts[2] === "raw")) {
       const [owner, repo, , ref, ...file] = parts;

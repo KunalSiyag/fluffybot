@@ -44,7 +44,7 @@ export function EngineSignInCard({ session, bot, instance, onSucceeded }: Engine
   } else if (notInstalled(instance)) {
     body = (
       <>
-        <Text style={[styles.muted, cardStyles.message]}>{`${instance.displayName} isn't installed on your Dotbox server yet.`}</Text>
+        <Text style={[styles.muted, cardStyles.message]}>{`${instance.displayName} isn't installed on your FluffyBot server yet.`}</Text>
         <Button label="Open AI providers" primary onPress={openProviders} style={cardStyles.button} />
       </>
     );
@@ -52,7 +52,7 @@ export function EngineSignInCard({ session, bot, instance, onSucceeded }: Engine
     const reason = instance.snapshot.authenticationUnavailableReason || (instance.snapshot.state === "unavailable" ? instance.snapshot.reason : "");
     body = (
       <>
-        <Text style={[styles.muted, cardStyles.message]}>{reason || "Sign in to this engine on the computer running Dotbox."}</Text>
+        <Text style={[styles.muted, cardStyles.message]}>{reason || "Sign in to this engine on the computer running FluffyBot."}</Text>
         <Button label="Open AI providers" onPress={openProviders} style={cardStyles.button} />
       </>
     );

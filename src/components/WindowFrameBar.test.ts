@@ -3,7 +3,7 @@ import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import type { UpdaterState } from "@/types/ogb";
+import type { UpdaterState } from "@/types/fluffybot";
 
 type Place = { local: boolean; name: string; origin?: string; color?: string; home?: boolean; role?: string; localPath?: string };
 const fixture = vi.hoisted(() => ({
@@ -26,7 +26,6 @@ vi.mock("./DesktopCapabilities", async (importOriginal) => ({
 }));
 
 import { setLocale } from "@/lib/i18n";
-import { tilesClearCorner } from "./SidebarTiles";
 import { UpdateIndicator } from "./UpdateIndicator";
 import { WindowFrameBar } from "./WindowFrameBar";
 
@@ -46,9 +45,9 @@ beforeEach(() => {
   fixture.dispatch.mockClear();
   fixture.frameDrawn.mockClear();
   place = { local: false, name: "My Cloud", origin: "https://cloud.example", color: "blue" };
-  Object.assign(window, { ogb: { workspaces: { state: async () => place, onChanged: () => () => {}, menu: async () => {} } } });
+  Object.assign(window, { fluffybot: { workspaces: { state: async () => place, onChanged: () => () => {}, menu: async () => {} } } });
 });
-afterEach(async () => { await act(async () => root?.unmount()); root = null; host.remove(); delete (window as { ogb?: unknown }).ogb; });
+afterEach(async () => { await act(async () => root?.unmount()); root = null; host.remove(); delete (window as { fluffybot?: unknown }).fluffybot; });
 
 async function mount(element: ReturnType<typeof createElement>) {
   root = createRoot(host);
@@ -104,7 +103,7 @@ describe("the window frame's top bar", () => {
   });
 
   it("names nothing where main says nothing (a browser, a remote client, an older app)", async () => {
-    delete (window as { ogb?: unknown }).ogb;
+    delete (window as { fluffybot?: unknown }).fluffybot;
     await mount(createElement(WindowFrameBar));
     expect(middle()).toBeNull();
     expect(bar()!.children).toHaveLength(3);
@@ -165,22 +164,5 @@ describe("the window frame's top bar", () => {
     fixture.windowChrome = "native";
     await act(async () => root!.render(createElement(UpdateIndicator)));
     expect(host.querySelector("[data-update-indicator='downloaded']"), "unframed, the sidebar keeps its own").not.toBeNull();
-  });
-});
-
-describe("Simple's sidebar corner", () => {
-  // A 280px sidebar: 78px tiles 4px apart, centred, the grid's right edge at 280.
-  const row = (count: number, top = 10) => {
-    const width = count * 82 - 4, left = (280 - width) / 2;
-    return Array.from({ length: count }, (_, index) => ({ top, right: left + index * 82 + 78 }));
-  };
-
-  it("lets the tiles rise beside Search and New only while their first row ends before them", () => {
-    expect(tilesClearCorner(row(1), 280)).toBe(true);
-    expect(tilesClearCorner(row(2), 280)).toBe(true);
-    expect(tilesClearCorner(row(3), 280)).toBe(false);
-    expect(tilesClearCorner([...row(2), ...row(1, 106)], 280), "a second row under it changes nothing").toBe(true);
-    expect(tilesClearCorner(row(2), 240), "a narrower sidebar").toBe(false);
-    expect(tilesClearCorner([], 280)).toBe(false);
   });
 });

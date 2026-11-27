@@ -1,10 +1,47 @@
 import * as Clipboard from "expo-clipboard";
-import { memo, useMemo, useState, type ReactNode } from "react";
+import { createContext, memo, useContext, useMemo, useState, type ReactNode } from "react";
 import { Linking, Pressable, ScrollView, StyleSheet, Text, View, type TextStyle } from "react-native";
 import { tap } from "../components/Buttons";
 import { Icon } from "../components/Icon";
+import { useNavigation } from "@react-navigation/native";
+import { parseAppLink } from "../app-links";
+import { localFilePath } from "../files";
+import { getState } from "../store";
 import { colors, fonts } from "../theme";
 import { parseBlocks, type Block, type Inline } from "./parse";
+
+/** Opens a link that names a file on the FluffyBot; without it such links do nothing, since the phone cannot reach that path. */
+export const FileLinkContext = createContext<((path: string) => void) | null>(null);
+
+/** The bot whose chats hold `threadId`, as far as this phone has loaded them. */
+function threadOwner(threadId: string): string | undefined {
+  return getState().bots.find((bot) => bot.threadId === threadId || bot.mainThreadId === threadId || bot.tasks?.some((task) => task.threadId === threadId))?.id;
+}
+
+function Link({ href, children }: { href: string; children: ReactNode }) {
+  const openFile = useContext(FileLinkContext);
+  const navigation = useNavigation();
+  const onPress = () => {
+    const path = localFilePath(href);
+    if (path) {
+      openFile?.(path);
+      return;
+    }
+    const link = parseAppLink(href);
+    if (!link) {
+      void Linking.openURL(href).catch(() => undefined);
+      return;
+    }
+    tap();
+    if (link.kind === "bot") {
+      navigation.navigate("Chat", { botId: link.botId });
+      return;
+    }
+    const botId = link.botId ?? threadOwner(link.threadId);
+    if (botId) navigation.navigate("Chat", { botId, threadId: link.threadId });
+  };
+  return <Text style={markdownStyles.link} accessibilityRole="link" onPress={onPress}>{children}</Text>;
+}
 
 function renderInline(nodes: Inline[], keyPrefix: string): ReactNode[] {
   return nodes.map((node, index) => {
@@ -21,16 +58,7 @@ function renderInline(nodes: Inline[], keyPrefix: string): ReactNode[] {
       case "del":
         return <Text key={key} style={markdownStyles.del}>{renderInline(node.children, key)}</Text>;
       case "link":
-        return (
-          <Text
-            key={key}
-            style={markdownStyles.link}
-            accessibilityRole="link"
-            onPress={() => void Linking.openURL(node.href).catch(() => undefined)}
-          >
-            {renderInline(node.children, key)}
-          </Text>
-        );
+        return <Link key={key} href={node.href}>{renderInline(node.children, key)}</Link>;
     }
   });
 }
@@ -145,10 +173,10 @@ const markdownStyles = StyleSheet.create({
   del: { textDecorationLine: "line-through" },
   link: { color: colors.text, textDecorationLine: "underline" },
   inlineCode: { fontFamily: fonts.mono, fontSize: 15, backgroundColor: "#ffffff14", color: colors.text },
-  codeBlock: { backgroundColor: colors.code, borderRadius: 14, paddingHorizontal: 14, paddingTop: 8, paddingBottom: 12, borderWidth: StyleSheet.hairlineWidth, borderColor: "#ffffff12" },
+  codeBlock: { backgroundColor: colors.code, borderRadius: 14, paddingHorizontal: 14, paddingTop: 8, paddingBottom: 12, borderWidth: StyleSheet.hairlineWidth, borderColor: colors.edge },
   codeHeader: { flexDirection: "row", justifyContent: "space-between", alignItems: "center", minHeight: 24, marginBottom: 4 },
   codeLang: { color: colors.muted, fontSize: 12.5 },
-  code: { fontFamily: fonts.mono, fontSize: 14, lineHeight: 21, color: "#d9d9d9" },
+  code: { fontFamily: fonts.mono, fontSize: 14, lineHeight: 21, color: colors.secondary },
   rule: { height: StyleSheet.hairlineWidth, backgroundColor: colors.border, marginVertical: 4 },
   quote: { borderLeftWidth: 3, borderLeftColor: colors.border, paddingLeft: 12, gap: 8 },
   list: { gap: 6 },

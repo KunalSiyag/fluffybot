@@ -7,7 +7,10 @@ vi.mock("@/lib/analytics", () => ({ track: vi.fn() }));
 import { track } from "@/lib/analytics";
 import { setLocale } from "@/lib/i18n";
 import { WHATS_NEW_NOTICE } from "@/lib/notices";
-import { newCloudUrl, reportWhatsNew, startTeamUrl, WHATS_NEW_SOURCES, whatsNewAudience, whatsNewSlides, whatsNewView, type WhatsNewView } from "./whats-new";
+import { CLOUD_SITES, newCloudUrl, reportWhatsNew, startTeamUrl, WHATS_NEW_SOURCES, whatsNewAudience, whatsNewSlides, whatsNewView as viewWithSites, type WhatsNewView } from "./whats-new";
+
+const SITES = { live: "https://cloud.example.test", staging: "https://staging.cloud.example.test" };
+const whatsNewView = (account: CloudAccountState | null, offer: CloudOffer | null | undefined) => viewWithSites(account, offer, SITES);
 
 const DAY = 86_400_000, NOW = Date.UTC(2026, 10, 12);
 const OFFER: CloudOffer = { recommended: "pro", refundDays: 14, plans: [
@@ -18,7 +21,7 @@ const free: CloudAccountState = { status: "connected", account: { id: "a", email
 const onPlan = (tier: string, extra: Partial<CloudAccountState> = {}): CloudAccountState =>
   ({ ...free, entitlement: { plan: "pro", tier, status: "active", expiresAt: NOW + 30 * DAY, version: 2 }, ...extra });
 const listed = (patch: Partial<CloudListEntry>): CloudListEntry => ({ id: "c1", name: "My Cloud", color: null, role: "owner", tier: "pro", runsOn: "cloud", status: "ready",
-  origin: "https://omb-c1.fly.dev", teamId: null, primary: true, managed: true, ...patch });
+  origin: "https://fluffybot-c1.fly.dev", teamId: null, primary: true, managed: true, ...patch });
 const team = { id: "t1", name: "Design Studio", role: "member" as const, machine: null };
 const running = { state: "active" as const, tier: "pro", endsAt: NOW + DAY, amount: 4900, chargeAt: NOW + DAY, holdUntil: null, deleteAt: null, keep: "none" as const };
 
@@ -76,11 +79,17 @@ describe("who sees which slides", () => {
 
 describe("the slides' plans, from the Admin's offer", () => {
   it("names each plan with its price in the offer's numbers: Pro's money-back, Team's free trial", () => {
-    expect(whatsNewView({ status: "signed-out" }, OFFER)).toEqual({ slides: ["pro", "team"], audience: "none", signedIn: false, staging: false,
+    expect(whatsNewView({ status: "signed-out" }, OFFER)).toEqual({ slides: ["pro", "team"], audience: "none", signedIn: false, site: SITES.live,
       plans: { pro: { name: "Pro", terms: "Pro · $49/month + tax · 14-day money-back" }, team: { name: "Team", terms: "Free for 3 days, then $169/month + tax" } } });
     const priced: CloudOffer = { ...OFFER, refundDays: undefined, plans: OFFER.plans.map(plan => ({ ...plan, amount: plan.amount + 1000, trialDays: undefined })) };
-    expect(whatsNewView(onPlan("pro", { staging: true }), priced)).toEqual({ slides: ["team"], audience: "own", signedIn: true, staging: true,
+    expect(whatsNewView(onPlan("pro", { staging: true }), priced)).toEqual({ slides: ["team"], audience: "own", signedIn: true, site: SITES.staging,
       plans: { team: { name: "Team", terms: "Team · $179/month + tax" } } });
+  });
+
+  it("shows nothing where there is no Cloud website for its links, as in FluffyBot itself", () => {
+    expect(CLOUD_SITES).toEqual({ live: "", staging: "" });
+    for (const account of [null, { status: "signed-out" } as CloudAccountState, free, onPlan("pro")]) expect(viewWithSites(account, OFFER)).toBe("none");
+    expect(viewWithSites(onPlan("pro", { staging: true }), OFFER, { ...SITES, staging: "" })).toBe("none");
   });
 
   it("leaves out a slide whose plan isn't sold, and shows nothing when neither is; waits for the offer, and offline waits for a later launch", () => {
@@ -98,10 +107,10 @@ describe("the slides' plans, from the Admin's offer", () => {
 describe("the funnel", () => {
   it("each slide's links carry its own source tag, to the Cloud website or the staging Admin's", () => {
     expect(WHATS_NEW_SOURCES).toEqual({ pro: "app_whats_new_pro", team: "app_whats_new_team" });
-    expect(newCloudUrl()).toBe("https://cloud.openmausbot.com/cloud?src=app_whats_new_pro");
-    expect(startTeamUrl()).toBe("https://cloud.openmausbot.com/pro/buy?plan=team&src=app_whats_new_team");
-    expect(newCloudUrl(true)).toBe("https://omb-cloud-staging.fly.dev/cloud?src=app_whats_new_pro");
-    expect(startTeamUrl(true)).toBe("https://omb-cloud-staging.fly.dev/pro/buy?plan=team&src=app_whats_new_team");
+    expect(newCloudUrl(SITES.live)).toBe("https://cloud.example.test/cloud?src=app_whats_new_pro");
+    expect(startTeamUrl(SITES.live)).toBe("https://cloud.example.test/pro/buy?plan=team&src=app_whats_new_team");
+    expect(newCloudUrl(SITES.staging)).toBe("https://staging.cloud.example.test/cloud?src=app_whats_new_pro");
+    expect(startTeamUrl(SITES.staging)).toBe("https://staging.cloud.example.test/pro/buy?plan=team&src=app_whats_new_team");
     for (const tag of Object.values(WHATS_NEW_SOURCES)) expect(tag, "the Admin's tag form").toMatch(/^[a-z0-9_]{1,32}$/);
   });
 

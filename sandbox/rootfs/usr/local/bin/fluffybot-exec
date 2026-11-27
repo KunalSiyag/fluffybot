@@ -1,0 +1,17 @@
+#!/bin/bash
+# Run a command inside the FluffyBot desktop session:
+#   fluffybot-exec agent-desktop snapshot --app google-chrome -i --compact
+# Values from /run/fluffybot/session.env override the caller's environment.
+if [ $# -eq 0 ]; then
+  echo "usage: fluffybot-exec <command> [args...]" >&2
+  exit 2
+fi
+if [ -r /run/fluffybot/session.env ]; then
+  set -a
+  # shellcheck disable=SC1091
+  . /run/fluffybot/session.env
+  set +a
+else
+  echo "fluffybot-exec: /run/fluffybot/session.env missing (desktop not started?)" >&2
+fi
+exec "$@"

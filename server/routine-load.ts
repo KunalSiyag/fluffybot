@@ -10,6 +10,7 @@ import { isRoutineHoldCause } from "./routine-holds.ts";
 import { MAX_DATE_MS } from "./routine-intervals.ts";
 import { loadSchedule } from "./routine-schedules.ts";
 import type { Routine, RoutineGoalStatus, RoutinePackageStamp, RoutineRequestReceipt, RoutineRun, RoutineTarget } from "./routines.ts";
+import { RUN_ON_BOT } from "../shared/legacy-names.ts";
 
 const persistedSourceThreadId = z.string().trim().min(1).optional().catch(undefined);
 
@@ -85,7 +86,7 @@ export function loadRoutine(routine: Routine, now: number): Routine | null {
     schedule,
     target,
     groupId: loadGroupId(routine.groupId, target),
-    runOn: routine.runOn ?? "maus",
+    runOn: routine.runOn ?? RUN_ON_BOT,
     timeoutMinutes: loadTimeoutMinutes(routine.timeoutMinutes),
     attachments: loadAttachments(routine.attachments),
     sourceThreadId: persistedSourceThreadId.parse(routine.sourceThreadId),
@@ -111,7 +112,7 @@ export function loadRun(run: RoutineRun): RoutineRun {
     target,
     goalStatus: loadGoalStatus(run.goalStatus, target),
     groupId: loadGroupId(run.groupId, target),
-    runOn: run.runOn ?? "maus",
+    runOn: run.runOn ?? RUN_ON_BOT,
     timeoutMinutes: loadTimeoutMinutes(run.timeoutMinutes),
     attachments: loadAttachments(run.attachments),
     sourceThreadId: persistedSourceThreadId.parse(run.sourceThreadId),

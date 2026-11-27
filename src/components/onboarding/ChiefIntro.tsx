@@ -1,18 +1,18 @@
 import { useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type SyntheticEvent } from "react";
 import { Crown } from "lucide-react";
-import { BotAvatar, MausAvatar } from "@/components/Avatar";
+import { BotAvatar, MascotAvatar } from "@/components/Avatar";
 import { usePrefersReducedMotion } from "@/components/mascot-clock";
 import { cn } from "@/lib/cn";
 import { chiefChoices, chiefFor, createChiefPatch, DEFAULT_BOT_NAME, myDefaultBot, setWelcomingBot, stageIntro, useViewerEmail } from "@/lib/default-bot";
 import { t } from "@/lib/i18n";
-import { FLIGHT_MS, landInSidebar } from "@/lib/mausbot-landing";
+import { FLIGHT_MS, landInSidebar } from "@/lib/fluffybot-landing";
 import { useStore, type Bot } from "@/state/store";
 
 /** Clicks, Enter and Space wait this long after the dialog opens, so a double click on Next never presses Create. */
 export const CHIEF_GUARD_MS = 300;
 /** The dialog and its scrim fade out (opacity only), and a reduced-motion landing crossfades, over this long. */
 export const CHIEF_FADE_MS = 150;
-const AVATAR_SIZE = 64;
+const AVATAR_SIZE = 96;
 const SECONDARY = "ui-button ui-button-pill";
 const PRIMARY = "ui-button ui-button-pill ui-button-primary";
 
@@ -29,17 +29,17 @@ function canLead(bot: Bot, instances: ReturnType<typeof useStore>["state"]["inst
   return Boolean(bot.chiefOfStaff) || instances.find((instance) => instance.instanceId === bot.modelSelection.instanceId)?.capabilities?.agentsMcp === true;
 }
 
-/** The first run's second screen, over the empty app: MausBot as the person's Chief of Staff (Create), or, where they
+/** The first run's second screen, over the empty app: FluffyBot as the person's Chief of Staff (Create), or, where they
  * already have bots, one of those (Choose, then Confirm). It shows only where no other bot is the Chief (chiefStepFits)
- * and asks for a choice, so Escape leaves only the list. Create flies MausBot onto its sidebar tile; the chat comes when
+ * and asks for a choice, so Escape leaves only the list. Create flies FluffyBot onto its sidebar tile; the chat comes when
  * it lands (`onDone`), and `onLeave` fades the scrim with the dialog. */
 export function ChiefIntro({ replay, onDone, onLeave }: { replay: boolean; onDone: (botId: string | null) => void; onLeave?: () => void }) {
   const { state, dispatch } = useStore();
   const reduced = usePrefersReducedMotion();
   const viewer = useViewerEmail();
-  const maus = myDefaultBot(state.bots, viewer);
-  const chief = chiefFor(state.bots, maus);
-  const choices = chiefChoices(state.bots, maus, viewer);
+  const helper = myDefaultBot(state.bots, viewer);
+  const chief = chiefFor(state.bots, helper);
+  const choices = chiefChoices(state.bots, helper, viewer);
   const [choosing, setChoosing] = useState(false);
   const [picked, setPicked] = useState<string | null>(null);
   const [leaving, setLeaving] = useState(false);
@@ -52,10 +52,10 @@ export function ChiefIntro({ replay, onDone, onLeave }: { replay: boolean; onDon
     return () => clearTimeout(timer);
   }, []);
   useEffect(() => {
-    if (!maus) return;
-    setWelcomingBot(maus.id);
+    if (!helper) return;
+    setWelcomingBot(helper.id);
     return () => setWelcomingBot(null);
-  }, [maus?.id]);
+  }, [helper?.id]);
   useEffect(() => {
     const first = dialog.current?.querySelector<HTMLElement>(choosing ? "[role=radio][tabindex='0']" : "[data-primary]");
     (first ?? dialog.current)?.focus({ preventScroll: true });
@@ -76,25 +76,25 @@ export function ChiefIntro({ replay, onDone, onLeave }: { replay: boolean; onDon
   };
 
   const create = () => {
-    if (leaving || !maus) return;
-    const patch = createChiefPatch(maus, chief);
-    if (!replay) stageIntro(maus.id);
+    if (leaving || !helper) return;
+    const patch = createChiefPatch(helper, chief);
+    if (!replay) stageIntro(helper.id);
     landInSidebar({
       from: avatar.current,
-      botId: maus.id,
+      botId: helper.id,
       reduced,
       commit: () => {
         setWelcomingBot(null);
-        dispatch({ type: "updateBot", botId: maus.id, patch });
+        dispatch({ type: "updateBot", botId: helper.id, patch });
       },
     });
-    leave(maus.id, reduced ? CHIEF_FADE_MS : FLIGHT_MS);
+    leave(helper.id, reduced ? CHIEF_FADE_MS : FLIGHT_MS);
   };
 
   const keep = (bot: Bot) => {
     if (leaving) return;
     setWelcomingBot(null);
-    if (maus && !maus.welcomed) dispatch({ type: "updateBot", botId: maus.id, patch: { welcomed: true } });
+    if (helper && !helper.welcomed) dispatch({ type: "updateBot", botId: helper.id, patch: { welcomed: true } });
     if (!bot.chiefOfStaff) dispatch({ type: "updateBot", botId: bot.id, patch: { chiefOfStaff: true } });
     leave(bot.id, CHIEF_FADE_MS);
   };
@@ -173,7 +173,7 @@ export function ChiefIntro({ replay, onDone, onLeave }: { replay: boolean; onDon
         <>
           <div className="flex flex-col items-center gap-4 px-6 pb-4 pt-6 text-center">
             <span ref={avatar} className="relative flex">
-              {maus ? <BotAvatar bot={maus} size={AVATAR_SIZE} motion="arrive" /> : <MausAvatar color="chrome" size={AVATAR_SIZE} label={DEFAULT_BOT_NAME} />}
+              {helper ? <BotAvatar bot={helper} size={AVATAR_SIZE} motion="arrive" /> : <MascotAvatar color="chrome" size={AVATAR_SIZE} label={DEFAULT_BOT_NAME} />}
               <ChiefBadge />
             </span>
             <div className="flex flex-col gap-2">
@@ -187,7 +187,7 @@ export function ChiefIntro({ replay, onDone, onLeave }: { replay: boolean; onDon
                 <span className="truncate">{t("onboarding.chief.choose")}</span>
               </button>
             )}
-            <button type="button" data-primary="" data-chief-create="" onClick={create} disabled={!maus} className={cn(PRIMARY, "w-full min-w-0")}>
+            <button type="button" data-primary="" data-chief-create="" onClick={create} disabled={!helper} className={cn(PRIMARY, "w-full min-w-0")}>
               <span className="truncate">{t("onboarding.chief.create")}</span>
             </button>
           </div>

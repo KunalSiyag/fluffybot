@@ -1,6 +1,6 @@
 # Firefox sandbox in Podman Local VMs
 
-Fixes #853. Podman's default seccomp policy gates `chroot` on `SYS_CHROOT`;
+Podman's default seccomp policy gates `chroot` on `SYS_CHROOT`;
 Firefox uses this syscall while establishing its own Linux sandbox. Managed
 Podman desktops now retain that capability alongside `SETUID` and `SETGID`.
 Effective and bounding capability validation requires the same exact set.
@@ -23,7 +23,7 @@ Restarting the old container does not add the new capability.
 
 ## Isolated before/after acceptance
 
-Set `OMB_VERIFY_PODMAN` and `OMB_VERIFY_MACHINE` explicitly, with the managed
+Set `FLUFFYBOT_VERIFY_PODMAN` and `FLUFFYBOT_VERIFY_MACHINE` explicitly, with the managed
 image already prepared on that test engine, then run:
 
 ```sh
@@ -41,7 +41,7 @@ fresh-profile control sets `MOZ_DISABLE_CONTENT_SANDBOX=1`, requires level zero,
 and must fail the same enabled-sandbox assertion. Both levels are recorded in
 `receipt.json`. The script cleans up only
 the containers and workspaces it created. Logs and receipt remain under
-`.omb-scratch/firefox` (override with `OMB_VERIFY_OUTPUT`).
+`.fluffybot-scratch/firefox` (override with `FLUFFYBOT_VERIFY_OUTPUT`).
 
 2026-09-06: Windows/WSL2 Linux x86_64, rootless Podman 5.8.3, managed driver
 0.20.0-v4 image. Baseline: `chroot: EPERM`, timeout exit 124, no PNG. Patched:

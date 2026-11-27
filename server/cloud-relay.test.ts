@@ -1,6 +1,6 @@
 // The cloud desktop viewer path, end to end in-process: a real HTTP server with the real
 // upgrade gate, the real desktop-viewer route and relay registry, the real sandbox
-// dotbox-vnc-relay as a child process, and a fake x11vnc. Only the sandbox exec API and
+// fluffybot-vnc-relay as a child process, and a fake x11vnc. Only the sandbox exec API and
 // the bot store are faked.
 import { afterEach, describe, expect, it } from "vitest";
 import { spawn, type ChildProcess } from "node:child_process";
@@ -9,11 +9,12 @@ import { createServer, type IncomingMessage, type Server, type ServerResponse } 
 import net, { type Socket } from "node:net";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { cloudJoinUrl, createCloudDesktop, createCloudRelay } from "./cloud-relay.ts";
+import { cloudJoinUrl, createCloudDesktop, createCloudRelay, VNC_PASSWORD_COMMAND } from "./cloud-relay.ts";
+import { sandboxCommand } from "./sandbox-commands.ts";
 import { createDesktopViewer } from "./routes/desktop-viewer.ts";
 import { createUpgrades } from "./routes/upgrades.ts";
 
-const RELAY_SCRIPT = path.join(path.dirname(fileURLToPath(import.meta.url)), "../sandbox/rootfs/usr/local/bin/dotbox-vnc-relay");
+const RELAY_SCRIPT = path.join(path.dirname(fileURLToPath(import.meta.url)), "../sandbox/rootfs/usr/local/bin/fluffybot-vnc-relay");
 const WS_GUID = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11";
 const accept = (key: string) => createHash("sha1").update(key + WS_GUID).digest("base64");
 
@@ -44,10 +45,10 @@ async function startHarness(vncPort: number): Promise<Harness> {
     relay,
     exec: async (_botId, command) => {
       execCalls.push(command);
-      if (command === "cat /var/lib/dotbox/vnc-password") return { exitCode: 0, stdout: "topsecret9\n", stderr: "" };
-      const url = /dotbox-vnc-relay '([^']+)'/.exec(command)?.[1];
+      if (command === VNC_PASSWORD_COMMAND) return { exitCode: 0, stdout: "topsecret9\n", stderr: "" };
+      const url = command.startsWith(`setsid ${sandboxCommand("vnc-relay")} '`) ? / '(ws[^']+)'/.exec(command)?.[1] : undefined;
       if (!url) return { exitCode: 1, stdout: "", stderr: "bad command" };
-      const child = spawn(process.execPath, [RELAY_SCRIPT, url], { env: { ...process.env, DOTBOX_VNC_PORT: String(vncPort) } });
+      const child = spawn(process.execPath, [RELAY_SCRIPT, url], { env: { ...process.env, FLUFFYBOT_VNC_PORT: String(vncPort) } });
       children.push(child);
       return { exitCode: 0, stdout: "started\n", stderr: "" };
     },
@@ -186,7 +187,7 @@ describe("cloud desktop viewer", () => {
     const probe = await httpGet(port, "/api/desktop-viewer/cloud/bot1");
     expect(probe.status).toBe(200);
     expect(JSON.parse(probe.body)).toEqual({ password: "topsecre" });
-    expect(harness.execCalls).toEqual(["cat /var/lib/dotbox/vnc-password"]);
+    expect(harness.execCalls).toEqual([VNC_PASSWORD_COMMAND]);
 
     // The WebSocket leg: the server must start the relay (second exec) and splice.
     const socket = net.connect(port, "127.0.0.1");
@@ -225,9 +226,9 @@ describe("cloud desktop viewer", () => {
 
 describe("cloudJoinUrl", () => {
   it("points join links at the in-app viewer on the request's origin", () => {
-    expect(cloudJoinUrl("https://dotbox.example.com", "bot1", { joinUrl: "https://6080-x.example/vnc.html", state: "running" }))
-      .toEqual({ joinUrl: "https://dotbox.example.com/desktop-viewer#target=cloud%2Fbot1", state: "running" });
+    expect(cloudJoinUrl("https://fluffybot.example.com", "bot1", { joinUrl: "https://6080-x.example/vnc.html", state: "running" }))
+      .toEqual({ joinUrl: "https://fluffybot.example.com/desktop-viewer#target=cloud%2Fbot1", state: "running" });
     expect(cloudJoinUrl(null, "bot1", { joinUrl: "https://6080-x.example/vnc.html" })).toEqual({ joinUrl: "https://6080-x.example/vnc.html" });
-    expect(cloudJoinUrl("https://dotbox.example.com", "bot1", { ok: true })).toEqual({ ok: true });
+    expect(cloudJoinUrl("https://fluffybot.example.com", "bot1", { ok: true })).toEqual({ ok: true });
   });
 });

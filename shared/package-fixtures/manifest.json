@@ -3,7 +3,7 @@
   "about": "Expected results of parsePackageDocument(fixture, { trust: \"file\" }). sha256 is over canonicalJson of the parsed document. Regenerate only with a deliberate format change; Admin tests read this file from the pinned runtime.",
   "fixtures": {
     "full-team.v2.json": {
-      "sha256": "d80e4e49382b88ae41b09ef7c49a699c6b07cf198f76ab1cf10c5b15e5f4981a",
+      "sha256": "a385a30abea63c2ab50569535a92fdbc874726e54f764549eee06e61929a37d9",
       "keys": [
         "agents:lead",
         "agents:scout",
@@ -71,7 +71,7 @@
       }
     },
     "library-only.v2.json": {
-      "sha256": "3627d78686da829e3f6c447d572b80d2ab3f564a23a76332dd1224f092fd47e8",
+      "sha256": "6191feb8156ee6a024fa62a6136f9050a785b7b7e2a8728229cbc863b15c5454",
       "keys": [
         "skills:objection-handling",
         "skills:follow-up",
@@ -103,11 +103,11 @@
       },
       "secretFindings": [],
       "downgrade": {
-        "error": "Packages without bots cannot be opened by older versions of Dotbox."
+        "error": "Packages without bots cannot be opened by older versions of FluffyBot."
       }
     },
     "legacy-team.v1.json": {
-      "sha256": "7a4de2ba915592a1a98fc87c196d83f75011a33dead7b8f076a44d8d1bd5e791",
+      "sha256": "ee8c0f74a3d758e1d16291c439cef944fc3f88d637f8def2b7311395916616d4",
       "keys": [
         "agents:scout",
         "agents:editor",
@@ -148,7 +148,7 @@
       }
     },
     "legacy-botmrr.v1.md": {
-      "sha256": "7a4de2ba915592a1a98fc87c196d83f75011a33dead7b8f076a44d8d1bd5e791",
+      "sha256": "ee8c0f74a3d758e1d16291c439cef944fc3f88d637f8def2b7311395916616d4",
       "keys": [
         "agents:scout",
         "agents:editor",
@@ -189,7 +189,7 @@
       }
     },
     "secret-in-soul.v2.json": {
-      "sha256": "e0da69aad73684e74176e833c053cc590bac76795e58888d5770a81afefc0b64",
+      "sha256": "91ca55122af79bcd44258910fb62f8fdd4c6ababa7b5b02b79164d4634acc896",
       "keys": [
         "agents:scout"
       ],
@@ -224,7 +224,7 @@
     "newer.v3.json": {
       "error": {
         "code": "newer_version",
-        "message": "This file was made by a newer Dotbox. Update the app, then import it again."
+        "message": "This file was made by a newer FluffyBot. Update the app, then import it again."
       }
     }
   }

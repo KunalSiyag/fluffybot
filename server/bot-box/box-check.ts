@@ -1,6 +1,7 @@
 // `node dist-server/bot-box/box-check.js [--mutate=bind-data,share-pid] [--public=host:port|none] [--root=DIR]`
 // Runs the box self-check (self-check.ts) on this machine and prints its JSON: what the Admin's `checks: n/n` counts,
 // runnable by hand on a Cloud home or a test machine, with mutations to prove each check has teeth.
+import "../legacy-env.ts";
 import { existsSync, mkdirSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
@@ -11,12 +12,12 @@ import { detectBox } from "./detect.ts";
 import { BOX_MUTATIONS, type BoxMutation } from "./plan.ts";
 import { runBoxSelfCheck } from "./self-check.ts";
 
-export const CHECK_DENY_ENV: ReadonlySet<string> = new Set(["COMPOSIO_API_KEY", "OMB_COMPOSIO_BROKER_TOKEN", "OMB_HIGHLEVEL_TOKEN"]);
+export const CHECK_DENY_ENV: ReadonlySet<string> = new Set(["COMPOSIO_API_KEY", "FLUFFYBOT_COMPOSIO_BROKER_TOKEN", "FLUFFYBOT_HIGHLEVEL_TOKEN"]);
 
 export async function boxCheckMain(argv: readonly string[], env: Record<string, string | undefined> = process.env): Promise<number> {
   const mutate = new Set<BoxMutation>();
   let publicTarget: string | null | undefined;
-  let root = env.OMB_DATA_DIR ? join(env.OMB_DATA_DIR, "box") : join(tmpdir(), "omb-box-check");
+  let root = env.FLUFFYBOT_DATA_DIR ? join(env.FLUFFYBOT_DATA_DIR, "box") : join(tmpdir(), "fluffybot-box-check");
   for (const arg of argv) {
     const [name, value = ""] = arg.split("=", 2) as [string, string?];
     if (name === "--mutate") for (const item of value.split(",").filter(Boolean)) {
@@ -26,7 +27,7 @@ export async function boxCheckMain(argv: readonly string[], env: Record<string, 
     else if (name === "--root") root = value;
     else throw new Error(`unknown argument ${arg}`);
   }
-  const detection = detectBox({ env: { ...env, OMB_BOT_BOX: env.OMB_BOT_BOX ?? "1" } });
+  const detection = detectBox({ env: { ...env, FLUFFYBOT_BOT_BOX: env.FLUFFYBOT_BOT_BOX ?? "1" } });
   if (detection.box !== "bwrap" || !detection.tools) {
     process.stdout.write(`${JSON.stringify({ box: detection.box, reason: detection.reason })}\n`);
     return 2;

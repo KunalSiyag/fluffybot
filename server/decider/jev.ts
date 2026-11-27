@@ -4,6 +4,7 @@ import type {
   BackendRequest, BackendResult, ChoiceAnswer, DeciderAnswer, DeciderBackend, DeciderQuestion, ScoreAnswer, YesNoAnswer,
 } from "./types.ts";
 import { isLoopback } from "../provider-key-check.ts";
+import { withLegacyHeaders } from "../../shared/product-headers.ts";
 
 export const JEV_DEFAULT_BASE_URL = "https://api.typesafe.ai";
 export const JEV_MODEL = "jev-latest";
@@ -11,7 +12,7 @@ export const JEV_MAX_OPTIONS = 255;
 export const JEV_MIN_LEVELS = 2;
 export const JEV_MAX_LEVELS = 10;
 /** Sent only with Cloud's included token, to the Admin's relay. */
-export const RELAY_SEAM_HEADER = "x-omb-seam";
+export const RELAY_SEAM_HEADER = "x-fluffybot-seam";
 
 /** Null when the key must not be sent there: https anywhere, plain http only to this machine. */
 export function jevEndpoint(baseUrl?: string | null): URL | null {
@@ -156,7 +157,7 @@ async function decide(request: BackendRequest): Promise<BackendResult> {
       headers: {
         authorization: `Bearer ${request.key}`, "content-type": "application/json", accept: "application/json",
         // The relay checks the request against this seam's shape (server/decider/relay.ts); Jev itself never sees it.
-        ...(request.relaySeam ? { [RELAY_SEAM_HEADER]: request.relaySeam } : {}),
+        ...(request.relaySeam ? withLegacyHeaders({ [RELAY_SEAM_HEADER]: request.relaySeam }) : {}),
       },
       body: JSON.stringify(jevRequestBody(request.state, request.questions)),
       signal: request.signal,

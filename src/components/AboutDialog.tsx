@@ -1,11 +1,7 @@
 import { useEffect, useRef } from "react";
 
 import {
-  APP_NAME,
-  APP_REPOSITORY,
-  DOCS_URL,
   LICENSE_URL,
-  RELEASES_URL,
   appVersion,
   openExternalLink,
   platformLabel,
@@ -46,7 +42,7 @@ export function AboutDialog({ open, onClose }: { open: boolean; onClose: () => v
 
   if (!open) return null;
 
-  const [version, connected] = aboutVersionLines({ app: window.ogb?.app, bundle: appVersion(), platform: platformLabel(window.ogb?.platform), server });
+  const [version, connected] = aboutVersionLines({ app: window.fluffybot?.app, bundle: appVersion(), platform: platformLabel(window.fluffybot?.platform), server });
 
   return (
     <div
@@ -66,12 +62,9 @@ export function AboutDialog({ open, onClose }: { open: boolean; onClose: () => v
         <p className="mt-1 text-[13px] text-ink-secondary">{version}</p>
         {connected && <p className="mt-0.5 text-[13px] text-ink-secondary">{connected}</p>}
         <p className="mt-3 text-[13px] leading-relaxed text-ink-secondary">
-          {DEFAULT_BRAND.tagline} Built on {APP_NAME}: open source, Apache 2.0 licensed.
+          {DEFAULT_BRAND.tagline} Open source, Apache 2.0 licensed.
         </p>
         <div className="mt-4 flex flex-wrap justify-center gap-x-4 gap-y-1.5 text-[13px]">
-          <AboutLink href={APP_REPOSITORY} label="GitHub" />
-          <AboutLink href={DOCS_URL} label="Docs" />
-          <AboutLink href={RELEASES_URL} label="Releases" />
           <AboutLink href={LICENSE_URL} label="License" />
         </div>
         <button

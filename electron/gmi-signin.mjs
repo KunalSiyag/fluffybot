@@ -1,47 +1,33 @@
-// Dotbox on GMI: the GMI API key is both the locator (the agents API always knows the deployment's current
-// endpoint, which rotates on every redeploy) and the credential (the server redeems it for a pairing code).
+// FluffyBot on GMI: the GMI API key is both the locator (GMI always knows where the account's FluffyBot is served, which
+// changes on every redeploy) and the credential (the server redeems it for a pairing code).
+import { ensureFluffyBot, GMI_KEY_PATTERN } from "./gmi-fluffybot.generated.mjs";
 
-export const GMI_API_BASE = "https://api.gmi-serving.com/v1/agents";
-export const GMI_DEPLOYMENT = "dotbox";
+export { GMI_KEY_PATTERN };
 
-export const GMI_KEY_PATTERN = /^[\x21-\x7e]{8,256}$/;
-
-const timedOut = (timeoutMs) => AbortSignal.timeout(timeoutMs);
-
-/** The current public origin of the deployment's running task, or a thrown reason the person can act on. */
-export async function discoverDotboxEndpoint(key, { apiBase = GMI_API_BASE, deployment = GMI_DEPLOYMENT, fetcher = globalThis.fetch, timeoutMs = 8_000 } = {}) {
-  let response;
-  try {
-    response = await fetcher(`${apiBase}/deployments/${encodeURIComponent(deployment)}/tasks`, {
-      headers: { authorization: `Bearer ${key}`, accept: "application/json" },
-      signal: timedOut(timeoutMs),
-    });
-  } catch {
-    throw new Error("GMI could not be reached; check your connection and try again");
-  }
-  if (response.status === 401 || response.status === 403) throw new Error("GMI refused that key; copy it again from the GMI console");
-  if (!response.ok) throw new Error(`GMI could not list the deployment's tasks (${response.status}); try again in a moment`);
-  const body = await response.json().catch(() => null);
-  const tasks = Array.isArray(body?.items) ? body.items : [];
-  const running = tasks.find((task) => task && task.task_status === "running" && typeof task.endpoint_url === "string" && task.endpoint_url.startsWith("https://"));
-  if (!running) throw new Error("the Dotbox server is not running right now; try again in a minute");
-  return new URL(running.endpoint_url).origin;
-}
-
-/** A one-time pairing link at the deployment's current endpoint, ready for the app's existing connect flow. */
+/**
+ * A one-time pairing link at the account's FluffyBot, ready for the app's existing connect flow. `create` lets a
+ * sign-in the person started set a FluffyBot up when the account has none; a silent reconnect never passes it.
+ */
 export async function gmiPairingLink(key, deps = {}) {
   const fetcher = deps.fetcher ?? globalThis.fetch;
-  const origin = await discoverDotboxEndpoint(key, deps);
+  const { origin } = await ensureFluffyBot(key, {
+    fetcher,
+    create: deps.create === true,
+    ...(deps.apiBase ? { apiBase: deps.apiBase } : {}),
+    ...(deps.onStep ? { onStep: deps.onStep } : {}),
+    ...(deps.sleep ? { sleep: deps.sleep } : {}),
+    ...(deps.startTimeoutMs ? { startTimeoutMs: deps.startTimeoutMs } : {}),
+  });
   let response;
   try {
     response = await fetcher(`${origin}/api/auth/gmi`, {
       method: "POST",
       headers: { "content-type": "application/json" },
-      body: JSON.stringify({ key }),
-      signal: timedOut(deps.timeoutMs ?? 8_000),
+      body: JSON.stringify({ key: key.trim() }),
+      signal: AbortSignal.timeout(deps.timeoutMs ?? 8_000),
     });
   } catch {
-    throw new Error("the Dotbox server could not be reached; try again in a moment");
+    throw new Error("the FluffyBot server could not be reached; try again in a moment");
   }
   if (!response.ok) {
     let message = `sign-in failed (${response.status})`;
@@ -49,6 +35,6 @@ export async function gmiPairingLink(key, deps = {}) {
     throw new Error(message);
   }
   const body = await response.json().catch(() => null);
-  if (typeof body?.code !== "string" || !body.code) throw new Error("the Dotbox server did not issue a sign-in code");
+  if (typeof body?.code !== "string" || !body.code) throw new Error("the FluffyBot server did not issue a sign-in code");
   return `${origin}/pair#code=${encodeURIComponent(body.code)}`;
 }

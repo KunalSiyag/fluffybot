@@ -6,9 +6,13 @@ import { request as httpRequest } from "node:http";
 import { request as httpsRequest } from "node:https";
 import { isIP } from "node:net";
 import path from "node:path";
+import { PRODUCT_ID } from "./brand.generated.mjs";
+import { LEGACY_DEVICE_TOKEN_PREFIXES } from "./legacy-names.generated.mjs";
 
 export const DESKTOP_COMPANION_FIELD = "desktopCompanionRemote";
-const DEVICE_TOKEN = /^omb_[A-Za-z0-9_-]{43}$/;
+const DEVICE_TOKEN_PREFIXES = [`${PRODUCT_ID}_`, ...LEGACY_DEVICE_TOKEN_PREFIXES];
+const isDeviceToken = (token) =>
+  DEVICE_TOKEN_PREFIXES.some((prefix) => token.startsWith(prefix) && /^[A-Za-z0-9_-]{43}$/.test(token.slice(prefix.length)));
 const DEVICE_ID = /^[0-9a-f-]{36}$/i;
 const PAIRING_CODE = /^\d{6}$/;
 const MAX_ERROR_BYTES = 64 * 1024;
@@ -16,8 +20,8 @@ const MAX_ERROR_BYTES = 64 * 1024;
 /** Losing either argument makes the renderer unsafe or makes a live relay look local. */
 export function desktopCompanionRendererArguments(localOrigin, remoteAccess) {
   return [
-    `--omb-local-origin=${localOrigin}`,
-    ...(remoteAccess ? ["--openmausbot-remote-client"] : []),
+    `--fluffybot-local-origin=${localOrigin}`,
+    ...(remoteAccess ? ["--fluffybot-remote-client"] : []),
   ];
 }
 
@@ -84,7 +88,7 @@ export function desktopCompanionAccess(credentials) {
   const endpoint = normalizeDesktopCompanionEndpoint(stored.endpoint);
   const token = typeof stored.token === "string" ? stored.token : "";
   const deviceId = typeof stored.deviceId === "string" ? stored.deviceId : "";
-  if (!endpoint || !DEVICE_TOKEN.test(token) || !DEVICE_ID.test(deviceId)) return null;
+  if (!endpoint || !isDeviceToken(token) || !DEVICE_ID.test(deviceId)) return null;
   return {
     endpoint,
     token,
@@ -123,7 +127,7 @@ export async function pairDesktopCompanion({
 }) {
   const endpoint = normalizeDesktopCompanionEndpoint(rawEndpoint);
   if (!endpoint) {
-    throw new Error("Enter the Dotbox HTTPS companion address or full Tailscale name ending in .ts.net");
+    throw new Error("Enter the FluffyBot HTTPS companion address or full Tailscale name ending in .ts.net");
   }
   const code = String(rawCode ?? "").trim();
   if (!PAIRING_CODE.test(code)) throw new Error("Enter the six-digit code shown on the other computer");

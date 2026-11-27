@@ -1,6 +1,6 @@
 const TOKEN = /^[0-9a-f]{64}$/;
 
-/** The connected-apps broker (cloudflare/composio-broker). Dotbox runs none by default; OMB_COMPOSIO_BROKER_URL names one. */
+/** The connected-apps broker (cloudflare/composio-broker). FluffyBot runs none by default; FLUFFYBOT_COMPOSIO_BROKER_URL names one. */
 export const DEFAULT_MANAGED_COMPOSIO_BROKER_URL = "";
 
 /** An explicit URL wins; otherwise the default, only for a shipped build, so development and tests never register. */
@@ -32,12 +32,12 @@ export function managedComposioAccess(brokerUrl, credentials) {
 
 export function managedComposioChildEnvironment(brokerUrl, credentials, environment) {
   const next = { ...environment };
-  delete next.OMB_COMPOSIO_BROKER_URL;
-  delete next.OMB_COMPOSIO_BROKER_TOKEN;
+  delete next.FLUFFYBOT_COMPOSIO_BROKER_URL;
+  delete next.FLUFFYBOT_COMPOSIO_BROKER_TOKEN;
   const access = managedComposioAccess(brokerUrl, credentials);
   if (access) {
-    next.OMB_COMPOSIO_BROKER_URL = access.url;
-    next.OMB_COMPOSIO_BROKER_TOKEN = access.token;
+    next.FLUFFYBOT_COMPOSIO_BROKER_URL = access.url;
+    next.FLUFFYBOT_COMPOSIO_BROKER_TOKEN = access.token;
   }
   return next;
 }

@@ -1,6 +1,6 @@
 # Japanese glyphs in the managed desktop
 
-Fixes #854. Install checksum-pinned Noto Sans CJK JP Regular and its SIL Open
+Install checksum-pinned Noto Sans CJK JP Regular and its SIL Open
 Font License in the managed image before any XFCE session starts. Refresh the
 system font cache during the build. Image layer version 5 makes the existing
 compatibility checks detect older images; use the normal prepare/recreate flow
@@ -22,7 +22,7 @@ path; they do not identify the exact cache responsible in an old live session.
 
 Build the generated `managedImageDockerfile()` under a dedicated fixture image
 tag, rather than replacing an image used by running user desktops. Set explicit
-`OMB_VERIFY_PODMAN`, `OMB_VERIFY_MACHINE`, and `OMB_VERIFY_IMAGE`, then run:
+`FLUFFYBOT_VERIFY_PODMAN`, `FLUFFYBOT_VERIFY_MACHINE`, and `FLUFFYBOT_VERIFY_IMAGE`, then run:
 
 ```sh
 node --experimental-strip-types scripts/verify-japanese-desktop.ts
@@ -30,20 +30,20 @@ node --experimental-strip-types scripts/verify-japanese-desktop.ts
 
 The script saves a minimal UTF-8 HTML file, launches Firefox in two independently
 created desktops, records actual screenshots and removes its containers and
-engine-host temporary workspaces. Use `OMB_VERIFY_OUTPUT` for a separate evidence
+engine-host temporary workspaces. Use `FLUFFYBOT_VERIFY_OUTPUT` for a separate evidence
 directory when comparing the old image. The receipt reports capture completion;
 glyph correctness requires inspecting the PNGs.
 
 App imports use a fresh temporary HOME and data directory under the output
 directory. Podman alone keeps its existing connection and SSH configuration.
-Each container has a unique `omb-font-fixture-` name. The script resolves the
+Each container has a unique `fluffybot-font-fixture-` name. The script resolves the
 chosen image to an immutable local ID once, records that ID in the receipt, and
 also removes partially created containers after a failed launch. It removes
 temporary app data and home on normal completion or a caught failure. After a
 forced process termination, remove only the exact fixture resources from that
 run; do not prune the shared engine.
 
-The fixture supplies `SYS_CHROOT` because the separate Podman Firefox issue #853
+The fixture supplies `SYS_CHROOT` because the separate [Podman Firefox sandbox issue](podman-firefox.md)
 otherwise prevents browser rendering. This **test prerequisite** is applied to
 both before and after captures; this font PR does not change production runtime
 capabilities.

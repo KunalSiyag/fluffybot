@@ -28,13 +28,36 @@ import { killCliTree, spawnCli } from "./procs.ts";
 import { prepareVpsSsh } from "./vps-ssh.ts";
 import { loadEnvironmentId } from "./environment.ts";
 import { SPAWNED_PROXIES } from "./proxy-paths.ts";
+import { LEGACY_HOST_ID } from "../shared/legacy-names.ts";
 
 export const VPS_IMAGE = CUA_IMAGE;
-export const VPS_MANAGED_LABEL = "com.openmausbot.vps";
-export const VPS_CONTAINER_LABEL = "com.openmausbot.container";
-export const VPS_ENVIRONMENT_LABEL = "com.openmausbot.environment";
-export const VPS_VIEWER_LABEL = "com.openmausbot.vps-viewer";
-export const VPS_CONTAINER_PREFIX = "openmausbot-vps";
+export const VPS_MANAGED_LABEL = "com.fluffybot.vps";
+export const VPS_CONTAINER_LABEL = "com.fluffybot.container";
+export const VPS_ENVIRONMENT_LABEL = "com.fluffybot.environment";
+export const VPS_VIEWER_LABEL = "com.fluffybot.vps-viewer";
+export const VPS_CONTAINER_PREFIX = "fluffybot-vps";
+
+/** How a bot's VPS container is named and labelled: as this install makes it, or as an older install did. */
+interface VpsNaming {
+  prefix: string;
+  name: RegExp;
+  managed: string;
+  container: string;
+  environment: string;
+}
+
+const vpsNaming = (id: string): VpsNaming => ({
+  prefix: `${id}-vps`,
+  name: new RegExp(`^${id}-vps-[a-z0-9]{1,12}-[a-f0-9]{12}$`),
+  managed: `com.${id}.vps`,
+  container: `com.${id}.container`,
+  environment: `com.${id}.environment`,
+});
+const CURRENT_NAMING: VpsNaming = {
+  prefix: VPS_CONTAINER_PREFIX, name: /^fluffybot-vps-[a-z0-9]{1,12}-[a-f0-9]{12}$/, managed: VPS_MANAGED_LABEL, container: VPS_CONTAINER_LABEL, environment: VPS_ENVIRONMENT_LABEL,
+};
+/** An older install's containers run an image this one cannot drive; they stay listed so they can be removed and remade. */
+const EARLIER_NAMING = vpsNaming(LEGACY_HOST_ID);
 // Lazy: index must finish data migration and take the writer lease before this may create the data directory.
 let vpsEnvironmentIdCache: string | null = null;
 function vpsEnvironmentId(): string {
@@ -49,9 +72,8 @@ const COMMAND_TIMEOUT_KILL_GRACE_MS = COMMAND_TIMEOUT_TERM_GRACE_MS + 1_000;
 const CONTAINER_NAME = /^[a-zA-Z0-9][a-zA-Z0-9_.-]+$/;
 const CONTAINER_ID = /^[a-f0-9]{12,64}$/i;
 const FULL_CONTAINER_ID = /^[a-f0-9]{64}$/i;
-const MANAGED_VPS_CONTAINER_NAME = /^openmausbot-vps-[a-z0-9]{1,12}-[a-f0-9]{12}$/;
 const IMAGE_ID = /^sha256:[a-f0-9]{64}$/i;
-const SCREENSHOT_PATH = "/tmp/openmausbot-vps-preview.png";
+const SCREENSHOT_PATH = "/tmp/fluffybot-vps-preview.png";
 // The Cua XFCE base ships Pillow in /opt/venv; a container without it returns the original PNG.
 const SCREENSHOT_TRANSFER = `/opt/venv/bin/python -I -c 'import base64, io, sys
 from PIL import Image
@@ -174,9 +196,9 @@ function containerNamePart(botId: string): string {
   return botId.toLowerCase().replace(/[^a-z0-9]/g, "").slice(0, 12) || "bot";
 }
 
-export function vpsContainerName(botId: string): string {
+export function vpsContainerName(botId: string, naming: VpsNaming = CURRENT_NAMING): string {
   const hash = createHash("sha256").update(botId).digest("hex").slice(0, 12);
-  return `${VPS_CONTAINER_PREFIX}-${containerNamePart(botId)}-${hash}`;
+  return `${naming.prefix}-${containerNamePart(botId)}-${hash}`;
 }
 
 export function vpsDockerArgs(alias: string, args: string[]): string[] {
@@ -466,14 +488,15 @@ function hasNoPublishedPorts(config: {
 function statusProblem(status: VpsComputerStatus): string | null {
   if (!status.configured) return "Configure a VPS SSH alias in Settings → API keys";
   if (!status.daemonUp) return "Docker over SSH could not reach the VPS; check the SSH alias and Docker on the VPS";
-  if (!status.image) return `Prepare the pinned Dotbox Cua image on the VPS (Driver ${CUA_DRIVER_VERSION})`;
-  if (status.container === "missing") return "No Dotbox container exists for this bot on the VPS";
-  if (!status.imageMatches) return "The VPS container uses an incompatible or untrusted Dotbox image";
-  if (!status.managed) return "The VPS container name is occupied by a container Dotbox did not create";
+  if (!status.image) return `Prepare the pinned FluffyBot Cua image on the VPS (Driver ${CUA_DRIVER_VERSION})`;
+  if (status.container === "missing") return "No FluffyBot container exists for this bot on the VPS";
+  if (EARLIER_NAMING.name.test(status.container_name)) return "This bot's VPS container was made by an older version; remove it and create it again";
+  if (!status.imageMatches) return "The VPS container uses an incompatible or untrusted FluffyBot image";
+  if (!status.managed) return "The VPS container name is occupied by a container FluffyBot did not create";
   if (status.network === "unsafe") return "The VPS container uses an unapproved network or publishes ports; refusing to use it";
   if (status.mounts === "unsafe") return "The VPS container has host mounts; refusing to use it";
   if (status.security === "unsafe") return "The VPS container has unsupported privilege, isolation, or automatic-removal settings";
-  if (status.container === "stopped") return "The Dotbox VPS container is stopped";
+  if (status.container === "stopped") return "The FluffyBot VPS container is stopped";
   if (status.desktop_error) return `The VPS Cua desktop failed to start: ${status.desktop_error}`;
   if (!status.desktopReady) return "The VPS container started, but Cua Driver is not ready yet";
   return null;
@@ -629,6 +652,7 @@ async function computeVpsComputerStatus(
     const message = error instanceof Error ? error.message : String(error);
     if (isMissingObjectMessage(message)) {
       status.container = "missing";
+      await findEarlierVpsContainer(status, botId, inspect);
     } else {
       status.daemonUp = false;
       status.problem = transportFailure(message);
@@ -639,6 +663,25 @@ async function computeVpsComputerStatus(
   status.problem = statusProblem(status);
   status.ready = status.problem === null;
   return status;
+}
+
+/** An older install's container for this bot, kept addressable so removing it is the person's call. */
+async function findEarlierVpsContainer(status: VpsComputerStatus, botId: string, inspect: (args: string[]) => Promise<{ stdout: string }>): Promise<void> {
+  const name = vpsContainerName(botId, EARLIER_NAMING);
+  let detail: { Id?: string; Config?: { Labels?: Record<string, string> }; State?: { Running?: boolean } } | undefined;
+  try {
+    detail = (JSON.parse((await inspect(["inspect", name])).stdout) as Array<typeof detail>)[0];
+  } catch {
+    return;
+  }
+  const labels = detail?.Config?.Labels;
+  const environment = labels?.[EARLIER_NAMING.environment];
+  if (labels?.[EARLIER_NAMING.managed] !== "1" || labels[EARLIER_NAMING.container] !== name || (environment !== undefined && environment !== vpsEnvironmentId())) return;
+  status.container_name = name;
+  status.container_id = detail?.Id && CONTAINER_ID.test(detail.Id) ? detail.Id : null;
+  status.container = detail?.State?.Running ? "running" : "stopped";
+  status.managed = true;
+  status.imageMatches = false;
 }
 
 export async function vpsComputerStatus(
@@ -711,13 +754,31 @@ async function scanManagedVpsAlias(
   owners: ManagedVpsOwner[],
   runner: VpsCommandRunner,
 ): Promise<ManagedVpsAliasScan> {
+  const current = await scanVpsNaming(alias, owners, runner, CURRENT_NAMING);
+  if (!current.available) return current;
+  const earlier = await scanVpsNaming(alias, owners, runner, EARLIER_NAMING);
+  if (!earlier.available) return earlier;
+  return {
+    available: true,
+    problem: null,
+    instances: [...current.instances, ...earlier.instances],
+    containerIds: new Map([...current.containerIds, ...earlier.containerIds]),
+  };
+}
+
+async function scanVpsNaming(
+  alias: string,
+  owners: ManagedVpsOwner[],
+  runner: VpsCommandRunner,
+  naming: VpsNaming,
+): Promise<ManagedVpsAliasScan> {
   try {
     const listed = await runner(vpsDockerArgs(alias, [
       "container",
       "ls",
       "--all",
       "--filter",
-      `label=${VPS_MANAGED_LABEL}=1`,
+      `label=${naming.managed}=1`,
       "--format",
       "{{.ID}}",
     ]), { timeoutMs: 20_000 });
@@ -738,7 +799,7 @@ async function scanManagedVpsAlias(
       throw new Error("the VPS returned an incomplete managed-container inventory");
     }
 
-    const ownerByName = new Map(owners.map((owner) => [vpsContainerName(owner.botId), owner]));
+    const ownerByName = new Map(owners.map((owner) => [vpsContainerName(owner.botId, naming), owner]));
     const seenIds = new Set<string>();
     const seenNames = new Set<string>();
     const containerIds = new Map<string, string>();
@@ -759,17 +820,17 @@ async function scanManagedVpsAlias(
         !FULL_CONTAINER_ID.test(id) ||
         !listedId ||
         seenIds.has(listedId) ||
-        !MANAGED_VPS_CONTAINER_NAME.test(name) ||
+        !naming.name.test(name) ||
         seenNames.has(name) ||
         !labels ||
         typeof labels !== "object" ||
-        (labels as Record<string, unknown>)[VPS_MANAGED_LABEL] !== "1" ||
-        (labels as Record<string, unknown>)[VPS_CONTAINER_LABEL] !== name
+        (labels as Record<string, unknown>)[naming.managed] !== "1" ||
+        (labels as Record<string, unknown>)[naming.container] !== name
       ) {
         throw new Error("the VPS returned a managed container whose identity could not be verified");
       }
       const owner = ownerByName.get(name);
-      const environmentLabel = (labels as Record<string, unknown>)[VPS_ENVIRONMENT_LABEL];
+      const environmentLabel = (labels as Record<string, unknown>)[naming.environment];
       seenIds.add(listedId);
       seenNames.add(name);
       // Another installation may share this daemon: never return an id that would make its container removable.
@@ -1017,7 +1078,7 @@ export async function removeManagedVpsComputer(
   if (!alias) {
     throw Object.assign(new Error("VPS is not configured — add an SSH config alias in Settings → API keys"), { status: 409 });
   }
-  if (!MANAGED_VPS_CONTAINER_NAME.test(containerName)) {
+  if (!CURRENT_NAMING.name.test(containerName) && !EARLIER_NAMING.name.test(containerName)) {
     throw Object.assign(new Error("invalid managed VPS computer name"), { status: 400 });
   }
   const key = `${alias}:${containerName}`;
@@ -1106,7 +1167,7 @@ export async function vpsComputerAction(
         if (before.container === "missing") return before;
         if (!before.managed) {
           throw Object.assign(
-            new Error("The VPS container name is occupied by a container Dotbox did not create — remove it on the VPS yourself"),
+            new Error("The VPS container name is occupied by a container FluffyBot did not create — remove it on the VPS yourself"),
             { status: 409 },
           );
         }
@@ -1345,7 +1406,7 @@ export async function vpsComputerScreenshot(
         "sh",
         "-c",
         SCREENSHOT_TRANSFER,
-        "openmausbot-preview",
+        "fluffybot-preview",
         SCREENSHOT_PATH,
       ]), { timeoutMs: 30_000 })).stdout.trim();
       const checked = wholeScreenshot(Buffer.from(encoded, "base64"));

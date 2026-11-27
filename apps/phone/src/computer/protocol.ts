@@ -1,4 +1,4 @@
-export const PAGE_GLOBAL = "dotboxVnc";
+export const PAGE_GLOBAL = "fluffybotVnc";
 
 export type PageCommand =
   | { t: "start"; session: number; password: string; viewOnly: boolean }

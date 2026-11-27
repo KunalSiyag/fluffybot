@@ -12,7 +12,7 @@ for (let index = 0; index < 64; index += 1) {
 }
 
 function encodeChunk(bytes: Uint8Array, start: number, end: number): string {
-  const codes = new Array<number>(Math.ceil((end - start) / 3) * 4);
+  const codes: number[] = [];
   let out = 0;
   let index = start;
   for (; index + 2 < end; index += 3) {

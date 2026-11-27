@@ -3,7 +3,7 @@ import { EMPTY_ONBOARDING, type OnboardingStatus } from "@/lib/onboarding";
 import { withTourReset } from "@/lib/guided-tour";
 import { DESKTOP_NOTICES } from "../../electron/desktop-prefs.mjs";
 import { BOAT_OFFER_NOTICE, CLOUD_INTRO, CLOUD_NOTICE, CLOUD_TRIAL_NOTICE, dismissNotice, introShown, introStage, launchNotice, localDay, markLaunchNotice, nextNotice, noticeSeen,
-  NOTICES, OLD_PRO_DISMISSALS, PRODUCT_HUNT_NOTICE, SIMPLE_MODE_NOTICE, STAR_NOTICE, TWO_PLACES_NOTICE, UPDATES_CONSENT_NOTICE, usedBefore, WHATS_NEW_NOTICE, type NoticeFacts } from "./notices";
+  NOTICES, OLD_PRO_DISMISSALS, SIMPLE_MODE_NOTICE, TWO_PLACES_NOTICE, UPDATES_CONSENT_NOTICE, usedBefore, WHATS_NEW_NOTICE, type NoticeFacts } from "./notices";
 
 let storage: Map<string, string>, session: Map<string, string>;
 beforeEach(() => {
@@ -14,44 +14,36 @@ beforeEach(() => {
 afterEach(() => vi.unstubAllGlobals());
 
 const record = (hintsSeen: string[] = []): OnboardingStatus => ({ ...EMPTY_ONBOARDING, completedAt: "2026-09-01", version: 1, hintsSeen });
-const facts = (intro: boolean | null, trial: boolean | null, cloud: boolean | null, star: boolean | null, launch: boolean | null = false, popup: boolean | null = false,
-  consent: boolean | null = false, simple: boolean | null = false, boat: boolean | null = false, two: boolean | null = false): NoticeFacts =>
-  ({ [SIMPLE_MODE_NOTICE]: simple, [WHATS_NEW_NOTICE]: popup, [UPDATES_CONSENT_NOTICE]: consent, [TWO_PLACES_NOTICE]: two, [PRODUCT_HUNT_NOTICE]: launch, [CLOUD_INTRO]: intro, [CLOUD_TRIAL_NOTICE]: trial, [CLOUD_NOTICE]: cloud,
-    [BOAT_OFFER_NOTICE]: boat, [STAR_NOTICE]: star });
+const facts = (intro: boolean | null, trial: boolean | null, cloud: boolean | null, boat: boolean | null = false, popup: boolean | null = false,
+  consent: boolean | null = false, simple: boolean | null = false, two: boolean | null = false): NoticeFacts =>
+  ({ [SIMPLE_MODE_NOTICE]: simple, [WHATS_NEW_NOTICE]: popup, [UPDATES_CONSENT_NOTICE]: consent, [TWO_PLACES_NOTICE]: two, [CLOUD_INTRO]: intro, [CLOUD_TRIAL_NOTICE]: trial, [CLOUD_NOTICE]: cloud,
+    [BOAT_OFFER_NOTICE]: boat });
 const none = () => false;
 const DAY = 86_400_000, NOON = new Date(2026, 9, 9, 12).getTime();
 
-it("is one queue: the Simple mode popup first, then What's new, the product-updates question, the launch card, the card after the update, the trial's notice, the My Cloud card, Boat's credit offer, the star", () => {
-  expect(nextNotice(facts(true, true, true, true, true, true, true, true), none)).toBe(SIMPLE_MODE_NOTICE);
-  expect(nextNotice(facts(true, true, true, true, true, true, true, null), none), "nothing shows while the Simple mode popup waits").toBeNull();
-  expect(nextNotice(facts(true, true, true, true, true, true, true, true), id => id === SIMPLE_MODE_NOTICE)).toBe(WHATS_NEW_NOTICE);
-  expect(NOTICES).toEqual([SIMPLE_MODE_NOTICE, WHATS_NEW_NOTICE, UPDATES_CONSENT_NOTICE, TWO_PLACES_NOTICE, PRODUCT_HUNT_NOTICE, CLOUD_INTRO, CLOUD_TRIAL_NOTICE, CLOUD_NOTICE, BOAT_OFFER_NOTICE, STAR_NOTICE]);
-  expect(nextNotice(facts(true, true, true, true, true, false, false, false, false, true), none), "bots in two places come before any promotion").toBe(TWO_PLACES_NOTICE);
-  expect(nextNotice(facts(true, true, true, true, true, false, true, false, false, true), none), "after the product-updates question").toBe(UPDATES_CONSENT_NOTICE);
-  expect(nextNotice(facts(true, true, true, true, true, false, false, false, false, null), none), "nothing lower shows while main hasn't answered").toBeNull();
-  expect(nextNotice(facts(true, true, true, true, true, true, true), none)).toBe(WHATS_NEW_NOTICE);
-  expect(nextNotice(facts(true, true, true, true, true, true, true), id => id === WHATS_NEW_NOTICE)).toBe(UPDATES_CONSENT_NOTICE);
-  expect(nextNotice(facts(true, true, true, true, true, null, true), none)).toBeNull();
-  expect(nextNotice(facts(true, true, true, true, true, false, null), none)).toBeNull();
-  expect(WHATS_NEW_NOTICE).toBe("whats-new-2026-11");
+it("is one queue: the Simple mode popup first, then What's new, the product-updates question, bots in two places, the card after the update, the trial's notice, the My Cloud card, Boat's credit offer", () => {
+  expect(nextNotice(facts(true, true, true, true, true, true, true), none)).toBe(SIMPLE_MODE_NOTICE);
+  expect(nextNotice(facts(true, true, true, true, true, true, null), none), "nothing shows while the Simple mode popup waits").toBeNull();
+  expect(nextNotice(facts(true, true, true, true, true, true, true), id => id === SIMPLE_MODE_NOTICE)).toBe(WHATS_NEW_NOTICE);
+  expect(NOTICES).toEqual([SIMPLE_MODE_NOTICE, WHATS_NEW_NOTICE, UPDATES_CONSENT_NOTICE, TWO_PLACES_NOTICE, CLOUD_INTRO, CLOUD_TRIAL_NOTICE, CLOUD_NOTICE, BOAT_OFFER_NOTICE]);
+  expect(nextNotice(facts(true, true, true, true, false, false, false, true), none), "bots in two places come before any promotion").toBe(TWO_PLACES_NOTICE);
+  expect(nextNotice(facts(true, true, true, true, false, true, false, true), none), "after the product-updates question").toBe(UPDATES_CONSENT_NOTICE);
+  expect(nextNotice(facts(true, true, true, true, false, false, false, null), none), "nothing lower shows while main hasn't answered").toBeNull();
   expect(nextNotice(facts(true, true, true, true, true, true), none)).toBe(WHATS_NEW_NOTICE);
-  expect(nextNotice(facts(true, true, true, true, true, null), none)).toBeNull();
-  expect(nextNotice(facts(true, true, true, true, true, true), id => id === WHATS_NEW_NOTICE)).toBe(PRODUCT_HUNT_NOTICE);
-  expect(nextNotice(facts(true, true, true, true, true), none)).toBe(PRODUCT_HUNT_NOTICE);
-  expect(nextNotice(facts(true, true, true, true, null), none)).toBeNull();
-  expect(nextNotice(facts(true, true, true, true, true), id => id === PRODUCT_HUNT_NOTICE)).toBe(CLOUD_INTRO);
+  expect(nextNotice(facts(true, true, true, true, true, true), id => id === WHATS_NEW_NOTICE)).toBe(UPDATES_CONSENT_NOTICE);
+  expect(nextNotice(facts(true, true, true, true, null, true), none)).toBeNull();
+  expect(nextNotice(facts(true, true, true, true, false, null), none)).toBeNull();
+  expect(WHATS_NEW_NOTICE).toBe("whats-new-2026-11");
+  expect(nextNotice(facts(true, true, true, true, true), none)).toBe(WHATS_NEW_NOTICE);
+  expect(nextNotice(facts(true, true, true, true, true), id => id === WHATS_NEW_NOTICE)).toBe(CLOUD_INTRO);
   expect(CLOUD_INTRO).toBe("cloud-trial-intro-v1");
   expect(nextNotice(facts(true, true, true, true), none)).toBe(CLOUD_INTRO);
-  expect(nextNotice(facts(false, true, true, true), none)).toBe(CLOUD_TRIAL_NOTICE);
-  expect(nextNotice(facts(false, false, true, true), none)).toBe(CLOUD_NOTICE);
-  expect(nextNotice(facts(false, false, false, true), none)).toBe(STAR_NOTICE);
-  const boat = (intro: boolean, trial: boolean, cloud: boolean, offer: boolean | null) => facts(intro, trial, cloud, true, false, false, false, false, offer);
-  expect(nextNotice(boat(false, false, false, true), none)).toBe(BOAT_OFFER_NOTICE);
-  expect(nextNotice(boat(false, true, false, true), none), "a trial's notice goes first").toBe(CLOUD_TRIAL_NOTICE);
-  expect(nextNotice(boat(false, false, true, true), none), "so does the account's card").toBe(CLOUD_NOTICE);
-  expect(nextNotice(boat(false, false, false, null), none), "the star waits for it").toBeNull();
-  expect(nextNotice(boat(false, false, false, true), id => id === BOAT_OFFER_NOTICE)).toBe(STAR_NOTICE);
-  expect(nextNotice(facts(true, true, true, true), id => id === CLOUD_INTRO || id === STAR_NOTICE)).toBe(CLOUD_TRIAL_NOTICE);
+  expect(nextNotice(facts(false, true, true, true), none), "a trial's notice goes before Boat's offer").toBe(CLOUD_TRIAL_NOTICE);
+  expect(nextNotice(facts(false, false, true, true), none), "so does the account's card").toBe(CLOUD_NOTICE);
+  expect(nextNotice(facts(false, false, false, true), none)).toBe(BOAT_OFFER_NOTICE);
+  expect(nextNotice(facts(false, false, false, null), none)).toBeNull();
+  expect(nextNotice(facts(false, false, false, true), id => id === BOAT_OFFER_NOTICE), "nothing comes after it").toBeNull();
+  expect(nextNotice(facts(true, true, true, true), id => id === CLOUD_INTRO || id === BOAT_OFFER_NOTICE)).toBe(CLOUD_TRIAL_NOTICE);
   expect(nextNotice(facts(true, true, true, true), () => true)).toBeNull();
   expect(nextNotice(facts(false, false, false, false), none)).toBeNull();
 });
@@ -61,54 +53,54 @@ it("Boat's credit offer is one the desktop keeps for its every page, as What's n
 });
 
 it("one notice a launch: What's new goes first and Boat's credit offer waits for a later launch; only the product-updates question may follow", () => {
-  const both = facts(false, false, false, true, false, true, false, false, true);
+  const both = facts(false, false, false, true, true);
   expect(nextNotice(both, none)).toBe(WHATS_NEW_NOTICE);
   expect(NOTICES.indexOf(WHATS_NEW_NOTICE), "What's new comes before the Boat card").toBeLessThan(NOTICES.indexOf(BOAT_OFFER_NOTICE));
   expect(nextNotice(both, id => id === WHATS_NEW_NOTICE, WHATS_NEW_NOTICE), "What's new closed: nothing else this launch").toBeNull();
-  expect(nextNotice(facts(false, false, false, true, false, true, true, false, true), id => id === WHATS_NEW_NOTICE, WHATS_NEW_NOTICE), "but the question may follow")
+  expect(nextNotice(facts(false, false, false, true, true, true), id => id === WHATS_NEW_NOTICE, WHATS_NEW_NOTICE), "but the question may follow")
     .toBe(UPDATES_CONSENT_NOTICE);
   expect(nextNotice(both, none, WHATS_NEW_NOTICE), "a reload while it is up shows it again").toBe(WHATS_NEW_NOTICE);
   expect(nextNotice(both, id => id === WHATS_NEW_NOTICE), "the next launch").toBe(BOAT_OFFER_NOTICE);
-  expect(nextNotice(facts(false, null, false, true, false, false, false, false, true), none, BOAT_OFFER_NOTICE), "a notice this launch didn't take never holds it back")
+  expect(nextNotice(facts(false, null, false, true), none, BOAT_OFFER_NOTICE), "a notice this launch didn't take never holds it back")
     .toBe(BOAT_OFFER_NOTICE);
-  expect(nextNotice(facts(false, true, false, true), none, BOAT_OFFER_NOTICE), "a trial's notice waits for the next launch too").toBeNull();
+  expect(nextNotice(facts(false, true, false), none, BOAT_OFFER_NOTICE), "a trial's notice waits for the next launch too").toBeNull();
 });
 
 it("a launch keeps the notice it showed first for the window's session; storage that throws keeps it for the page", () => {
   expect(launchNotice()).toBeNull();
   markLaunchNotice(WHATS_NEW_NOTICE); markLaunchNotice(BOAT_OFFER_NOTICE);
   expect(launchNotice()).toBe(WHATS_NEW_NOTICE);
-  expect(session.get("omb.launch.notice")).toBe(WHATS_NEW_NOTICE);
-  session.set("omb.launch.notice", "something-else");
+  expect(session.get("fluffybot.launch.notice")).toBe(WHATS_NEW_NOTICE);
+  session.set("fluffybot.launch.notice", "something-else");
   expect(launchNotice(), "only a notice of the list").toBeNull();
   vi.stubGlobal("sessionStorage", { getItem: () => { throw new Error("blocked"); }, setItem: () => { throw new Error("blocked"); } });
-  markLaunchNotice(STAR_NOTICE);
-  expect(launchNotice()).toBe(STAR_NOTICE);
+  markLaunchNotice(CLOUD_NOTICE);
+  expect(launchNotice()).toBe(CLOUD_NOTICE);
 });
 
 it("waits while an earlier notice's answer is unknown, so a later one never shows first", () => {
   expect(nextNotice(facts(null, false, false, true), none)).toBeNull();
   expect(nextNotice(facts(false, null, false, true), none)).toBeNull();
-  expect(nextNotice(facts(null, false, false, true), id => id === CLOUD_INTRO)).toBe(STAR_NOTICE);
+  expect(nextNotice(facts(null, false, false, true), id => id === CLOUD_INTRO)).toBe(BOAT_OFFER_NOTICE);
 });
 
 it("a dismissal holds on this device at once and in the workspace record for good", () => {
   const seen = record(["tour.done"]);
-  expect(dismissNotice(seen, STAR_NOTICE)).toEqual({ onboarding: { hintsSeen: ["tour.done", STAR_NOTICE] } });
-  expect(storage.get(STAR_NOTICE)).toBe("1");
-  expect(noticeSeen(record(), STAR_NOTICE)).toBe(true);
+  expect(dismissNotice(seen, BOAT_OFFER_NOTICE)).toEqual({ onboarding: { hintsSeen: ["tour.done", BOAT_OFFER_NOTICE] } });
+  expect(storage.get(BOAT_OFFER_NOTICE)).toBe("1");
+  expect(noticeSeen(record(), BOAT_OFFER_NOTICE)).toBe(true);
   storage.clear();
-  expect(noticeSeen(record(), STAR_NOTICE)).toBe(false);
-  expect(noticeSeen(record([STAR_NOTICE]), STAR_NOTICE)).toBe(true);
-  expect(dismissNotice(record([STAR_NOTICE]), STAR_NOTICE)).toBeNull();
-  expect(withTourReset(record([CLOUD_INTRO, `${CLOUD_INTRO}:day-2`, STAR_NOTICE, "tour.done"]))).toEqual([CLOUD_INTRO, `${CLOUD_INTRO}:day-2`, STAR_NOTICE]);
+  expect(noticeSeen(record(), BOAT_OFFER_NOTICE)).toBe(false);
+  expect(noticeSeen(record([BOAT_OFFER_NOTICE]), BOAT_OFFER_NOTICE)).toBe(true);
+  expect(dismissNotice(record([BOAT_OFFER_NOTICE]), BOAT_OFFER_NOTICE)).toBeNull();
+  expect(withTourReset(record([CLOUD_INTRO, `${CLOUD_INTRO}:day-2`, BOAT_OFFER_NOTICE, "tour.done"]))).toEqual([CLOUD_INTRO, `${CLOUD_INTRO}:day-2`, BOAT_OFFER_NOTICE]);
 });
 
 it("browser storage that throws still leaves the workspace record in charge", () => {
   vi.stubGlobal("localStorage", { getItem: () => { throw new Error("blocked"); }, setItem: () => { throw new Error("blocked"); } });
-  expect(noticeSeen(record(), STAR_NOTICE)).toBe(false);
-  expect(noticeSeen(record([STAR_NOTICE]), STAR_NOTICE)).toBe(true);
-  expect(dismissNotice(record(), STAR_NOTICE)).toEqual({ onboarding: { hintsSeen: [STAR_NOTICE] } });
+  expect(noticeSeen(record(), BOAT_OFFER_NOTICE)).toBe(false);
+  expect(noticeSeen(record([BOAT_OFFER_NOTICE]), BOAT_OFFER_NOTICE)).toBe(true);
+  expect(dismissNotice(record(), BOAT_OFFER_NOTICE)).toEqual({ onboarding: { hintsSeen: [BOAT_OFFER_NOTICE] } });
   expect(introStage(record(), NOON)).toBe("due");
   expect(introShown(record(), NOON)).toEqual({ onboarding: { hintsSeen: [`${CLOUD_INTRO}:day-1`] } });
 });

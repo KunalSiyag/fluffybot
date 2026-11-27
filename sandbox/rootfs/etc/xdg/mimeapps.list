@@ -1,7 +1,7 @@
 [Default Applications]
-text/html=dotbox-browser.desktop
-application/xhtml+xml=dotbox-browser.desktop
-x-scheme-handler/http=dotbox-browser.desktop
-x-scheme-handler/https=dotbox-browser.desktop
-x-scheme-handler/about=dotbox-browser.desktop
-x-scheme-handler/unknown=dotbox-browser.desktop
+text/html=fluffybot-browser.desktop
+application/xhtml+xml=fluffybot-browser.desktop
+x-scheme-handler/http=fluffybot-browser.desktop
+x-scheme-handler/https=fluffybot-browser.desktop
+x-scheme-handler/about=fluffybot-browser.desktop
+x-scheme-handler/unknown=fluffybot-browser.desktop

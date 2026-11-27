@@ -43,7 +43,7 @@ const SEARCH_LIMIT = 60;
 const APP_POLL_MS = 5_000;
 const APP_POLL_TRIES = 24;
 const PLUGIN_POLL_MS = 2_000;
-const COMPOSIO_DASHBOARD = "https://dashboard.composio.dev";
+const COMPOSIO_DASHBOARD = "https://dashboard.composio.dev/~/project/settings/api-keys";
 const SERVICE_UNAVAILABLE = "The connected-apps service is not reachable right now. Try again in a little while.";
 
 function AppLogo({ card }: { card: AppCard }) {
@@ -110,7 +110,7 @@ function ComposioSetup({ session, onSaved }: { session: Session; onSaved: () => 
       <Group>
         <View style={appsStyles.panel}>
           <Text style={appsStyles.body}>
-            Dotbox connects apps like Gmail and Slack through Composio. Create a free Composio account, copy your project API key (starts with ak_), and paste it here.
+            FluffyBot connects apps like Gmail and Slack through Composio. Create a free Composio account, then copy the project API key from Settings, Project Settings, API Keys. It starts with ak_; the key Composio For You shows (ck_) is a different one and will not work here.
           </Text>
           <Button label="Open Composio" onPress={() => void Linking.openURL(COMPOSIO_DASHBOARD).catch(() => undefined)} />
           <TextInput

@@ -198,7 +198,7 @@ export function SimpleUpdatesPage({ remoteActive }: { remoteActive: boolean }) {
   return (
     <SettingsGroup block="updates">
       <SettingsRows>
-        {window.ogb?.updater ? <UpdatesRow title={versionTitle()} /> : <ServerUpdatesRow />}
+        {window.fluffybot?.updater ? <UpdatesRow title={versionTitle()} /> : <ServerUpdatesRow />}
         <UpdatesConsentRow />
         {!remoteActive && <ReplayTourRow />}
         <DiagnosticsRow simple />

@@ -5,6 +5,7 @@ import { registerHooks } from "node:module";
 import { dirname, join } from "node:path";
 import test from "node:test";
 import { fileURLToPath, pathToFileURL } from "node:url";
+import { runInThisContext } from "node:vm";
 
 // The app's modules use extensionless relative imports (Metro and tsc resolve them); Node needs the ".ts".
 registerHooks({
@@ -34,7 +35,7 @@ type Command = { t: string; [key: string]: unknown };
 
 function runScript(script: string): Command[] {
   const received: Command[] = [];
-  const window = { dotboxVnc: { receive: (commands: Command[]) => received.push(...commands) } };
+  const window = { fluffybotVnc: { receive: (commands: Command[]) => received.push(...commands) } };
   assert.equal(new Function("window", "script", "return eval(script)")(window, script), true);
   return received;
 }
@@ -181,7 +182,7 @@ test("computer status maps the server's shapes", () => {
   assert.equal(describeComputer(cloud, { configured: true, box: { boxId: "x", state: "resuming", desktopAvailable: null } }).state, "starting");
   assert.equal(describeComputer(cloud, { configured: true, box: { boxId: "x", state: "error", desktopAvailable: null } }).state, "error");
   const auto = describeComputer({ id: "b3" }, { surface: "cloud", configured: true, box: { boxId: "x", state: "idle", desktopAvailable: true } });
-  assert.equal(auto.viewerTarget, null);
+  assert.equal(auto.viewerTarget, "cloud/b3");
   assert.equal(auto.manageable, false);
   const team = describeComputer({ id: "b4" }, { surface: "cloud", backend: "box", teamComputer: { id: "t1", name: "Desk" }, configured: true, box: { boxId: "x", state: "ready", desktopAvailable: true } });
   assert.equal(team.viewerTarget, "cloud/computer_t1");
@@ -337,7 +338,7 @@ test("the generated page drives a real noVNC handshake through the bridge", asyn
   const { VIEWER_SCRIPT } = await import(source("computer/novnc.generated.ts"));
   const { default: legacyCrypto } = await import(pathToFileURL(join(novnc, "core", "crypto", "crypto.js")).href);
 
-  const win = new Window({ url: "https://dotbox.test/", width: 390, height: 800 });
+  const win = new Window({ url: "https://fluffybot.test/", width: 390, height: 800 });
   win.document.body.innerHTML = '<div id="screen"></div>';
   const pageEvents: Array<Record<string, unknown>> = [];
   let feed: InstanceType<typeof PageFeed> | null = null;
@@ -390,12 +391,12 @@ test("the generated page drives a real noVNC handshake through the bridge", asyn
   try {
     feed = new PageFeed({
       deliver: (script: string) => {
-        assert.equal((0, eval)(script), true);
+        assert.equal(runInThisContext(script), true);
       },
     });
     await import(`data:text/javascript;base64,${Buffer.from(VIEWER_SCRIPT).toString("base64")}`);
     await until(() => pageEvents.some((event) => event.t === "ready"), "page ready");
-    assert.equal(typeof pageWindow.dotboxVnc, "object");
+    assert.equal(typeof pageWindow.fluffybotVnc, "object");
 
     server = new FakeVncServer((bytes) => feed!.data(sessionId, bytes), 400, 300);
     feed.command({ t: "start", session: sessionId, password, viewOnly: true });

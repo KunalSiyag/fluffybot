@@ -1,15 +1,18 @@
 import { spawn } from "node:child_process";
-import { existsSync, mkdirSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+
+import { PHONE_EXPO_GO_SCOPE_KEY } from "../src/legacy-names.generated.ts";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 const out = process.argv[2];
 if (!out) throw new Error("usage: snapshot-expo-go.mts <output folder>");
 const port = process.env.SNAPSHOT_PORT ?? "8199";
 const origin = `http://127.0.0.1:${port}`;
-const PLACEHOLDER_HOST = "dotbox-host.invalid";
-const BOUNDARY = "dotbox-expo-go";
+const PLACEHOLDER_HOST = "fluffybot-host.invalid";
+const PLACEHOLDER_ACCOUNT = "fluffybot-expo-account.invalid";
+const BOUNDARY = "fluffybot-expo-go";
 
 interface RegisteredAsset { httpServerLocation: string; name: string; type: string; hash: string; scales: number[] }
 
@@ -40,6 +43,29 @@ function write(path: string, data: Buffer | string) {
   writeFileSync(path, data);
 }
 
+interface Manifest {
+  id: string;
+  launchAsset: { url: string };
+  extra?: {
+    scopeKey?: string;
+    expoGo?: { username?: string };
+    expoClient?: {
+      icon?: string;
+      iconUrl?: string;
+      splash?: { image?: string; imageUrl?: string };
+      android?: { adaptiveIcon?: { foregroundImage?: string; foregroundImageUrl?: string } };
+    };
+  };
+}
+
+/** Saves a project icon where the edge serves it and gives the address Expo Go asks for. */
+function servedIcon(path: string): string {
+  const name = /^\.\/assets\/([a-z0-9-]+\.png)$/.exec(path)?.[1];
+  if (!name) throw new Error(`app.json names an icon the edge cannot serve: ${path}`);
+  write(join(out, "icons", name), readFileSync(join(root, "assets", name)));
+  return `https://${PLACEHOLDER_HOST}/assets/assets/${name}`;
+}
+
 async function snapshot(platform: "ios" | "android") {
   const response = await fetch(`${origin}/`, {
     headers: {
@@ -52,9 +78,39 @@ async function snapshot(platform: "ios" | "android") {
   const boundary = response.headers.get("content-type")?.match(/boundary=([^;]+)/)?.[1];
   if (!response.ok || !boundary) throw new Error(`the ${platform} manifest answered ${response.status} ${response.headers.get("content-type")}`);
   const body = await response.text();
-  const manifest = JSON.parse(body.slice(body.indexOf("{"), body.lastIndexOf("}") + 1)) as { id: string; launchAsset: { url: string } };
+  const json = { from: body.indexOf("{"), to: body.lastIndexOf("}") + 1 };
+  const manifest = JSON.parse(body.slice(json.from, json.to)) as Manifest;
   if (/^https?:/.test(manifest.launchAsset.url)) throw new Error(`the ${platform} manifest has an absolute bundle URL`);
-  write(join(out, `manifest-${platform}.multipart`), body.split(boundary).join(BOUNDARY).split(PLACEHOLDER_HOST).join("{{.Host}}"));
+
+  // Expo Go keeps an app's SecureStore and AsyncStorage under extra.scopeKey, which Expo CLI (SDK 58) makes up anew for
+  // each offline build; every release serves the same one, so an update keeps the phone signed in.
+  if (!manifest.extra?.scopeKey) throw new Error(`the ${platform} manifest has no extra.scopeKey`);
+  manifest.extra.scopeKey = PHONE_EXPO_GO_SCOPE_KEY;
+
+  // Expo CLI (SDK 58) adds the icon and splash addresses only after downloading its config schema from Expo's servers,
+  // which an offline build cannot do. Expo Go shows its own logo for an address it cannot load, so each is absolute.
+  const client = manifest.extra?.expoClient;
+  if (client?.icon) client.iconUrl = servedIcon(client.icon);
+  if (client?.splash?.image) client.splash.imageUrl = servedIcon(client.splash.image);
+  const adaptive = client?.android?.adaptiveIcon;
+  if (adaptive?.foregroundImage) adaptive.foregroundImageUrl = servedIcon(adaptive.foregroundImage);
+
+  // Expo Go for iOS (since its SDK 57 release) opens a development project on a real iPhone only when
+  // extra.expoGo.username is the Expo account it is signed in to. A signed-in Expo CLI writes that name; this build is
+  // offline, so the edge writes the account its FluffyBot was started for, in the same place.
+  const expoGo = manifest.extra?.expoGo;
+  if (!expoGo) throw new Error(`the ${platform} manifest has no extra.expoGo`);
+  expoGo.username = PLACEHOLDER_ACCOUNT;
+  const account = `,"username":"${PLACEHOLDER_ACCOUNT}"`;
+  const saved = body.slice(0, json.from) + JSON.stringify(manifest) + body.slice(json.to);
+  if (saved.split(account).length !== 2) throw new Error(`the ${platform} manifest does not take an account where expected`);
+  write(
+    join(out, `manifest-${platform}.multipart`),
+    saved
+      .split(boundary).join(BOUNDARY)
+      .split(PLACEHOLDER_HOST).join("{{.Host}}")
+      .split(account).join('{{with env "FLUFFYBOT_EXPO_USERNAME"}},"username":{{toJson .}}{{end}}'),
+  );
 
   const bundle = (await bytes(new URL(manifest.launchAsset.url, `${origin}/`).href)).toString("utf8");
   write(join(out, "bundles", `${platform}.js`), bundle);

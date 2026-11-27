@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Alert, KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
+import { Alert, Modal, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
 import { deleteGroup, holdGroupMember, patchGroup } from "../api";
 import { BotAvatar } from "../components/Avatar";
 import { Button, CircleButton, tap } from "../components/Buttons";
@@ -7,8 +7,9 @@ import { GroupAvatar } from "../components/GroupAvatar";
 import { Icon } from "../components/Icon";
 import { EmptyState, Group as Card, Note, Row, SectionLabel } from "../components/List";
 import { Screen } from "../components/Screen";
+import { KeyboardAvoid } from "../components/KeyboardAvoid";
 import type { ScreenProps } from "../navigation";
-import { errorText, isAdmin, mergeGroup, removeGroup, useApp, useGroup, useSession } from "../store";
+import { errorText, isAdmin, mergeGroup, removeGroup, useApp, useGroup, useSession, visibleBots } from "../store";
 import { colors, styles } from "../theme";
 import type { Bot, Responder } from "../types";
 import { responderHint } from "./GroupChatScreen";
@@ -16,7 +17,7 @@ import { responderHint } from "./GroupChatScreen";
 export const RESPONDERS: Array<{ kind: Responder["kind"]; title: string; subtitle: string }> = [
   { kind: "everyone", title: "Everyone", subtitle: "Every bot answers, one after another, each seeing the others' replies." },
   { kind: "mentions", title: "Only when mentioned", subtitle: "Bots answer when you @mention them, and can @mention each other." },
-  { kind: "auto", title: "Dotbox picks", subtitle: "Dotbox chooses the best bot (or everyone) for each message." },
+  { kind: "auto", title: "FluffyBot picks", subtitle: "FluffyBot chooses the best bot (or everyone) for each message." },
   { kind: "member", title: "A lead bot", subtitle: "One bot answers and brings the others in when it needs them." },
 ];
 
@@ -25,6 +26,7 @@ export function GroupScreen({ navigation, route }: ScreenProps<"Group">) {
   const session = useSession();
   const group = useGroup(groupId);
   const bots = useApp((state) => state.bots);
+  const candidates = useApp(visibleBots);
   const admin = useApp(isAdmin);
   const [editing, setEditing] = useState<"name" | "bulletin" | "members" | "responder" | null>(null);
   const [name, setName] = useState("");
@@ -45,7 +47,6 @@ export function GroupScreen({ navigation, route }: ScreenProps<"Group">) {
   }
 
   const members = group.memberIds.map((id) => bots.find((bot) => bot.id === id)).filter((bot): bot is Bot => Boolean(bot));
-  const candidates = bots.filter((bot) => !bot.hidden);
 
   const save = async (patch: Record<string, unknown>) => {
     setSaving(true);
@@ -184,7 +185,7 @@ export function GroupScreen({ navigation, route }: ScreenProps<"Group">) {
 
       <Modal visible={editing !== null} animationType="slide" presentationStyle="pageSheet" onRequestClose={() => setEditing(null)}>
         <View style={[styles.screen, { paddingTop: 12 }]}>
-          <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === "ios" ? "padding" : undefined}>
+          <KeyboardAvoid>
             <View style={detailStyles.sheetHeader}>
               <CircleButton icon="close" accessibilityLabel="Cancel" onPress={() => setEditing(null)} />
               <Text style={detailStyles.sheetTitle}>
@@ -243,7 +244,7 @@ export function GroupScreen({ navigation, route }: ScreenProps<"Group">) {
               )}
               {!!error && <Text style={styles.error}>{error}</Text>}
             </ScrollView>
-          </KeyboardAvoidingView>
+          </KeyboardAvoid>
         </View>
       </Modal>
     </Screen>
@@ -255,7 +256,7 @@ const detailStyles = StyleSheet.create({
   content: { paddingHorizontal: 20, paddingBottom: 48, gap: 22 },
   identity: { alignItems: "center", gap: 10, paddingTop: 6 },
   name: { color: colors.text, fontSize: 25, fontWeight: "700", textAlign: "center", marginTop: 6 },
-  edit: { backgroundColor: colors.raised, borderRadius: 20, paddingHorizontal: 20, paddingVertical: 9, borderWidth: 1, borderColor: "#ffffff14", marginTop: 4 },
+  edit: { backgroundColor: colors.raised, borderRadius: 20, paddingHorizontal: 20, paddingVertical: 9, borderWidth: 1, borderColor: colors.edge, marginTop: 4 },
   editText: { color: colors.text, fontSize: 16, fontWeight: "500" },
   sheetHeader: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", paddingHorizontal: 18, paddingBottom: 8 },
   sheetTitle: { color: colors.text, fontSize: 17, fontWeight: "600" },

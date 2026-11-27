@@ -1,4 +1,5 @@
-// Alias for `openmausbot pair`: docs and images reference dist-server/pair-cli.js.
+// Alias for `fluffybot pair`: docs and images reference dist-server/pair-cli.js.
+import "./legacy-env.ts";
 import { main } from "./cli.ts";
 import { exitAfterFlush } from "./exit.ts";
 

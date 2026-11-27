@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { boatStateFor, startAdapter, type AdapterOptions } from "./adapter.ts";
 import { AgentboxClient } from "./client.ts";
 import { createFakeAgentbox, FAKE_AGENTBOX_BASE, type FakeAgentbox } from "./fake-agentbox.ts";
+import { withLegacySandboxCommand } from "../sandbox-commands.ts";
 
 const TOKEN = "adapter-test-token-0123456789";
 
@@ -48,7 +49,7 @@ describe("Agentbox adapter (Boat API over Agentbox)", () => {
     return { status: res.status, body };
   };
 
-  async function createNamed(name = "ogb-0123456789ab-bot-abcdef") {
+  async function createNamed(name = "fluffybot-0123456789ab-bot-abcdef") {
     const created = await call("POST", "/sandboxes", { body: { ttlSeconds: 28_800, noEnv: true }, headers: { "idempotency-key": crypto.randomUUID() } });
     expect(created.status).toBe(202);
     const id = created.body.sandbox.id as string;
@@ -95,14 +96,14 @@ describe("Agentbox adapter (Boat API over Agentbox)", () => {
     const again = await call("POST", "/sandboxes", { body: { ttlSeconds: 28_800, noEnv: true }, headers: { "idempotency-key": key } });
     expect(again.body.sandbox.id).toBe(id);
 
-    const name = "ogb-0123456789ab-bot-abcdef";
+    const name = "fluffybot-0123456789ab-bot-abcdef";
     expect((await call("PATCH", `/sandboxes/${id}`, { body: { name } })).status).toBe(200);
-    const [launch] = fake.callsTo("POST", /^\/deployments\/dotbox-desktop\/tasks$/);
+    const [launch] = fake.callsTo("POST", /^\/deployments\/fluffybot-desktop\/tasks$/);
     expect(launch.body).toMatchObject({
       idc_name: "us-central-iowa16",
       instance_type: "gmi.sandbox.medium",
       template_id: "dep-1",
-      metadata: { dotbox: "1", boat_id: id, boat_name: name },
+      metadata: { fluffybot: "1", boat_id: id, boat_name: name },
     });
     expect(launch.body).not.toHaveProperty("timeout_seconds");
     expect(launch.body).not.toHaveProperty("env");
@@ -112,7 +113,9 @@ describe("Agentbox adapter (Boat API over Agentbox)", () => {
 
     const listed = await call("GET", "/sandboxes?limit=200");
     expect(listed.body).toMatchObject({ ok: true, sandboxes: [{ id, name, state: "ready" }], pageInfo: { nextCursor: null } });
-    expect(fake.callsTo("GET", /^\/tasks$/).at(-1)?.query).toMatchObject({ "metadata[dotbox]": "1" });
+    const marks = fake.callsTo("GET", /^\/tasks$/).slice(-2).map((listing) => listing.query);
+    expect(marks[0]).toMatchObject({ "metadata[fluffybot]": "1" });
+    expect(marks[1]).toMatchObject({ "metadata[dotbox]": "1" });
 
     expect((await call("PATCH", `/sandboxes/${id}`, { body: { name: "other" } })).status).toBe(409);
   });
@@ -182,7 +185,7 @@ describe("Agentbox adapter (Boat API over Agentbox)", () => {
       commands.push(command);
       return { exit_code: 0 };
     };
-    await start({ resumeCommand: "/usr/local/bin/dotbox-start" });
+    await start({ resumeCommand: "/usr/local/bin/fluffybot-start" });
     const id = await createNamed();
     expect((await call("POST", `/sandboxes/${id}/stop`)).status).toBe(200);
     expect(fake.callsTo("POST", /\/pause$/)).toHaveLength(1);
@@ -201,7 +204,7 @@ describe("Agentbox adapter (Boat API over Agentbox)", () => {
     // Running, but the resume command (a cold start skips the start command) has to finish first.
     expect((await call("GET", `/sandboxes/${id}`)).body.sandbox.state).toBe("provisioning");
     await adapter.settle();
-    expect(commands).toContain("/usr/local/bin/dotbox-start");
+    expect(commands).toContain(withLegacySandboxCommand("/usr/local/bin/fluffybot-start"));
     expect((await call("GET", `/sandboxes/${id}`)).body.sandbox.state).toBe("ready");
   });
 
@@ -256,13 +259,13 @@ describe("Agentbox adapter (Boat API over Agentbox)", () => {
   it("serves files as raw artifacts and base64, and writes them back", async () => {
     await start();
     const id = await createNamed();
-    fake.files.set("task-1:/tmp/ogb-panel.jpg", Buffer.from([0xff, 0xd8, 0xff, 0x00]));
-    const raw = await fetch(`${base}/sandboxes/${id}/artifacts?path=${encodeURIComponent("/tmp/ogb-panel.jpg")}`, {
+    fake.files.set("task-1:/tmp/fluffybot-panel.jpg", Buffer.from([0xff, 0xd8, 0xff, 0x00]));
+    const raw = await fetch(`${base}/sandboxes/${id}/artifacts?path=${encodeURIComponent("/tmp/fluffybot-panel.jpg")}`, {
       headers: { authorization: `Bearer ${TOKEN}` },
     });
     expect(raw.status).toBe(200);
     expect([...new Uint8Array(await raw.arrayBuffer())]).toEqual([0xff, 0xd8, 0xff, 0x00]);
-    const encoded = await call("GET", `/sandboxes/${id}/files?path=${encodeURIComponent("/tmp/ogb-panel.jpg")}&encoding=base64`);
+    const encoded = await call("GET", `/sandboxes/${id}/files?path=${encodeURIComponent("/tmp/fluffybot-panel.jpg")}&encoding=base64`);
     expect(encoded.body.content).toBe(Buffer.from([0xff, 0xd8, 0xff, 0x00]).toString("base64"));
     expect((await call("GET", `/sandboxes/${id}/files?path=relative.txt`)).status).toBe(400);
     expect((await call("GET", `/sandboxes/${id}/files?path=${encodeURIComponent("/a/../etc/passwd")}`)).status).toBe(400);

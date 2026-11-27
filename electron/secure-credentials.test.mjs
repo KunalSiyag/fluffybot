@@ -57,6 +57,18 @@ describe("readSecureCredentials", () => {
   it("says UNAVAILABLE when the OS store itself is switched off", async () => {
     const result = await readSecureCredentials(deps({ isAvailable: async () => false }));
     expect(result.status).toBe("unavailable");
+    expect(result.undecryptable).toBe(false);
+  });
+
+  it("tells a file the answering store would not open from a store that did not answer", async () => {
+    const wrongKey = new Error("Error while decrypting the ciphertext provided to safeStorage.decryptStringAsync.");
+    expect((await readSecureCredentials(deps({ decrypt: vi.fn().mockRejectedValue(wrongKey) }))).undecryptable).toBe(true);
+    let calls = 0;
+    const flaky = await readSecureCredentials(deps({
+      isAvailable: async () => (calls += 1) === 1,
+      decrypt: vi.fn().mockRejectedValue(wrongKey),
+    }));
+    expect(flaky.undecryptable).toBe(false);
   });
 
   it("says UNAVAILABLE for a file it cannot parse, rather than pretending it is empty", async () => {

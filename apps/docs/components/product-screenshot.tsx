@@ -1,23 +1,11 @@
 const screenshotNames = [
-  'hero',
-  'model-picker',
-  'computer-panel',
   'approval-card',
-  'marketplace',
-  'composio-multi-account',
-  'context-menu',
-  'app-settings',
-  'ubuntu-computer-panel',
-  'docs-onboarding',
   'docs-engine-detection',
   'docs-fresh-bot',
   'docs-model-picker',
   'docs-computer-panel',
   'docs-connected-apps',
   'docs-automations',
-  'docs-my-cloud-compare',
-  'docs-my-cloud-strip',
-  'docs-my-cloud-switcher',
 ] as const;
 
 type ScreenshotName = (typeof screenshotNames)[number];
@@ -34,8 +22,8 @@ export function ProductScreenshot({
   position?: 'center' | 'top';
 }) {
   return (
-    <figure className="omb-product-shot">
-      <div className="omb-product-shot-frame">
+    <figure className="fluffybot-product-shot">
+      <div className="fluffybot-product-shot-frame">
         <img
           src={`/screenshots/${name}.png`}
           alt={alt}

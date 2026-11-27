@@ -10,7 +10,7 @@ export function BuiltInBrowserRow() {
   const browser = builtInBrowserEnabled(state.config);
   const desktopBrowser = browserAvailable(state.config);
   const browserInstallable = state.config?.browserEngine?.installable === true;
-  const browserBlockedOnWindows = window.ogb?.platform === "win32" && !desktopBrowser && !browserInstallable;
+  const browserBlockedOnWindows = window.fluffybot?.platform === "win32" && !desktopBrowser && !browserInstallable;
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
 
@@ -54,7 +54,7 @@ export function BuiltInBrowserRow() {
   );
 }
 
-/** browserEngine.engine: the bots' browsers run on Dotbox's own Chrome driver instead of agent-browser. */
+/** browserEngine.engine: the bots' browsers run on FluffyBot's own Chrome driver instead of agent-browser. */
 export function NewBrowserSettings() {
   const { state, dispatch } = useStore();
   const on = state.config?.browserEngine?.engine === "chrome";

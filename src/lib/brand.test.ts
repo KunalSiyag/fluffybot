@@ -39,10 +39,10 @@ describe("brand", () => {
     expect(brand()).toEqual(DEFAULT_BRAND);
   });
 
-  it("names the product Dotbox, or a white-label brand file by its own name", () => {
+  it("names the product FluffyBot, or a white-label brand file by its own name", () => {
     applyBrand({ brand: DEFAULT_BRAND, source: "default", file: "" });
-    expect(productName()).toBe("Dotbox");
-    expect(brand().name).toBe("Dotbox");
+    expect(productName()).toBe("FluffyBot");
+    expect(brand().name).toBe("FluffyBot");
     applyBrand({ brand: { name: "Acme Bots" }, source: "file", file: "/data/brand.json" });
     expect(productName()).toBe("Acme Bots");
     applyBrand({ brand: DEFAULT_BRAND, source: "default", file: "" });

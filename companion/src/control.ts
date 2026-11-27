@@ -7,11 +7,12 @@ import { createServer, type Server, type ServerResponse } from "node:http";
 
 import type { DeviceRegistry } from "./devices.ts";
 import { companionEndpointCandidates, hostedCompanionUrl } from "./endpoints.ts";
+import { productHeaderValue } from "./product-headers.generated.ts";
 import { lanAddresses, lanInterfaces, tailnetName, tailscaleAddress } from "./listener.ts";
 import { defaultHostName } from "./mdns.ts";
 import { publicNetworks } from "./windows-network.ts";
 
-export const CONTROL_TOKEN_HEADER = "x-openmausbot-control-token";
+export const CONTROL_TOKEN_HEADER = "x-fluffybot-control-token";
 
 export interface ControlOptions {
   devices: DeviceRegistry;
@@ -63,10 +64,10 @@ export function originIsLoopback(origin: string | undefined): boolean {
 }
 
 /** Null when the desktop app launched this sidecar: it sends the token over its private port, and the control port
- * opens only then. Standing alone, the token is OMB_CONTROL_TOKEN when a script chose one, else random. */
+ * opens only then. Standing alone, the token is FLUFFYBOT_CONTROL_TOKEN when a script chose one, else random. */
 export function initialControlToken(env: NodeJS.ProcessEnv, launchedByApp: boolean): string | null {
   if (launchedByApp) return null;
-  const chosen = env.OMB_CONTROL_TOKEN ?? "";
+  const chosen = env.FLUFFYBOT_CONTROL_TOKEN ?? "";
   return /^[A-Za-z0-9_-]{43}$/.test(chosen) ? chosen : randomBytes(32).toString("base64url");
 }
 
@@ -215,7 +216,7 @@ export function createControlServer(options: ControlOptions): Server {
       res.writeHead(200, { "content-type": "text/html; charset=utf-8", "content-length": Buffer.byteLength(html) });
       return res.end(html);
     }
-    if (!tokenMatches(req.headers[CONTROL_TOKEN_HEADER], options.controlToken())) {
+    if (!tokenMatches(productHeaderValue(req.headers, CONTROL_TOKEN_HEADER), options.controlToken())) {
       return json(res, 403, { error: "forbidden: open the companion's control page from the link it printed" });
     }
     if (method === "GET" && path === "/state") return json(res, 200, companionState(options));
@@ -300,7 +301,7 @@ function page(): string {
   return `<!doctype html>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Dotbox Companion</title>
+<title>FluffyBot Companion</title>
 <style>
   :root { color-scheme: light dark; --fg: #111; --dim: #666; --line: #0002; --bg: #fff; --card: #fafafa; }
   @media (prefers-color-scheme: dark) {
@@ -326,7 +327,7 @@ function page(): string {
   .name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 </style>
 <main>
-  <h1>Dotbox Companion</h1>
+  <h1>FluffyBot Companion</h1>
   <p class="sub">Your phone reaches this computer through here. Only pair a device you trust.</p>
   <section id="where"></section>
   <section id="pair"></section>
@@ -354,9 +355,9 @@ history.replaceState(null, "", location.pathname);
 
 /** Call the control API and return the state it answers with. */
 async function api(path, method) {
-  const res = await fetch(path, { method: method ?? "GET", headers: { "x-openmausbot-control-token": token } });
+  const res = await fetch(path, { method: method ?? "GET", headers: { "x-fluffybot-control-token": token } });
   if (res.status === 403) {
-    document.querySelector("main").innerHTML = "<h1>Dotbox Companion</h1><p class=sub>Open this page from the link the companion printed when it started.</p>";
+    document.querySelector("main").innerHTML = "<h1>FluffyBot Companion</h1><p class=sub>Open this page from the link the companion printed when it started.</p>";
     throw new Error("control token required");
   }
   return res.json();

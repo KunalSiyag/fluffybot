@@ -1,16 +1,28 @@
 // Point mode: the person picks a part of a bot's page in the preview and it reaches the composer as a chip.
 //
-//   host → frame  { jsonrpc: "2.0", method: "mausbot/point", params: { on: boolean } }
-//   frame → host  { jsonrpc: "2.0", method: "mausbot/pointed", params: { tag, role, text, selector, html } }
-//                 { jsonrpc: "2.0", method: "mausbot/point-ended", params: {} }   Escape in the page
+//   host → frame  { jsonrpc: "2.0", method: "fluffybot/point", params: { on: boolean } }
+//   frame → host  { jsonrpc: "2.0", method: "fluffybot/pointed", params: { tag, role, text, selector, html } }
+//                 { jsonrpc: "2.0", method: "fluffybot/point-ended", params: {} }   Escape in the page
 //
 // The script below runs inside the page, beside the helper. The page's own scripts can post the same messages, so
 // everything a pick carries is the page's word: the host keeps only the frame's own window, clips every field, and
 // the server hands it to the model only inside a records block.
 
-export const POINT_METHOD = "mausbot/point";
-export const POINTED_METHOD = "mausbot/pointed";
-export const POINT_ENDED_METHOD = "mausbot/point-ended";
+import { LEGACY_PAGE_API_NAMES } from "../legacy-names.ts";
+
+export const POINT_METHOD = "fluffybot/point";
+export const POINTED_METHOD = "fluffybot/pointed";
+export const POINT_ENDED_METHOD = "fluffybot/point-ended";
+
+/** A method under its current name and under each name frames made before carry. */
+function everyName(method: string): readonly string[] {
+  const local = method.slice(method.indexOf("/"));
+  return [method, ...LEGACY_PAGE_API_NAMES.map((name) => name + local)];
+}
+
+const POINT_METHODS = everyName(POINT_METHOD);
+const POINTED_METHODS = everyName(POINTED_METHOD);
+const POINT_ENDED_METHODS = everyName(POINT_ENDED_METHOD);
 
 export const POINT_LIMITS = {
   text: 200,
@@ -39,8 +51,15 @@ export interface PointedElement extends PointedPart {
 
 export type PointEvent = { kind: "pointed"; part: PointedPart } | { kind: "ended" };
 
-export function pointMessage(on: boolean): { jsonrpc: "2.0"; method: string; params: { on: boolean } } {
+type PointMessage = { jsonrpc: "2.0"; method: string; params: { on: boolean } };
+
+export function pointMessage(on: boolean): PointMessage {
   return { jsonrpc: "2.0", method: POINT_METHOD, params: { on } };
+}
+
+/** pointMessage under every name, so a frame made by an older server turns point mode on and off too. */
+export function pointMessages(on: boolean): PointMessage[] {
+  return POINT_METHODS.map((method) => ({ jsonrpc: "2.0", method, params: { on } }));
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -65,8 +84,9 @@ export function readPointEvent(event: { source: unknown; data: unknown }, frame:
   if (frame === null || frame === undefined || event.source !== frame) return null;
   const data = event.data;
   if (!isRecord(data) || data.jsonrpc !== "2.0" || "id" in data) return null;
-  if (data.method === POINT_ENDED_METHOD) return { kind: "ended" };
-  if (data.method !== POINTED_METHOD || !isRecord(data.params)) return null;
+  const method = typeof data.method === "string" ? data.method : "";
+  if (POINT_ENDED_METHODS.includes(method)) return { kind: "ended" };
+  if (!POINTED_METHODS.includes(method) || !isRecord(data.params)) return null;
   const params = data.params;
   const tag = typeof params.tag === "string" ? params.tag.toLowerCase() : "";
   if (!TAG.test(tag)) return null;
@@ -131,7 +151,7 @@ export const APP_POINT_SOURCE = `(function () {
   var place = function (element) {
     if (!box) {
       box = document.createElement("div");
-      box.setAttribute("data-mausbot-point", "");
+      box.setAttribute("data-fluffybot-point", "");
       box.setAttribute("aria-hidden", "true");
       box.style.cssText = "position:fixed;z-index:2147483647;pointer-events:none;box-sizing:border-box;border:2px solid #3b82f6;" +
         "background:rgba(59,130,246,0.12);border-radius:4px;transition:all 60ms ease-out;display:none";
@@ -189,6 +209,6 @@ export const APP_POINT_SOURCE = `(function () {
   window.addEventListener("message", function (event) {
     if (event.source !== parent) return;
     var message = event.data;
-    if (message && message.jsonrpc === "2.0" && message.method === "${POINT_METHOD}" && message.params) set(message.params.on === true);
+    if (message && message.jsonrpc === "2.0" && ${JSON.stringify(POINT_METHODS)}.indexOf(message.method) !== -1 && message.params) set(message.params.on === true);
   });
 })();`;

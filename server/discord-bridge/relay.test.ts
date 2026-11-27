@@ -1,17 +1,17 @@
 import { describe, expect, it } from "vitest";
 
 import type { WireBot, WireMessage } from "../../shared/wire.ts";
-import type { CardAnswer, DotboxApi } from "./dotbox-api.ts";
+import type { CardAnswer, FluffyBotApi } from "./fluffybot-api.ts";
 import { followRequest, outgoingText, requestWindow, sendIdFor, type Outcome, type PendingCard, type Progress, type Sink } from "./relay.ts";
 
 const msg = (partial: Partial<WireMessage> & Pick<WireMessage, "id" | "role" | "kind">): WireMessage => partial as WireMessage;
 
-/** A Dotbox server whose conversation advances one scripted frame per poll. */
+/** A FluffyBot server whose conversation advances one scripted frame per poll. */
 function scriptedApi(frames: Array<{ messages: WireMessage[]; busy: boolean }>) {
   let poll = 0;
   const responses: CardAnswer[] = [];
   const frame = () => frames[Math.min(poll, frames.length - 1)]!;
-  const api: DotboxApi = {
+  const api: FluffyBotApi = {
     bots: async () => [{ id: "b1", tasks: [{ threadId: "t1", busy: frame().busy }] } as unknown as WireBot],
     createTask: async () => ({ threadId: "t1" }),
     send: async () => undefined,
@@ -150,7 +150,7 @@ describe("outgoingText and sendIdFor", () => {
     expect(outgoingText("open Thunderbird", "pixel")).toBe("open Thunderbird");
   });
 
-  it("makes a valid, stable Dotbox sendId from a Discord id", () => {
+  it("makes a valid, stable FluffyBot sendId from a Discord id", () => {
     expect(sendIdFor("1234567890123456789")).toBe("discord-1234567890123456789");
     expect(sendIdFor("1")).toMatch(/^[A-Za-z0-9_-]{16,80}$/);
     expect(sendIdFor("1")).toBe(sendIdFor("1"));

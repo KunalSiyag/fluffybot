@@ -29,8 +29,8 @@ export function isServerPairingLink(input: string): boolean {
 }
 
 export function RemoteComputerSection({ hideWhenUnavailable = false }: { hideWhenUnavailable?: boolean }) {
-  const bridge = window.ogb?.remoteClient;
-  const environments = window.ogb?.environments;
+  const bridge = window.fluffybot?.remoteClient;
+  const environments = window.fluffybot?.environments;
   const [state, setState] = useState<DesktopRemoteClientState>({ active: bridge?.active === true });
   const [connection, setConnection] = useState<"server" | "companion">(environments ? "server" : "companion");
   const [serverLink, setServerLink] = useState("");
@@ -178,16 +178,16 @@ export function RemoteComputerSection({ hideWhenUnavailable = false }: { hideWhe
                 </>
               ) : null}
               <p className="text-[13px] leading-relaxed text-ink-secondary">
-                {t("remote.client.server.hint")}
+                {t("remote.client.server.linkHint")}
               </p>
               {/* A chat-only link cannot pass the ownership check behind "Make … my home", so full access comes first. */}
               <div data-pair-access="full" className="flex flex-col gap-1">
                 <p className="text-[12px] font-medium text-ink">{t("remote.client.server.fullTitle")}</p>
-                <code className="select-all rounded-lg bg-inset px-3 py-2 text-[12px] text-ink">npx openmausbot pair</code>
+                <p className="text-[12px] leading-relaxed text-ink-secondary">{t("remote.client.server.fullHow")}</p>
               </div>
               <div data-pair-access="client" className="flex flex-col gap-1">
                 <p className="text-[12px] font-medium text-ink">{t("remote.client.server.clientTitle")}</p>
-                <code className="select-all rounded-lg bg-inset px-3 py-2 text-[12px] text-ink">npx openmausbot pair --client</code>
+                <p className="text-[12px] leading-relaxed text-ink-secondary">{t("remote.client.server.clientHow")}</p>
                 <p className="text-[12px] leading-relaxed text-ink-secondary">{t("remote.client.server.clientNote")}</p>
               </div>
               <label className="flex flex-col gap-1.5 text-[12px] text-ink-secondary">
@@ -218,7 +218,7 @@ export function RemoteComputerSection({ hideWhenUnavailable = false }: { hideWhe
                 <input
                   value={endpoint}
                   onChange={(event) => setEndpoint(event.target.value)}
-                  placeholder="https://…openmausbot.com or computer.tailnet.ts.net"
+                  placeholder="https://bots.example.com or computer.tailnet.ts.net"
                   disabled={busy}
                   autoCapitalize="none"
                   autoCorrect="off"

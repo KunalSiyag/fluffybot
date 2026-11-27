@@ -1,4 +1,4 @@
-// Cua-backed Local VM: OMB owns only the sandbox boundary; desktop automation is Cua Driver's (`cua-driver mcp` in the container).
+// Cua-backed Local VM: FluffyBot owns only the sandbox boundary; desktop automation is Cua Driver's (`cua-driver mcp` in the container).
 import { execFile } from "node:child_process";
 import { createHash, randomBytes } from "node:crypto";
 import { lstatSync } from "node:fs";
@@ -12,6 +12,7 @@ import { workspacePreparationDockerfile } from "./container-workspace.ts";
 import { DATA_DIR } from "./config.ts";
 import { PIDS_LIMIT, raisePidsLimit } from "./container-limits.ts";
 import { SPAWNED_PROXIES } from "./proxy-paths.ts";
+import { LEGACY_HOST_ID } from "../shared/legacy-names.ts";
 
 const run = promisify(execFile);
 const SCREENSHOT_STATUS_TTL_MS = 10_000;
@@ -29,21 +30,21 @@ export const BASE_IMAGE_DIGEST = "sha256:274eb636f5cf3fc58f705916ee72b7a701270b3
 export const BASE_IMAGE = `${BASE_IMAGE_REPOSITORY}@${BASE_IMAGE_DIGEST}`;
 // localhost/ is explicit: Podman prepends it to unqualified build tags and may then resolve the name on Docker Hub.
 // Image and container labels, not this mutable tag, decide compatibility.
-export const IMAGE_REPOSITORY = "localhost/openmausbot/cua-local-vm";
+export const IMAGE_REPOSITORY = "localhost/fluffybot/cua-local-vm";
 export const IMAGE_LAYER_VERSION = "7";
-export const IMAGE_LAYER_LABEL = "com.openmausbot.image-layer";
+export const IMAGE_LAYER_LABEL = "com.fluffybot.image-layer";
 export const IMAGE = `${IMAGE_REPOSITORY}:driver-${CUA_DRIVER_VERSION}-v${IMAGE_LAYER_VERSION}`;
-export const CONTAINER = "openmausbot-computer";
-export const MANAGED_LABEL = "com.openmausbot.local-vm";
-export const DRIVER_LABEL = "com.openmausbot.cua-driver";
-export const BASE_IMAGE_LABEL = "com.openmausbot.cua-base";
-export const WORKSPACE_LABEL = "com.openmausbot.workspace";
-export const TARGET_LABEL = "com.openmausbot.local-vm-target";
+export const CONTAINER = "fluffybot-computer";
+export const MANAGED_LABEL = "com.fluffybot.local-vm";
+export const DRIVER_LABEL = "com.fluffybot.cua-driver";
+export const BASE_IMAGE_LABEL = "com.fluffybot.cua-base";
+export const WORKSPACE_LABEL = "com.fluffybot.workspace";
+export const TARGET_LABEL = "com.fluffybot.local-vm-target";
 export const VM_WORKSPACE_DIR = join(DATA_DIR, "vm-home");
 export const VM_WORKSPACE_GUEST = "/home/cua/workspace";
 export const DISPLAY = ":1";
-export const CUA_SOCKET = "/run/user/1000/openmausbot-cua.sock";
-export const CUA_EXECUTABLE = "/usr/local/libexec/openmausbot/cua-driver";
+export const CUA_SOCKET = "/run/user/1000/fluffybot-cua.sock";
+export const CUA_EXECUTABLE = "/usr/local/libexec/fluffybot/cua-driver";
 
 const RUNTIMES = ["docker", "podman", "container"] as const;
 export type Runtime = (typeof RUNTIMES)[number];
@@ -155,7 +156,7 @@ ${workspacePreparationDockerfile(VM_WORKSPACE_GUEST)}
 # A bot's own desktop: a 200 ms (not 800) watch for windows an action opens still sees Firefox popups; no cursor glide; plain logs.
 RUN printf '%s\\n' \\
       '#!/bin/sh' \\
-      '/usr/local/bin/prepare-openmausbot-workspace.sh' \\
+      '/usr/local/bin/prepare-fluffybot-workspace.sh' \\
       'attempt=0' \\
       'until DISPLAY=:1 xset q >/dev/null 2>&1; do' \\
       '  attempt=$((attempt + 1))' \\
@@ -163,12 +164,12 @@ RUN printf '%s\\n' \\
       '  sleep 1' \\
       'done' \\
       'exec env CUA_DRIVER_INSTALL_CHANNEL=python_package CUA_DRIVER_RS_TELEMETRY_ENABLED=0 CUA_DRIVER_WINDOW_CHANGE_TIMEOUT_MS=200 NO_COLOR=1 ${CUA_EXECUTABLE} serve --socket ${CUA_SOCKET} --permission-mode standard --cursor-reduced-motion on' \\
-      > /usr/local/bin/start-openmausbot-cua-driver.sh \\
-    && chmod 0755 /usr/local/bin/start-openmausbot-cua-driver.sh
+      > /usr/local/bin/start-fluffybot-cua-driver.sh \\
+    && chmod 0755 /usr/local/bin/start-fluffybot-cua-driver.sh
 RUN printf '%s\\n' \\
       '' \\
-      '[program:openmausbot-cua-driver]' \\
-      'command=/usr/local/bin/start-openmausbot-cua-driver.sh' \\
+      '[program:fluffybot-cua-driver]' \\
+      'command=/usr/local/bin/start-fluffybot-cua-driver.sh' \\
       'user=cua' \\
       'environment=HOME="/home/cua",USER="cua",DISPLAY=":1"' \\
       'autorestart=true' \\
@@ -364,7 +365,7 @@ function statusProblem(status: ContainerComputerStatus): string | null {
 
 function existingContainerProblem(status: ContainerComputerStatus): string | null {
   if (!status.imageMatches) return "The existing Local VM uses an older desktop or Cua Driver; recreate it";
-  if (!status.managed) return "The existing container was not created by Dotbox; recreate it";
+  if (!status.managed) return "The existing container was not created by FluffyBot; recreate it";
   if (status.network === "unsafe") return "The existing Local VM exposes its viewer publicly; recreate it";
   if (status.security === "unsafe") return "The existing Local VM is missing safety limits; recreate it";
   if (status.persistence === "unsafe") return "The existing Local VM is missing its durable folder; recreate it";
@@ -380,18 +381,49 @@ export function imageLabelsMatch(labels: Record<string, string> | undefined): bo
   );
 }
 
-/** Ownership ignores image/driver versions, so an older OMB container stays removable. */
+type OwnershipLabels = { managed: string; workspace: string; target: string };
+const CURRENT_OWNERSHIP: OwnershipLabels = { managed: MANAGED_LABEL, workspace: WORKSPACE_LABEL, target: TARGET_LABEL };
+const EARLIER_OWNERSHIP: OwnershipLabels = {
+  managed: `com.${LEGACY_HOST_ID}.local-vm`, workspace: `com.${LEGACY_HOST_ID}.workspace`, target: `com.${LEGACY_HOST_ID}.local-vm-target`,
+};
+
+/** Ownership ignores image/driver versions, so an older FluffyBot container stays removable. */
 function containerOwnershipLabelsMatch(
   labels: Record<string, string> | undefined,
   target: LocalVmTarget,
+  names: OwnershipLabels = CURRENT_OWNERSHIP,
 ): boolean {
   return (
-    labels?.[MANAGED_LABEL] === "1" &&
-    labels?.[WORKSPACE_LABEL] === "1" &&
+    labels?.[names.managed] === "1" &&
+    labels?.[names.workspace] === "1" &&
     (target.key === SHARED_LOCAL_VM_TARGET.key
-      ? labels?.[TARGET_LABEL] === undefined || labels?.[TARGET_LABEL] === target.label
-      : labels?.[TARGET_LABEL] === target.label)
+      ? labels?.[names.target] === undefined || labels?.[names.target] === target.label
+      : labels?.[names.target] === target.label)
   );
+}
+
+/** The same target's container as an older install named it, which runs an image this one cannot drive. */
+export function earlierLocalVmName(target: LocalVmTarget): string {
+  return `${LEGACY_HOST_ID}-computer${target.containerName.slice(CONTAINER.length)}`;
+}
+
+/** Removes an older install's container for this target, when its labels show it made it: its workspace folder stays, and
+ * the container is made again from the current image. */
+export async function retireEarlierLocalVm(runtime: Runtime, target: LocalVmTarget, runner: CommandRunner = sh): Promise<boolean> {
+  const name = earlierLocalVmName(target);
+  let labels: Record<string, string> | undefined;
+  try {
+    const detail = (JSON.parse((await runner(runtime, ["inspect", name], 8_000)).stdout) as Array<{
+      Config?: { Labels?: Record<string, string> };
+      configuration?: { labels?: Record<string, string> };
+    }>)[0];
+    labels = runtime === "container" ? detail?.configuration?.labels : detail?.Config?.Labels;
+  } catch {
+    return false;
+  }
+  if (!containerOwnershipLabelsMatch(labels, target, EARLIER_OWNERSHIP)) return false;
+  await runner(runtime, ["rm", runtime === "container" ? "--force" : "-f", name], 2 * 60_000);
+  return true;
 }
 
 function normalizeImageId(id: string | undefined): string | null {
@@ -599,7 +631,7 @@ export async function containerComputerStatus(
       ) {
         throw new Error(`Cua health report is ${report.overall ?? "invalid"}`);
       }
-      const readinessShot = "/tmp/openmausbot-readiness.png";
+      const readinessShot = "/tmp/fluffybot-readiness.png";
       await runner(
         status.runtime,
         cuaExecArgs([
@@ -920,7 +952,7 @@ function baseImagePullArgs(runtime: Runtime): string[] {
 
 async function prepareManagedImage(runtime: Runtime, runner: CommandRunner): Promise<void> {
   await runner(runtime, baseImagePullArgs(runtime), 10 * 60_000);
-  const context = await mkdtemp(join(tmpdir(), "openmausbot-cua-image-"));
+  const context = await mkdtemp(join(tmpdir(), "fluffybot-cua-image-"));
   try {
     await writeFile(join(context, "Dockerfile"), managedImageDockerfile(), { mode: 0o600 });
     await runner(runtime, ["build", "-t", IMAGE, context], 10 * 60_000);
@@ -956,11 +988,12 @@ export async function containerComputerAction(
   if (action === "stop" && before.container !== "running") {
     throw Object.assign(new Error("The Local VM is not running"), { status: 409 });
   }
+  if (action === "run" || action === "remove") await retireEarlierLocalVm(runtime, target, runner);
   if (action === "remove" && before.container === "missing") return before;
   if (action === "remove" && !before.managed) {
     throw Object.assign(
       new Error(
-        `The existing container named ${target.containerName} was not created by Dotbox; remove it manually in ${runtime}`,
+        `The existing container named ${target.containerName} was not created by FluffyBot; remove it manually in ${runtime}`,
       ),
       { status: 409 },
     );
@@ -1031,7 +1064,7 @@ export async function containerComputerFrame(
   }
   if (cacheable) screenshotStatusCache.set(target.key, { status, expiresAt: now + SCREENSHOT_STATUS_TTL_MS });
   try {
-    const screenshot = "/tmp/openmausbot-preview.png";
+    const screenshot = "/tmp/fluffybot-preview.png";
     await runner(
       status.runtime,
       cuaExecArgs([
@@ -1169,7 +1202,7 @@ export function containerComputerMcp(
     // The control pair rides in env, not argv, which `ps` shows for the bridge's whole life.
     env: {
       ELECTRON_RUN_AS_NODE: "1",
-      ...(control ? { OMB_CONTROL_URL: control.url, OMB_CONTROL_TOKEN: control.token } : {}),
+      ...(control ? { FLUFFYBOT_CONTROL_URL: control.url, FLUFFYBOT_CONTROL_TOKEN: control.token } : {}),
     },
   };
 }

@@ -28,9 +28,9 @@ describe("desktopModeRequested", () => {
 });
 
 describe("desktopCommand", () => {
-  it("builds agent-desktop commands through dotbox-exec", () => {
+  it("builds agent-desktop commands through fluffybot-exec", () => {
     expect(desktopCommand("desktop_snapshot", { app: "Thunderbird", skeleton: true }))
-      .toBe("$(command -v dotbox-exec || true) agent-desktop snapshot --app 'Thunderbird' --skeleton -i --compact");
+      .toBe("$(command -v fluffybot-exec || command -v dotbox-exec || true) agent-desktop snapshot --app 'Thunderbird' --skeleton -i --compact");
     expect(desktopCommand("desktop_act", { action: "click", ref: "@s8f3k2p9:e12" })).toMatch(/agent-desktop click @s8f3k2p9:e12$/);
     expect(desktopCommand("desktop_launch", { app: "google-chrome", args: ["https://example.com"] }))
       .toMatch(/launch 'google-chrome' --arg='https:\/\/example.com'$/);

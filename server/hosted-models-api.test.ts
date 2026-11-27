@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
-import { launchVerificationServer, runControlOmb, verificationServerEnvironment, type VerificationServer } from "../scripts/control-omb.ts";
+import { launchVerificationServer, runControl, verificationServerEnvironment, type VerificationServer } from "../scripts/control-fluffybot.ts";
 import { removeTempDir, waitForExit } from "./testing/cleanup.ts";
 
 const ROOT = fileURLToPath(new URL("..", import.meta.url));
@@ -66,14 +66,14 @@ async function restart(grants: Grants) {
     env: {
       ...verificationServerEnvironment({}, owned.info.dataDir, Number(new URL(owned.info.url).port)),
       FAKE_CLAUDE_TEXT_DUMP: join(owned.info.dataDir, "fake-claude-helper-dump.json"),
-      OMB_ENTERPRISE_DIR: layer, OMB_LICENSE_KEY: "fixture-only",
-      OMB_ADMIN_URL: "https://admin.example.test", OMB_ADMIN_WORKSPACE: "fixture",
-      OMB_PUBLIC_URL: "https://fixture.example.test", OMB_ADMIN_MEMBERSHIP: "portal",
+      FLUFFYBOT_ENTERPRISE_DIR: layer, FLUFFYBOT_LICENSE_KEY: "fixture-only",
+      FLUFFYBOT_ADMIN_URL: "https://admin.example.test", FLUFFYBOT_ADMIN_WORKSPACE: "fixture",
+      FLUFFYBOT_PUBLIC_URL: "https://fixture.example.test", FLUFFYBOT_ADMIN_MEMBERSHIP: "portal",
       // This fixture drives the model policy over loopback; the hosted default (service trust) has its own test.
-      OMB_LOOPBACK_TRUST: "owner",
-      OMB_HOSTED_MODELS: JSON.stringify(grants), OMB_HOSTED_MODEL_TOKEN: TOKEN,
-      OMB_HOSTED_CLAUDE_CLI: join(ROOT, "server/testing/fake-claude-cli.ts"),
-      OMB_HOSTED_CODEX_CLI: join(ROOT, "server/testing/fake-codex-app-server.ts"),
+      FLUFFYBOT_LOOPBACK_TRUST: "owner",
+      FLUFFYBOT_HOSTED_MODELS: JSON.stringify(grants), FLUFFYBOT_HOSTED_MODEL_TOKEN: TOKEN,
+      FLUFFYBOT_HOSTED_CLAUDE_CLI: join(ROOT, "server/testing/fake-claude-cli.ts"),
+      FLUFFYBOT_HOSTED_CODEX_CLI: join(ROOT, "server/testing/fake-codex-app-server.ts"),
     },
     stdio: ["ignore", log, log],
   });
@@ -111,7 +111,7 @@ async function expectCatalog(grants: Grants) {
 }
 
 beforeAll(async () => {
-  layer = mkdtempSync(join(tmpdir(), "omb-hosted-model-layer-"));
+  layer = mkdtempSync(join(tmpdir(), "fluffybot-hosted-model-layer-"));
   mkdirSync(join(layer, "server"));
   writeFileSync(join(layer, "server/index.ts"), `
     import { createWorkspaceAccess as create } from ${JSON.stringify(pathToFileURL(join(ROOT, "enterprise/server/workspace-access.ts")).href)};
@@ -124,7 +124,7 @@ beforeAll(async () => {
     { dir: layer, licenseKey: "fixture-only" }, undefined, ["codex"]);
   child = fixture.child;
   primary = await create("Stale selections");
-  const control = (args: string[]) => runControlOmb([...args, "--url", fixture!.info.url]);
+  const control = (args: string[]) => runControl([...args, "--url", fixture!.info.url]);
   evidence.push({ command: "send", result: await control(["send", "--bot", primary.id,
     "--task", primary.threadId, "--text", ORIGINAL_TEXT]) });
   const settled = await control(["wait", "--bot", primary.id, "--task", primary.threadId, "--timeout", "15"]);
@@ -192,7 +192,7 @@ describe("hosted model policy in the full runtime", () => {
     await expectCatalog(INITIAL);
     const health = await api("GET", "/api/health/hosted");
     expect(health.status).toBe(200);
-    expect(health.headers.get("x-omb-hosted-model-policy")).toBe("1");
+    expect(health.headers.get("x-fluffybot-hosted-model-policy")).toBe("1");
     const current = await bots();
     const stale = current.find((bot) => bot.id === primary.id)!;
     expect(stale.modelSelection).toEqual({ instanceId: "claude", model: INITIAL.anthropic[0] });
@@ -244,7 +244,7 @@ describe("hosted model policy in the full runtime", () => {
   });
 
   it("continues an existing Claude task through the managed route with its previous transcript replayed once", async () => {
-    const control = (args: string[]) => runControlOmb([...args, "--url", fixture!.info.url]);
+    const control = (args: string[]) => runControl([...args, "--url", fixture!.info.url]);
     evidence.push({ command: "hosted send", result: await control(["send", "--bot", primary.id,
       "--task", primary.threadId, "--text", "Continue this conversation after its managed model migration."]) });
     const settled = await control(["wait", "--bot", primary.id, "--task", primary.threadId, "--timeout", "15"]);
@@ -309,7 +309,7 @@ describe("hosted model policy in the full runtime", () => {
 
   it("resets native continuation handles for both compatibility model-switch endpoints", async () => {
     const bot = await create("Compatibility model switches", { instanceId: "claude", model: INITIAL.anthropic[0] });
-    const control = (args: string[]) => runControlOmb([...args, "--url", fixture!.info.url]);
+    const control = (args: string[]) => runControl([...args, "--url", fixture!.info.url]);
     for (const [path, model] of [
       [`/api/bots/${bot.id}/model`, INITIAL.anthropic[1]],
       [`/api/bots/${bot.id}`, INITIAL.anthropic[0]],

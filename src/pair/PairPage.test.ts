@@ -27,10 +27,10 @@ it("in the desktop app, a code the link carried connects at once; a browser stil
 });
 
 it("opening My Cloud from the app needs no click and no code to type", async () => {
-  vi.stubGlobal("window", { ogb: { workspaces: {} } });
+  vi.stubGlobal("window", { fluffybot: { workspaces: {} } });
   f.pair.mockResolvedValue({ ok: true });
   const html = render(code);
-  expect(html).toContain("Connecting to this Dotbox…");
+  expect(html).toContain("Connecting to this FluffyBot…");
   expect(html).not.toContain("Pairing code"); expect(html).not.toContain("<form");
   f.effects[0](); await flush();
   expect(f.pair).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ code }));
@@ -38,7 +38,7 @@ it("opening My Cloud from the app needs no click and no code to type", async () 
 });
 
 it("a code that no longer works falls back to the form, with the reason", async () => {
-  vi.stubGlobal("window", { ogb: { workspaces: {} } });
+  vi.stubGlobal("window", { fluffybot: { workspaces: {} } });
   f.pair.mockResolvedValue({ ok: false, error: "That pairing code has expired." });
   render(code); f.effects[0](); await flush();
   expect(replaced).toEqual([]);
@@ -53,7 +53,7 @@ it("a browser keeps the code in the form for the person to confirm", () => {
 
 it("My Cloud says where its connection starts, never 'the code shown on the server'", () => {
   const cloud = pairIntro({ mode: "code", sent: false, email: "", cloudHome: true });
-  expect(cloud).toContain(`choose ${en["cloudHome.connect"]} in the Dotbox app`);
+  expect(cloud).toContain(`choose ${en["cloudHome.connect"]} in the FluffyBot app`);
   expect(cloud).toContain(`Settings → ${en["settings.section.cloudAccount"]}`);
   expect(cloud).toContain("on your Plan page");
   expect(cloud).not.toContain("shown on the server");
@@ -61,13 +61,13 @@ it("My Cloud says where its connection starts, never 'the code shown on the serv
   expect(pairIntro({ mode: "email", sent: true, email: "a@b.test", cloudHome: false })).toContain("a@b.test");
 });
 
-it("on a Dotbox deployment the key signs in by itself; nothing asks for a code", () => {
+it("on a FluffyBot deployment the key signs in by itself; nothing asks for a code", () => {
   const intro = pairIntro({ mode: "gmi", sent: false, email: "", cloudHome: false });
   expect(intro).toContain("GMI API key");
   expect(intro).toContain("no code to copy");
   expect(intro).not.toContain("pairing code shown on the server");
-  expect(pairTitle(null, "gmi")).toBe("Sign in to this Dotbox");
-  expect(pairTitle(null, "code")).toBe("Connect to this Dotbox");
+  expect(pairTitle(null, "gmi")).toBe("Sign in to this FluffyBot");
+  expect(pairTitle(null, "code")).toBe("Connect to this FluffyBot");
 });
 
 it("a team's Cloud is called by the team's name, a person's own Cloud My Cloud", () => {
@@ -75,5 +75,5 @@ it("a team's Cloud is called by the team's name, a person's own Cloud My Cloud",
   expect(pairTitle(descriptor({ cloudHome: true, cloudTeam: true }), "code")).toBe("Acme Labs");
   expect(pairTitle(descriptor({ cloudHome: true }), "code")).toBe("My Cloud");
   expect(pairTitle(descriptor({}), "email")).toBe("Sign in to Acme Labs");
-  expect(pairTitle(null, "code")).toBe("Connect to this Dotbox");
+  expect(pairTitle(null, "code")).toBe("Connect to this FluffyBot");
 });

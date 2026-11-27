@@ -1,57 +1,59 @@
 // Credential env names and the strippers that keep them out of child processes. Lives apart from
 // config.ts so the lists can grow (one name per engine) without that file growing with them.
+import { currentEnvName } from "../shared/brand.ts";
 
 /** Workspace credential env names; spawned engine CLIs must never inherit them. */
 export const WORKSPACE_CREDENTIAL_ENV = [
   "XAI_API_KEY",
   "MISTRAL_API_KEY",
   "CEREBRAS_API_KEY",
-  "OMB_GROQ_API_KEY",
-  "OMB_GREENFERENCE_API_KEY",
-  "OMB_META_API_KEY",
-  "OMB_DEEPSEEK_API_KEY",
-  "OMB_ANTHROPIC_API_KEY",
-  "OMB_ANTHROPIC_API_URL",
-  "OMB_HOSTED_MODEL_TOKEN",
-  "OMB_HOSTED_MODELS",
+  "FLUFFYBOT_GROQ_API_KEY",
+  "FLUFFYBOT_GREENFERENCE_API_KEY",
+  "FLUFFYBOT_META_API_KEY",
+  "FLUFFYBOT_DEEPSEEK_API_KEY",
+  "FLUFFYBOT_ANTHROPIC_API_KEY",
+  "FLUFFYBOT_ANTHROPIC_API_URL",
+  "FLUFFYBOT_HOSTED_MODEL_TOKEN",
+  "FLUFFYBOT_HOSTED_MODELS",
   "OPENAI_COMPAT_API_KEY",
   "OPENAI_COMPAT_URL",
-  "OMB_OPENAI_API_KEY",
-  "OMB_OPENROUTER_API_KEY",
+  "FLUFFYBOT_OPENAI_API_KEY",
+  "FLUFFYBOT_OPENROUTER_API_KEY",
   "BOX_TOKEN",
   "OPENCODE_API_KEY",
-  "OMB_TTS_KEY",
-  "OMB_FISH_AUDIO_API_KEY",
-  "OMB_JEV_API_KEY",
-  "OMB_OPENROUTER_DECIDER_KEY",
-  "OMB_WORKERS_AI_TOKEN",
-  "OMB_OPENAI_IMAGE_KEY",
-  "OMB_CUSTOM_IMAGE_KEY",
-  "OMB_OPENAI_LIVE_KEY", "OMB_TREG_KEY", "OMB_POSTIZ_API_KEY",
+  "FLUFFYBOT_TTS_KEY",
+  "FLUFFYBOT_FISH_AUDIO_API_KEY",
+  "FLUFFYBOT_JEV_API_KEY",
+  "FLUFFYBOT_OPENROUTER_DECIDER_KEY",
+  "FLUFFYBOT_WORKERS_AI_TOKEN",
+  "FLUFFYBOT_OPENAI_IMAGE_KEY",
+  "FLUFFYBOT_CUSTOM_IMAGE_KEY",
+  "FLUFFYBOT_OPENAI_LIVE_KEY", "FLUFFYBOT_TREG_KEY", "FLUFFYBOT_AGENTMAIL_KEY", "FLUFFYBOT_POSTIZ_API_KEY",
   "COMPOSIO_API_KEY",
-  "OMB_COMPOSIO_BROKER_TOKEN",
-  "OMB_CLOUD_BOAT_TOKEN",
-  "OMB_CLOUD_VOICE_TOKEN",
-  "OMB_CLOUD_DECIDER_TOKEN",
-  "OMB_CLOUD_AI_TOKEN", "OMB_CLOUD_X_TOKEN", "OMB_CLOUD_CONNECTED_APPS_GRANT",
+  "FLUFFYBOT_COMPOSIO_BROKER_TOKEN",
+  "FLUFFYBOT_CLOUD_BOAT_TOKEN",
+  "FLUFFYBOT_CLOUD_VOICE_TOKEN",
+  "FLUFFYBOT_CLOUD_DECIDER_TOKEN",
+  "FLUFFYBOT_CLOUD_AI_TOKEN", "FLUFFYBOT_CLOUD_X_TOKEN", "FLUFFYBOT_CLOUD_CONNECTED_APPS_GRANT",
   // Not credentials, but they point a shell-capable agent at app-owned state.
-  "OMB_BROWSER_CONNECTION", "OMB_USER_DATA", "OMB_BOAT_API",
+  "FLUFFYBOT_BROWSER_CONNECTION", "FLUFFYBOT_USER_DATA", "FLUFFYBOT_BOAT_API",
 ] as const;
 
-/** Operator secrets only this process reads, plus every `OMB_CLOUD_` var (the underscore leaves out OMB_CLOUDFLARED_PATH). */
-export const CONTROL_PLANE_ENV = ["OMB_LICENSE_KEY", "OMB_INSTALLATION_CREDENTIAL"] as const;
-export const CONTROL_PLANE_ENV_PREFIX = "OMB_CLOUD_";
+/** Operator secrets only this process reads, plus every `FLUFFYBOT_CLOUD_` var (the underscore leaves out FLUFFYBOT_CLOUDFLARED_PATH),
+ * each also under any name it had before. */
+export const CONTROL_PLANE_ENV = ["FLUFFYBOT_LICENSE_KEY", "FLUFFYBOT_INSTALLATION_CREDENTIAL"] as const;
+export const CONTROL_PLANE_ENV_PREFIX = "FLUFFYBOT_CLOUD_";
 
 /** Names compare case-insensitively because Windows environments do. */
 export function stripControlPlaneEnv(env: Record<string, string | undefined>): void {
   for (const key of Object.keys(env)) {
-    const name = key.toUpperCase();
-    if (name.startsWith(CONTROL_PLANE_ENV_PREFIX) || (CONTROL_PLANE_ENV as readonly string[]).includes(name)) delete env[key];
+    const name = currentEnvName(key.toUpperCase());
+    if (name !== undefined && (name.startsWith(CONTROL_PLANE_ENV_PREFIX) || (CONTROL_PLANE_ENV as readonly string[]).includes(name))) delete env[key];
   }
 }
 
 export function stripWorkspaceCredentialEnv(env: Record<string, string | undefined>): void {
-  for (const key of WORKSPACE_CREDENTIAL_ENV) delete env[key];
+  for (const key of Object.keys(env)) if ((WORKSPACE_CREDENTIAL_ENV as readonly string[]).includes(currentEnvName(key) ?? key)) delete env[key];
   stripControlPlaneEnv(env);
 }
 

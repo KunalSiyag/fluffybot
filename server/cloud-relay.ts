@@ -1,5 +1,5 @@
 // A cloud desktop (a GMI sandbox) accepts no inbound connections: this side hands out
-// single-use tokens, the sandbox's dotbox-vnc-relay dials out to
+// single-use tokens, the sandbox's fluffybot-vnc-relay dials out to
 // /api/computer-relay/<token>, and the parked socket becomes the upstream for one
 // /api/desktop-viewer/cloud/<botId>/websockify viewer (routes/desktop-viewer.ts splices
 // the browser's own upgrade request onto it). The token is the only credential on the
@@ -12,6 +12,7 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 import type { Socket } from "node:net";
 import { desktopViewerUrl, type DesktopConnection } from "./routes/desktop-viewer.ts";
 import type { Upgrades } from "./routes/upgrades.ts";
+import { sandboxCommand, sandboxFolder } from "./sandbox-commands.ts";
 
 const ROUTE = /^\/api\/computer-relay\/([A-Za-z0-9_-]{43})$/;
 const WS_GUID = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11";
@@ -20,6 +21,7 @@ const TOKEN_TTL_MS = 60_000;
 const PARK_MS = 120_000;
 const MAX_TOKENS = 64;
 const PASSWORD_TTL_MS = 5 * 60_000;
+export const VNC_PASSWORD_COMMAND = `cat ${sandboxFolder("/var/lib")}/vnc-password`;
 const RELAY_WAIT_MS = 25_000;
 
 const unavailable = (message: string, status = 502) => Object.assign(new Error(message), { status });
@@ -130,7 +132,7 @@ export function createCloudDesktop(deps: {
   async function vncPassword(botId: string): Promise<string> {
     const cached = passwords.get(botId);
     if (cached && cached.at + PASSWORD_TTL_MS > Date.now()) return cached.password;
-    const out = await deps.exec(botId, "cat /var/lib/dotbox/vnc-password");
+    const out = await deps.exec(botId, VNC_PASSWORD_COMMAND);
     const password = out.exitCode === 0 ? out.stdout.trim() : "";
     if (!/^[!-~]{1,64}$/.test(password)) throw unavailable("the cloud desktop's VNC password is not readable");
     const truncated = password.slice(0, 8); // VNC auth never uses more
@@ -145,7 +147,7 @@ export function createCloudDesktop(deps: {
     const token = deps.relay.mint(botId);
     if (!token) throw unavailable("too many desktop relays are starting", 503);
     const url = `${ctx.origin.replace(/^http/, "ws")}/api/computer-relay/${token}`;
-    const command = `setsid /usr/local/bin/dotbox-vnc-relay '${url.replaceAll("'", "'\\''")}' </dev/null >>/var/log/dotbox/relay.log 2>&1 & echo started`;
+    const command = `setsid ${sandboxCommand("vnc-relay")} '${url.replaceAll("'", "'\\''")}' </dev/null >>${sandboxFolder("/var/log")}/relay.log 2>&1 & echo started`;
     const started = await deps.exec(botId, command).catch((error: unknown) => {
       throw unavailable(error instanceof Error ? error.message : "the cloud computer did not answer", 502);
     });

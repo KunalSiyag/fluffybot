@@ -12,13 +12,13 @@ created: 2026-08-18
 
 ## Summary
 
-`createPermissionBroker()` in [server/drivers/claude.ts](server/drivers/claude.ts) registers every incoming `{t:"ask", id, ...}` message into a shared `pending` Map keyed by `askId`, with no check for an existing entry. Two asks arriving with the same id — across any connection on the broker, since `pending` is server-scoped, not per-connection — silently collide: the second `pending.set()` overwrites the first, `onAsk` still fires for both (two `request.opened` cards can appear), and when the *first* ask's `finish()` later runs, `pending.delete(askId)` removes the second (still-displayed) entry too, leaving it permanently unanswerable — a zombie card via id collision, distinct from the post-close timing class fixed for #211.
+`createPermissionBroker()` in [server/drivers/claude.ts](../../server/drivers/claude.ts) registers every incoming `{t:"ask", id, ...}` message into a shared `pending` Map keyed by `askId`, with no check for an existing entry. Two asks arriving with the same id — across any connection on the broker, since `pending` is server-scoped, not per-connection — silently collide: the second `pending.set()` overwrites the first, `onAsk` still fires for both (two `request.opened` cards can appear), and when the *first* ask's `finish()` later runs, `pending.delete(askId)` removes the second (still-displayed) entry too, leaving it permanently unanswerable — a zombie card via id collision, distinct from the post-close timing class fixed by the turn-teardown plan.
 
 This plan adds an ingestion-time guard that detects a colliding id **before** `onAsk` fires or `pending` is touched, auto-denies the colliding ask directly on its own connection, and leaves the original pending entry untouched. It also documents why real-world collision is very unlikely (both ask producers mint a fresh `randomUUID()` per ask, with no retry/replay path that reuses one) and adds regression coverage for the guard.
 
 ## Problem Frame
 
-**Root cause:** [server/drivers/claude.ts:245](server/drivers/claude.ts#L245) — `pending.set(askId, { ask, finish })` runs unconditionally on every parsed `ask` line, regardless of whether `askId` is already a key in `pending`.
+**Root cause:** [server/drivers/claude.ts:245](../../server/drivers/claude.ts#L245) — `pending.set(askId, { ask, finish })` runs unconditionally on every parsed `ask` line, regardless of whether `askId` is already a key in `pending`.
 
 **Why it matters even though collision is rare:** the failure mode is silent and asymmetric — a legitimate first ask can be permanently orphaned by a later id collision it has no way to detect, and the user is left with an unanswerable UI card and no diagnostic. A cheap ingestion-time guard turns an unbounded, hard-to-debug failure into an observable, fail-safe one.
 
@@ -28,8 +28,8 @@ This plan adds an ingestion-time guard that detects a colliding id **before** `o
 
 Both ask producers mint a fresh id per ask, with no path that resends an existing id:
 
-- [server/permission-proxy.ts:107](server/permission-proxy.ts#L107) — `const askId = randomUUID();` runs once per `tools/call` (`approve` or `ask_user`), inside the MCP `tools/call` handler. Each call gets its own `Promise` registered in the proxy's local `waiting` map keyed by that same id; there is no retry loop that reuses an id after a timeout or error — a fresh `tools/call` from the CLI always mints a fresh id.
-- [server/drivers/claude.ts:226](server/drivers/claude.ts#L226) — the broker's own fallback, `const askId = String(msg.id ?? newId())`, only fires when the incoming message omits `id` entirely, and `newId()` ([server/contracts.ts:304](server/contracts.ts#L304)) is `crypto.randomUUID()` — cryptographically random, not a counter.
+- [server/permission-proxy.ts:107](../../server/permission-proxy.ts#L107) — `const askId = randomUUID();` runs once per `tools/call` (`approve` or `ask_user`), inside the MCP `tools/call` handler. Each call gets its own `Promise` registered in the proxy's local `waiting` map keyed by that same id; there is no retry loop that reuses an id after a timeout or error — a fresh `tools/call` from the CLI always mints a fresh id.
+- [server/drivers/claude.ts:226](../../server/drivers/claude.ts#L226) — the broker's own fallback, `const askId = String(msg.id ?? newId())`, only fires when the incoming message omits `id` entirely, and `newId()` ([server/contracts.ts:304](../../server/contracts.ts#L304)) is `crypto.randomUUID()` — cryptographically random, not a counter.
 
 Realistic collision sources are therefore: (a) astronomically unlikely UUID collision, or (b) a buggy or adversarial client on the permission socket sending a hand-crafted duplicate `id`. Neither is a legitimate retry/replay path — this confirms the guard is a defense-in-depth fix for a currently-hypothetical but real class of bug (and for any future ask producer that does not mint ids as carefully), not a fix for an observed collision.
 
@@ -37,11 +37,11 @@ Realistic collision sources are therefore: (a) astronomically unlikely UUID coll
 
 **KTD1 — Guard fires at ingestion, before `onAsk`/`pending.set`, not inside `finish`.** Checking `pending.has(askId)` immediately after parsing the line and rejecting there means the colliding ask never becomes a UI card and the original pending entry is never touched. Rejected alternative: letting both asks through and trying to disambiguate in `finish`/`answer` by giving the second entry a synthetic key — this still creates a zombie card in the UI (since `onAsk` already fired) and adds complexity to `answer()`'s public contract for a case that should never reach the UI at all.
 
-**KTD2 — Auto-deny the colliding ask on its own connection, do not silently drop it.** The proxy side (`server/permission-proxy.ts:117`) is `await new Promise` waiting on a `t:"answer"` for its `askId` — if the broker drops the line instead of answering, that `tools/call` hangs until the CLI's own timeout (if any) rather than failing fast. Sending back `{t:"answer", id, behavior:"deny", message}` immediately keeps the contract every caller of the socket already expects (`server/permission-proxy.ts:49-53` matches `t==="answer"` by id and resolves its waiter) and fails closed, consistent with the existing broker philosophy at [server/drivers/claude.ts:250-252](server/drivers/claude.ts#L250-L252) ("keep the turn fail-closed, but leave an actionable diagnostic").
+**KTD2 — Auto-deny the colliding ask on its own connection, do not silently drop it.** The proxy side (`server/permission-proxy.ts:117`) is `await new Promise` waiting on a `t:"answer"` for its `askId` — if the broker drops the line instead of answering, that `tools/call` hangs until the CLI's own timeout (if any) rather than failing fast. Sending back `{t:"answer", id, behavior:"deny", message}` immediately keeps the contract every caller of the socket already expects (`server/permission-proxy.ts:49-53` matches `t==="answer"` by id and resolves its waiter) and fails closed, consistent with the existing broker philosophy at [server/drivers/claude.ts:250-252](../../server/drivers/claude.ts#L250-L252) ("keep the turn fail-closed, but leave an actionable diagnostic").
 
-**KTD3 — Log via `console.error`, matching the existing broker diagnostic pattern.** [server/drivers/claude.ts:253-255](server/drivers/claude.ts#L253-L255) already logs broker-unavailable errors this way; a colliding-id log line follows the same convention rather than introducing a new logging channel or telemetry event type for what is expected to be a near-never-fired guard.
+**KTD3 — Log via `console.error`, matching the existing broker diagnostic pattern.** [server/drivers/claude.ts:253-255](../../server/drivers/claude.ts#L253-L255) already logs broker-unavailable errors this way; a colliding-id log line follows the same convention rather than introducing a new logging channel or telemetry event type for what is expected to be a near-never-fired guard.
 
-**KTD4 (session-settled: user-directed — chosen over bundling into the #211 branch/PR: the bug is a distinct, out-of-scope class from #211's post-close timing bug)** — this fix ships as its own PR on a fresh branch off `main`, not folded into the #211 zombie-card fix.
+**KTD4 (session-settled: user-directed — chosen over bundling into the turn-teardown branch: the bug is a distinct, out-of-scope class from that fix's post-close timing bug)** — this fix ships as its own change on a fresh branch off `main`, not folded into the zombie-card fix.
 
 ## Implementation Units
 
@@ -85,13 +85,13 @@ Realistic collision sources are therefore: (a) astronomically unlikely UUID coll
 - `server/drivers/claude.test.ts` (new `it(...)` blocks in the existing permission-broker `describe` block, near lines 341-410)
 
 **Approach:**
-1. Follow the existing pattern at [server/drivers/claude.test.ts:341-380](server/drivers/claude.test.ts#L341-L380): `create("hang")`, send a turn, wait for `session.started`, `connect(permissionSocketPath(threadId))`, write raw `{t:"ask", ...}` JSON lines, and assert on `recorder` events (`request.opened`) and on raw socket reads (the `{t:"answer", ...}` line).
+1. Follow the existing pattern at [server/drivers/claude.test.ts:341-380](../../server/drivers/claude.test.ts#L341-L380): `create("hang")`, send a turn, wait for `session.started`, `connect(permissionSocketPath(threadId))`, write raw `{t:"ask", ...}` JSON lines, and assert on `recorder` events (`request.opened`) and on raw socket reads (the `{t:"answer", ...}` line).
 2. For the same-connection collision scenario, reuse one `conn` for both `ask` writes and collect both answer lines by buffering on `data` (the existing `answered` promise pattern only resolves once — extend it to collect an array of parsed lines, or resolve two separate promises keyed by array index).
 3. For the cross-connection scenario, open two `connect(...)` sockets against the same `permissionSocketPath(threadId)` and write one ask on each.
 4. For the post-resolution reuse scenario, answer the first ask via `instance.adapter.respondToRequest(...)` (as in the existing test at line 372) before writing the second `ask` line with the same id, then assert the second one *does* produce a `request.opened`.
 5. Clean up every opened `conn` with `conn.end()` and finish each test by interrupting the turn and awaiting `turn.completed`, matching existing tests.
 
-**Patterns to follow:** [server/drivers/claude.test.ts:341-410](server/drivers/claude.test.ts#L341-L410) — the three existing permission-broker tests, especially the raw-socket write/read helpers and the `recorder.until(...)` assertions.
+**Patterns to follow:** [server/drivers/claude.test.ts:341-410](../../server/drivers/claude.test.ts#L341-L410) — the three existing permission-broker tests, especially the raw-socket write/read helpers and the `recorder.until(...)` assertions.
 
 **Test scenarios:** (implements U1's scenarios as executable tests — no separate list; see U1's "Collision, same connection", "Collision, cross-connection", and "Post-resolution reuse is not a collision" scenarios verbatim.)
 
@@ -102,7 +102,7 @@ Realistic collision sources are therefore: (a) astronomically unlikely UUID coll
 **In scope:** the `createPermissionBroker()` ingestion guard in `server/drivers/claude.ts`, its regression tests, and documenting the investigation finding.
 
 **Out of scope:**
-- The #211 post-close timing fix (`fix/claude-turn-teardown-zombie-teardown-cards` branch) — already a separate, merged/pending change.
+- The post-close timing fix (`fix/claude-turn-teardown-zombie-teardown-cards` branch) — already a separate, merged/pending change.
 - Modifying `server/permission-proxy.ts`'s id generation — investigation confirmed it already mints correctly.
 - Any telemetry/metrics pipeline beyond the existing `console.error` diagnostic convention.
 

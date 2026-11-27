@@ -6,9 +6,13 @@ import { object } from "./openai-chat-protocol.ts";
 /** nginx's "413 Request Entity Too Large" page, Express's "request entity too large", "Payload Too Large", and
  * OpenAI's "Request too large for <model>". */
 const TOO_LARGE = /\b(?:request entity|payload|request) too large\b/i;
+/** A conversation past the model's context window: OpenAI's `context_length_exceeded` ("This model's maximum context
+ * length is …"), Anthropic's "prompt is too long", Gemini's "input token count … exceeds the maximum", vLLM's "… exceeds
+ * the model's context window". */
+const PAST_CONTEXT = /\bcontext_length_exceeded\b|\bmaximum context length\b|\bprompt is too long\b|\binput token count\b[^\n]{0,80}\bexceeds\b|\bexceeds? (?:the )?(?:model's )?(?:maximum )?context (?:window|length)\b|\bcontext window (?:is )?exceeded\b|\btoo many (?:input )?tokens\b/i;
 
 export function refusesRequestSize(status: number, body: string): boolean {
-  return status === 413 || TOO_LARGE.test(body);
+  return status === 413 || TOO_LARGE.test(body) || ((status === 400 || status === 422) && PAST_CONTEXT.test(body));
 }
 
 export class RequestTooLargeError extends Error {

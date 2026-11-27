@@ -5,7 +5,7 @@
 import { createHash } from "node:crypto";
 import { createReadStream, lstatSync, readdirSync, statSync, watch } from "node:fs";
 import { join } from "node:path";
-import { QUIET_MS, skipped, validWirePath } from "./cloud-sync-rules.mjs";
+import { isSyncTemporary, QUIET_MS, skipped, validWirePath } from "./cloud-sync-rules.mjs";
 
 export function sha256File(file) {
   return new Promise((resolve, reject) => {
@@ -24,7 +24,7 @@ function* walkPc(root, wire = "", real = []) {
   const names = entries.map((entry) => entry.name);
   for (const entry of entries.sort((a, b) => (a.name < b.name ? -1 : 1))) {
     const file = join(root, ...real, entry.name);
-    if (/\.omb-sync-[0-9a-f]+$/.test(entry.name)) {
+    if (isSyncTemporary(entry.name)) {
       const stat = lstatSync(file, { throwIfNoEntry: false });
       if (stat?.isFile()) yield { temp: true, file, mtimeMs: stat.mtimeMs };
       continue;

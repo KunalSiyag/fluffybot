@@ -1,7 +1,10 @@
-// Which Dotbox conversation each Discord thread continues, and that thread's computer control mode. Written atomically
+// Which FluffyBot conversation each Discord thread continues, and that thread's computer control mode. Written atomically
 // to a private file so a restart keeps every conversation where it was.
-import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
-import { dirname } from "node:path";
+import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { basename, dirname, join } from "node:path";
+
+import { PRODUCT_ID } from "../../shared/brand.ts";
+import { LEGACY_DISCORD_STATE_FOLDERS } from "../../shared/legacy-names.ts";
 
 import type { Audience } from "./policy.ts";
 
@@ -44,13 +47,26 @@ export function memoryLinkStore(initial: Record<string, Link> = {}): LinkStore {
   };
 }
 
+/** Where the bridge keeps its state unless FLUFFYBOT_DISCORD_STATE names a file: relative to its working folder. */
+export const DEFAULT_STATE_PATH = join(`.${PRODUCT_ID}`, "discord-state.json");
+
+/** Moves the default state file out of the folder an earlier version kept it in, when only that one exists. */
+function adoptLegacyState(path: string): void {
+  if (path !== DEFAULT_STATE_PATH || existsSync(path)) return;
+  const legacy = LEGACY_DISCORD_STATE_FOLDERS.map((folder) => join(folder, basename(path))).find((candidate) => existsSync(candidate));
+  if (!legacy) return;
+  mkdirSync(dirname(path), { recursive: true, mode: 0o700 });
+  renameSync(legacy, path);
+}
+
 export function fileLinkStore(path: string): LinkStore {
+  adoptLegacyState(path);
   let links: Record<string, Link> = {};
   try {
     const parsed = JSON.parse(readFileSync(path, "utf8")) as Partial<StateFile>;
     if (parsed.version === 1 && parsed.links && typeof parsed.links === "object") links = parsed.links;
   } catch (error) {
-    if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw new Error(`${path} is not a Dotbox Discord state file`);
+    if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw new Error(`${path} is not a FluffyBot Discord state file`);
   }
   const memory = memoryLinkStore(links);
   const MAX_LINKS = 5_000;

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { createHash, randomUUID } from "node:crypto";
-import { mkdirSync, mkdtempSync, readFileSync, readlinkSync, rmSync, writeFileSync } from "node:fs";
+import { lstatSync, mkdirSync, mkdtempSync, readFileSync, readlinkSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { hostname, tmpdir, uptime as osUptime } from "node:os";
 import path from "node:path";
 import test from "node:test";
@@ -11,13 +11,14 @@ import {
   acquireDataDirLeaseForProcess,
   clearRecordsFromOtherMachines,
 } from "./data-dir-lease.mjs";
+import { LEGACY_SERVER_CHILD_FOLDERS, LEGACY_SERVER_LEASE_NAMES } from "./legacy-names.generated.mjs";
 
 const MODULE_URL = new URL("./data-dir-lease.mjs", import.meta.url).href;
-const LEASE_NAME = "openmausbot-server.lease";
+const LEASE_NAME = "fluffybot-server.lease";
 const roots = [];
 
 function temporaryDirectory(name = "data") {
-  const root = mkdtempSync(path.join(tmpdir(), "omb-electron-lease-"));
+  const root = mkdtempSync(path.join(tmpdir(), "fluffybot-electron-lease-"));
   roots.push(root);
   const dataDir = path.join(root, name);
   mkdirSync(dataDir, { recursive: true });
@@ -121,7 +122,7 @@ test("an invalid child capability fails closed without acquisition or secret log
     assert.equal(result.code, 0);
     assert.equal(result.stderr, "");
     assert.deepEqual(JSON.parse(result.stdout), {
-      error: "The Dotbox desktop lease delegation is invalid; refusing to start to protect its state.",
+      error: "The FluffyBot desktop lease delegation is invalid; refusing to start to protect its state.",
       consumed: true,
     });
     assert.equal(result.stdout.includes(invalidCapability), false);
@@ -222,12 +223,13 @@ test("a new parent refuses to pass an orphaned live delegated child", async () =
       child.once("error", reject);
       child.stdout.once("data", (chunk) => chunk.includes("ready") ? resolve() : reject(new Error(String(chunk))));
     });
-    // Hard parent death: the primary record is complete but its pid is dead, while the child stays live.
-    const primaryPath = path.join(dataDir, LEASE_NAME);
-    const stored = JSON.parse(readFileSync(primaryPath, "utf8"));
+    // Hard parent death: its records are complete but their pid is dead, while the child stays live.
+    const stored = JSON.parse(readFileSync(path.join(dataDir, LEASE_NAME), "utf8"));
     stored.pid = await exitedPid();
-    rmSync(primaryPath);
-    writeFileSync(primaryPath, `${JSON.stringify(stored)}\n`, { mode: 0o600 });
+    for (const name of [LEASE_NAME, ...LEGACY_SERVER_LEASE_NAMES]) {
+      rmSync(path.join(dataDir, name));
+      writeFileSync(path.join(dataDir, name), `${JSON.stringify(stored)}\n`, { mode: 0o600 });
+    }
 
     assert.throws(
       () => acquireDataDirLease(dataDir),
@@ -303,7 +305,7 @@ test("a foreign-host owner fails closed and identifies the preserved lease recor
 
 test("a foreign-host delegated child fails closed and identifies its preserved lease record", () => {
   const { dataDir } = temporaryDirectory();
-  const childLeasePath = path.join(dataDir, ".openmausbot-server-child", LEASE_NAME);
+  const childLeasePath = path.join(dataDir, ".fluffybot-server-child", LEASE_NAME);
   const child = {
     version: 1,
     pid: process.pid,
@@ -361,21 +363,27 @@ test("a foreign-host reaper fails closed and identifies its preserved recovery r
   assert.deepEqual(JSON.parse(readFileSync(reaperPath, "utf8")), reaper);
 });
 
-test("legacy data is moved before lease creation", () => {
-  const root = mkdtempSync(path.join(tmpdir(), "omb-electron-legacy-"));
+test("legacy data is moved before lease creation, and the old path links to it", () => {
+  const root = mkdtempSync(path.join(tmpdir(), "fluffybot-electron-legacy-"));
   roots.push(root);
-  const legacyDataDir = path.join(root, ".opengrokbot");
-  const dataDir = path.join(root, ".openmausbot");
+  const legacyDataDir = path.join(root, ".openmausbot");
+  const dataDir = path.join(root, ".fluffybot");
   mkdirSync(legacyDataDir);
   writeFileSync(path.join(legacyDataDir, "keep-me.txt"), "kept");
 
-  const lease = acquireDataDirLease(dataDir, { legacyDataDir });
+  const lease = acquireDataDirLease(dataDir, { legacyDataDirs: [legacyDataDir, path.join(root, ".opengrokbot")] });
   try {
+    assert.equal(lstatSync(dataDir).isDirectory(), true, "the folder itself moved");
     assert.equal(readFileSync(path.join(dataDir, "keep-me.txt"), "utf8"), "kept");
-    assert.throws(() => readFileSync(path.join(legacyDataDir, "keep-me.txt")), /ENOENT/);
+    assert.equal(readlinkSync(legacyDataDir), ".fluffybot");
+    assert.equal(readFileSync(path.join(legacyDataDir, "keep-me.txt"), "utf8"), "kept");
+    assert.deepEqual(JSON.parse(readFileSync(path.join(dataDir, "moved-from.json"), "utf8")), { moves: [{ from: legacyDataDir, pathsRewritten: false }] });
   } finally {
     lease.release();
   }
+  const again = acquireDataDirLease(dataDir, { legacyDataDirs: [legacyDataDir] });
+  again.release();
+  assert.equal(readlinkSync(legacyDataDir), ".fluffybot", "a second start changes nothing");
 });
 
 test("process entry API remains compatible with a standalone server", () => {
@@ -495,7 +503,7 @@ test("a delegated child from an earlier boot cannot block a new parent", (t) => 
   const { dataDir } = temporaryDirectory();
   const current = recordWrittenByThisProcess(dataDir);
   if (current.boot === null) return t.skip("no boot identity on this platform");
-  const childPath = path.join(dataDir, ".openmausbot-server-child", LEASE_NAME);
+  const childPath = path.join(dataDir, ".fluffybot-server-child", LEASE_NAME);
   mkdirSync(path.dirname(childPath));
   writeFileSync(childPath, JSON.stringify({ ...current, boot: randomUUID() }));
 
@@ -524,7 +532,7 @@ test("a delegated child this computer left under its old hostname cannot block a
   const { dataDir } = temporaryDirectory();
   const current = recordWrittenByThisProcess(dataDir);
   if (current.boot === null) return t.skip("no boot identity on this platform");
-  const childPath = path.join(dataDir, ".openmausbot-server-child", LEASE_NAME);
+  const childPath = path.join(dataDir, ".fluffybot-server-child", LEASE_NAME);
   mkdirSync(path.dirname(childPath));
   writeFileSync(childPath, JSON.stringify({ ...current, host: renamedHost(current), pid: await exitedPid(), token: randomUUID() }));
 
@@ -549,7 +557,7 @@ test("a lease under another name from another boot still fails closed, and says 
   assert.deepEqual(JSON.parse(readFileSync(leasePath, "utf8")), planted);
   rmSync(leasePath);
 
-  const childPath = path.join(dataDir, ".openmausbot-server-child", LEASE_NAME);
+  const childPath = path.join(dataDir, ".fluffybot-server-child", LEASE_NAME);
   mkdirSync(path.dirname(childPath));
   writeFileSync(childPath, JSON.stringify({ ...current, ...foreign }));
   assert.throws(() => acquireDataDirLease(dataDir), (error) => {
@@ -690,7 +698,7 @@ test("on request, the lease, delegated child and recovery record another machine
   const current = recordWrittenByThisProcess(dataDir);
   const foreign = { ...otherMachine(current), pid: await exitedPid(), token: randomUUID() };
   const leasePath = plantOwner(dataDir, foreign);
-  const childPath = path.join(dataDir, ".openmausbot-server-child", LEASE_NAME);
+  const childPath = path.join(dataDir, ".fluffybot-server-child", LEASE_NAME);
   mkdirSync(path.dirname(childPath));
   writeFileSync(childPath, JSON.stringify({ ...current, ...foreign, token: randomUUID() }));
   const reaperPath = path.join(dataDir, `${LEASE_NAME}.reap-${foreign.token}`);
@@ -732,4 +740,96 @@ test("clearing refuses an unreadable record rather than guess whose it is", () =
   writeFileSync(path.join(dataDir, LEASE_NAME), "not json");
   assert.throws(() => clearRecordsFromOtherMachines(dataDir), /lease is invalid/);
   assert.equal(readFileSync(path.join(dataDir, LEASE_NAME), "utf8"), "not json");
+});
+
+const [OLD_LEASE_NAME] = LEGACY_SERVER_LEASE_NAMES;
+const [OLD_CHILD_FOLDER] = LEGACY_SERVER_CHILD_FOLDERS;
+
+function plantLiveRecord(dir, ...names) {
+  const record = recordWrittenByThisProcess(dir);
+  mkdirSync(path.join(dir, ...names.slice(0, -1)), { recursive: true });
+  writeFileSync(path.join(dir, ...names), `${JSON.stringify(record)}\n`, { mode: 0o600 });
+  return record;
+}
+
+test("the lease is held under the earlier name too, so an older app on the folder sees it taken", () => {
+  assert.equal(OLD_LEASE_NAME, "openmausbot-server.lease");
+  const { dataDir } = temporaryDirectory();
+  const lease = acquireDataDirLease(dataDir);
+  const current = JSON.parse(readFileSync(path.join(dataDir, LEASE_NAME), "utf8"));
+  assert.deepEqual(JSON.parse(readFileSync(path.join(dataDir, OLD_LEASE_NAME), "utf8")), current);
+  lease.release();
+  assert.throws(() => readFileSync(path.join(dataDir, OLD_LEASE_NAME)), /ENOENT/);
+  assert.throws(() => readFileSync(path.join(dataDir, LEASE_NAME)), /ENOENT/);
+});
+
+test("an older app running on the folder under its own lease name keeps a new one out, and nothing is left behind", () => {
+  const { dataDir } = temporaryDirectory();
+  const older = plantLiveRecord(dataDir, OLD_LEASE_NAME);
+  assert.throws(() => acquireDataDirLease(dataDir), new RegExp(`already using this data directory \\(process ${older.pid}\\)`));
+  assert.throws(() => readFileSync(path.join(dataDir, LEASE_NAME)), /ENOENT/, "the new name was let go again");
+  assert.deepEqual(JSON.parse(readFileSync(path.join(dataDir, OLD_LEASE_NAME), "utf8")), older);
+});
+
+test("an older app's delegated server, in its own folder under its own lease name, keeps a new parent out", () => {
+  const { dataDir } = temporaryDirectory();
+  plantLiveRecord(dataDir, OLD_CHILD_FOLDER, OLD_LEASE_NAME);
+  assert.throws(() => acquireDataDirLease(dataDir), /previous server process .* still shutting down/i);
+});
+
+test("an older app still running in the old folder blocks the move, and the folder stays where it is", () => {
+  const root = mkdtempSync(path.join(tmpdir(), "fluffybot-electron-legacy-"));
+  roots.push(root);
+  const legacyDataDir = path.join(root, ".openmausbot");
+  const dataDir = path.join(root, ".fluffybot");
+  mkdirSync(legacyDataDir);
+  const older = plantLiveRecord(legacyDataDir, OLD_LEASE_NAME);
+  assert.throws(() => acquireDataDirLease(dataDir, { legacyDataDirs: [legacyDataDir] }), new RegExp(`earlier version .* still using .*process ${older.pid}`));
+  assert.equal(lstatSync(legacyDataDir).isDirectory(), true);
+  assert.throws(() => lstatSync(dataDir), /ENOENT/);
+});
+
+test("an older app that left its lease when it stopped does not block the move", async () => {
+  const root = mkdtempSync(path.join(tmpdir(), "fluffybot-electron-legacy-"));
+  roots.push(root);
+  const legacyDataDir = path.join(root, ".openmausbot-work");
+  const dataDir = path.join(root, ".fluffybot-work");
+  mkdirSync(legacyDataDir);
+  const stale = { ...recordWrittenByThisProcess(legacyDataDir), pid: await exitedPid() };
+  writeFileSync(path.join(legacyDataDir, OLD_LEASE_NAME), `${JSON.stringify(stale)}\n`);
+  const lease = acquireDataDirLease(dataDir, { legacyDataDirs: [legacyDataDir] });
+  assert.equal(readlinkSync(legacyDataDir), ".fluffybot-work");
+  assert.notEqual(JSON.parse(readFileSync(path.join(dataDir, OLD_LEASE_NAME), "utf8")).pid, stale.pid, "the dead record was recovered");
+  lease.release();
+});
+
+test("an existing folder under the new name is used as it is; the old one is left alone", () => {
+  const root = mkdtempSync(path.join(tmpdir(), "fluffybot-electron-legacy-"));
+  roots.push(root);
+  const legacyDataDir = path.join(root, ".openmausbot");
+  const dataDir = path.join(root, ".fluffybot");
+  mkdirSync(legacyDataDir);
+  mkdirSync(dataDir);
+  acquireDataDirLease(dataDir, { legacyDataDirs: [legacyDataDir] }).release();
+  assert.equal(lstatSync(legacyDataDir).isDirectory(), true);
+  symlinkSync(".fluffybot", path.join(root, ".gone"));
+  rmSync(dataDir, { recursive: true });
+  acquireDataDirLease(dataDir, { legacyDataDirs: [path.join(root, ".gone")] }).release();
+  assert.equal(lstatSync(dataDir).isDirectory(), true, "a link left at an old path to a deleted folder is not followed");
+});
+
+test("a server started by an older desktop takes its delegation under the earlier setting name", async () => {
+  const { dataDir } = temporaryDirectory();
+  const parent = acquireDataDirLease(dataDir);
+  const [, capability] = delegationEntry(parent);
+  try {
+    const environment = { OPENMAUSBOT_INTERNAL_DATA_DIR_LEASE: capability, FLUFFYBOT_INTERNAL_DATA_DIR_LEASE: undefined };
+    delete environment.FLUFFYBOT_INTERNAL_DATA_DIR_LEASE;
+    const child = acquireDataDirLeaseForProcess(dataDir, environment);
+    assert.equal(child.delegated, true);
+    assert.deepEqual(environment, {}, "consumed, so it never reaches a grandchild");
+    child.release();
+  } finally {
+    parent.release();
+  }
 });

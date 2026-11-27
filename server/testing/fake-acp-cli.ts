@@ -29,7 +29,7 @@
 //   FAKE_ACP_LAUNCH_COUNT_FILE  process counter incremented at startup
 //   FAKE_ACP_RPC_DUMP  this process's method list, rewritten after every request
 //   FAKE_ACP_RPC_APPEND_FILE  one {"pid","method","cwd"} line appended per request
-//   FAKE_ACP_RPC_FAILURE_FILE  JSON-RPC error for session/prompt; once read the process stays poisoned
+//   FAKE_ACP_RPC_FAILURE_FILE  JSON-RPC error for session/prompt, or "exit" to exit 3 instead; once read the process stays poisoned
 //   FAKE_ACP_RPC_FAILURE_METHOD  initialize, session/new or session/prompt (default)
 //   FAKE_ACP_RPC_FAILURE_GATE  hold the error until this file exists
 //   FAKE_ACP_RPC_FAILURE_AFTER_OUTPUT  emit text and a tool result before failing
@@ -213,12 +213,12 @@ const dumpEnv = Object.fromEntries(
     "XAI_API_KEY",
     "GROK_AGENT",
     "BOX_TOKEN",
-    "OMB_TTS_KEY",
-    "OMB_FISH_AUDIO_API_KEY",
-    "OMB_CLOUD_READY_TOKEN",
-    "OMB_CLOUD_BOOTSTRAP",
-    "OMB_LICENSE_KEY",
-    "OMB_INSTALLATION_CREDENTIAL",
+    "FLUFFYBOT_TTS_KEY",
+    "FLUFFYBOT_FISH_AUDIO_API_KEY",
+    "FLUFFYBOT_CLOUD_READY_TOKEN",
+    "FLUFFYBOT_CLOUD_BOOTSTRAP",
+    "FLUFFYBOT_LICENSE_KEY",
+    "FLUFFYBOT_INSTALLATION_CREDENTIAL",
     "FACTORY_API_KEY",
     "UNSLOTH_STUDIO_AUTH_TOKEN",
     "CURSOR_API_KEY",
@@ -242,7 +242,7 @@ const dumpEnv = Object.fromEntries(
     "OPENCODE_DISABLE_PROJECT_CONFIG",
     "GEMINI_API_KEY",
     "MISTRAL_API_KEY",
-    "OMB_ANTHROPIC_API_KEY",
+    "FLUFFYBOT_ANTHROPIC_API_KEY",
     "COPILOT_ALLOW_ALL",
     "COPILOT_GITHUB_TOKEN",
     "GH_TOKEN",
@@ -485,6 +485,7 @@ function failRpc(msg: { method: string; id: unknown }): boolean {
   if (msg.method === "session/prompt" && process.env.FAKE_ACP_RPC_FAILURE_AFTER_OUTPUT === "1") playTurn();
   const fail = () => {
     recordMethod(`${msg.method}.error`);
+    if (rpcFailure === "exit") process.exit(3);
     out({ jsonrpc: "2.0", id: msg.id, error: rpcFailure });
   };
   const gate = process.env.FAKE_ACP_RPC_FAILURE_GATE;
@@ -1016,7 +1017,7 @@ function handle(msg: any) {
       }
       const promptText = String(msg.params?.prompt?.[0]?.text ?? "");
       // A hand-off result wake is synthesized: the mode's usual flow would loop on an unprompted turn.
-      const runtimeReport = /\[Dotbox report from @[^\]\n]*: ([a-z_]+)/.exec(promptText);
+      const runtimeReport = /\[FluffyBot report from @[^\]\n]*: ([a-z_]+)/.exec(promptText);
       const wokeFromDelegation = promptText.includes("[A delegated task just completed]")
         || promptText.includes("[A delegated task failed]")
         || runtimeReport !== null;
