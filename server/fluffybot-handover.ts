@@ -12,7 +12,7 @@
  */
 import { spawn } from "node:child_process";
 import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
-import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { appendFileSync, createReadStream, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import { join, relative } from "node:path";
 import { Readable } from "node:stream";
@@ -28,6 +28,11 @@ const STAGING = ".fluffybot-handover-incoming";
 const ADOPTED_MARKER = "handover-adopted.json";
 const MOVED_MARKER = "handover-moved.json";
 const GAVE_UP_MARKER = "handover-gave-up.json";
+const RESTORED_MARKER = "handover-restored.json";
+/** A home sent in parts gathers here until its last part arrives. */
+const ARCHIVE = ".fluffybot-handover-archive";
+/** One part of a home sent in parts: small enough that the platform's front door never cuts its request off. */
+export const HANDOVER_PART_MAX_BYTES = 16 * 1024 * 1024;
 
 export type HandoverState =
   /** Waiting for the old FluffyBot's home; nothing else runs yet. */
@@ -51,6 +56,10 @@ export interface HandoverStatus {
   /** Where this FluffyBot's home went. */
   movedTo?: string;
   error?: string;
+  /** Takes a home sent in parts (`PUT …/import/part`, then `POST …/import/finish`). */
+  parts?: true;
+  /** Its home came from a home backup made at this time, because no FluffyBot could send it live. */
+  restored?: { at: string };
 }
 
 export interface HandoverWriters {
@@ -90,12 +99,26 @@ export interface Handover {
   settled(from: string): boolean;
   /** Fetches the home of the FluffyBot at `from` and puts it in place. "fresh" when it never arrived. */
   adopt(from: string): Promise<"adopted" | "fresh">;
+  /** The home was restored from the backup made at `backupAt` instead. */
+  noteRestored(backupAt: string): void;
   close(): void;
 }
 
 /** Marks a response as a home archive, so an older FluffyBot answering the same path with a web page is not unpacked. */
 const archiveHeaders: Record<string, string> = Object.fromEntries(HANDOVER_ARCHIVE_HEADERS.map((name) => [name, "1"]));
 const isArchive = (response: Response) => HANDOVER_ARCHIVE_HEADERS.some((name) => response.headers.get(name) === "1");
+
+/** The request's body, or null when it is longer than `max` bytes. */
+async function bodyOf(req: IncomingMessage, max: number): Promise<Buffer | null> {
+  const chunks: Buffer[] = [];
+  let length = 0;
+  for await (const chunk of req) {
+    length += (chunk as Buffer).length;
+    if (length > max) return null;
+    chunks.push(chunk as Buffer);
+  }
+  return Buffer.concat(chunks);
+}
 
 function digest(value: string): Buffer {
   return createHash("sha256").update(value).digest();
@@ -137,6 +160,15 @@ export function createHandover(options: HandoverOptions): Handover {
   const adoptedFile = join(stateDir, ADOPTED_MARKER);
   const movedFile = join(stateDir, MOVED_MARKER);
   const gaveUpFile = join(stateDir, GAVE_UP_MARKER);
+  const restoredFile = join(stateDir, RESTORED_MARKER);
+  const archive = join(root, ARCHIVE);
+  const archiveSize = () => {
+    try {
+      return statSync(archive).size;
+    } catch {
+      return 0;
+    }
+  };
 
   const moved = readJson<{ to?: string }>(movedFile);
   let state: HandoverState = moved ? "moved" : "serving";
@@ -151,13 +183,16 @@ export function createHandover(options: HandoverOptions): Handover {
 
   const status = (): HandoverStatus => {
     const adopted = readJson<{ from?: string; at?: number }>(adoptedFile);
+    const restored = readJson<{ at?: string }>(restoredFile);
     return {
       version: 1,
       instance,
       state,
       ...(adopted?.from ? { adopted: { from: adopted.from, at: adopted.at ?? 0 } } : {}),
+      ...(restored?.at ? { restored: { at: restored.at } } : {}),
       ...(movedTo ? { movedTo } : {}),
       ...(error ? { error } : {}),
+      parts: true,
     };
   };
 
@@ -209,7 +244,7 @@ export function createHandover(options: HandoverOptions): Handover {
     log("handover: stopping to send this FluffyBot's home to its replacement");
     await writers.stop();
     res.writeHead(200, { "content-type": "application/gzip", "cache-control": "no-store", ...archiveHeaders });
-    const tar = spawn("tar", ["-C", root, "-cf", "-", `--exclude=./${STAGING}`, "."], { stdio: ["ignore", "pipe", "pipe"] });
+    const tar = spawn("tar", ["-C", root, "-cf", "-", `--exclude=./${STAGING}`, `--exclude=./${ARCHIVE}`, "."], { stdio: ["ignore", "pipe", "pipe"] });
     let complaint = "";
     tar.stderr.on("data", (chunk: Buffer) => { complaint = (complaint + chunk.toString("utf8")).slice(-400); });
     const exited = new Promise<number>((resolve) => tar.once("close", (code) => resolve(code ?? 1)));
@@ -299,6 +334,39 @@ export function createHandover(options: HandoverOptions): Handover {
         if (state === "handed-over" || state === "moved") resume("the move was cancelled");
         return send(res, 200, status());
       }
+      if (route === "PUT /import/part") {
+        if (!(await authorized(req, res))) return;
+        if (state !== "adopting") return send(res, 409, { error: `this FluffyBot is ${state}; only one that is waiting for a home takes one`, state });
+        const offset = Number(new URL(req.url ?? "/", "http://handover").searchParams.get("offset"));
+        if (!Number.isSafeInteger(offset) || offset < 0) return send(res, 400, { error: "offset must be a whole number of bytes" });
+        const part = await bodyOf(req, HANDOVER_PART_MAX_BYTES);
+        if (!part) return send(res, 413, { error: `a part is at most ${HANDOVER_PART_MAX_BYTES} bytes` });
+        if (offset === 0) rmSync(archive, { force: true });
+        const size = archiveSize();
+        // A part sent again because its answer was lost is already here.
+        if (offset > 0 && offset + part.length <= size) return send(res, 200, { size });
+        if (offset !== size) return send(res, 409, { error: `the next part starts at byte ${size}`, size });
+        appendFileSync(archive, part, { mode: 0o600 });
+        return send(res, 200, { size: size + part.length });
+      }
+      if (route === "POST /import/finish") {
+        if (!(await authorized(req, res))) return;
+        if (state !== "adopting") return send(res, 409, { error: `this FluffyBot is ${state}; only one that is waiting for a home takes one`, state });
+        const bytes = Number((JSON.parse((await bodyOf(req, 2_000))?.toString("utf8") || "{}") as { bytes?: unknown }).bytes);
+        const size = archiveSize();
+        if (!size || size !== bytes) return send(res, 422, { error: `the home arrived with ${size} of ${bytes} bytes`, size });
+        try {
+          await unpack(createReadStream(archive));
+        } catch (cause) {
+          return send(res, 422, { error: cause instanceof Error ? cause.message : String(cause) });
+        } finally {
+          rmSync(archive, { force: true });
+        }
+        markAdopted(adoptingFrom ?? "sent by hand");
+        log(`handover: ${adoptingFrom ? `${adoptingFrom}'s home` : "a home"} was sent here in parts through the app that started this FluffyBot and is in place`);
+        arrived?.();
+        return send(res, 200, status());
+      }
       if (route === "PUT /import") {
         if (!(await authorized(req, res))) return;
         if (state !== "adopting") return send(res, 409, { error: `this FluffyBot is ${state}; only one that is waiting for a home takes one`, state });
@@ -364,6 +432,7 @@ export function createHandover(options: HandoverOptions): Handover {
       }
       arrived = undefined;
       adoptingFrom = undefined;
+      rmSync(archive, { force: true });
       state = "serving";
       if (landed) {
         error = undefined;
@@ -374,6 +443,10 @@ export function createHandover(options: HandoverOptions): Handover {
       writeFileSync(gaveUpFile, `${JSON.stringify({ from, at: now(), error })}\n`, { mode: 0o600 });
       log(`handover: gave up waiting for the old FluffyBot's home (${error ?? "no answer"}); starting empty`);
       return "fresh";
+    },
+    noteRestored(backupAt) {
+      mkdirSync(stateDir, { recursive: true, mode: 0o700 });
+      writeFileSync(restoredFile, `${JSON.stringify({ at: backupAt })}\n`, { mode: 0o600 });
     },
     close() {
       clearTimeout(resumeTimer);

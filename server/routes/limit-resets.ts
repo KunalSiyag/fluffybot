@@ -7,7 +7,8 @@ import { AFTER_RESET_MS, type LimitResetSchedule } from "../../shared/limit-rese
 import type { RequestAuth } from "../request-auth.ts";
 import type { LimitResetClock } from "../limit-resets.ts";
 import type { RoutineRequestService } from "../routine-requests.ts";
-import type { Routine, RoutineManager } from "../routines.ts";
+import type { RoutineManager } from "../routines.ts";
+import { continueInstructions, waitingContinuation } from "../limit-resume.ts";
 import { PASS, type RouteHandler } from "./table.ts";
 
 export interface LimitResetRouteDeps {
@@ -26,18 +27,6 @@ export interface LimitResetRouteDeps {
 
 const MAX_TITLE = 60;
 
-/** What the continuation is told: the previous turn stopped on the limit, so it picks up from there without redoing work. */
-export function continueInstructions(title: string, engine: string): string {
-  return `Continue the conversation “${title}” where it stopped. Your previous turn here was cut off because ${engine}'s usage limit ` +
-    "was reached before you finished. Read the conversation, pick up exactly where you left off and finish the work; do not redo " +
-    "what is already done. Then say in a sentence or two what you finished.";
-}
-
-function waitingIn(routines: readonly Routine[], botId: string, threadId: string): Routine | undefined {
-  return routines.find((routine) => routine.enabled && routine.botId === botId && routine.sourceThreadId === threadId &&
-    routine.schedule.type === "limit_reset" && routine.schedule.repeat === "once");
-}
-
 const text = (value: unknown, max: number) => typeof value === "string" && value.trim() && value.length <= max ? value.trim() : null;
 
 export function createLimitResetRoutes(deps: LimitResetRouteDeps): RouteHandler {
@@ -54,7 +43,7 @@ export function createLimitResetRoutes(deps: LimitResetRouteDeps): RouteHandler 
       if (!botId || !threadId) return json(res, 400, { error: "botId and threadId are required" });
       const title = deps.threadTitle(botId, threadId);
       if (title === null) return json(res, 404, { error: "no such conversation" });
-      const existing = waitingIn(deps.routines.listRoutines(), botId, threadId);
+      const existing = waitingContinuation(deps.routines.listRoutines(), botId, threadId);
       if (existing) return json(res, 200, { routine: existing });
       const engine = deps.threadEngine(botId, threadId);
       if (!engine) return json(res, 409, { error: "This conversation has no engine to wait for." });

@@ -14,7 +14,7 @@ import { fileURLToPath } from "node:url";
 import { adoptLegacyEnv } from "../shared/brand.ts";
 import { EXPO_USERNAME_PATTERN, FLUFFYBOT_RELEASE, handoverCandidates, type HandoverVerdict, releaseNumber } from "../shared/gmi-fluffybot.ts";
 import { createHandover, type Handover, HANDOVER_PORT, handoverOrigin } from "./fluffybot-handover.ts";
-import { homeBackupFromEnv } from "./fluffybot-home-backup.ts";
+import { HOME_BACKUP_FILES, homeBackupFromEnv } from "./fluffybot-home-backup.ts";
 import { createGmiAuth, gmiAuthConfigFromEnv, gmiKeyHash, readKnownGmiKeys } from "./gmi-auth.ts";
 import { clearRecordsFromOtherMachines } from "./data-dir-lease.ts";
 import { adoptLegacyHome, STATE_DIR_NAME } from "./fluffybot-legacy-home.ts";
@@ -480,7 +480,14 @@ async function main() {
     return;
   }
   const from = await homeToAdopt(env, stateDir, handover, log);
-  if (!from || (await handover.adopt(from)) !== "adopted") await homeBackup?.restoreIfEmpty();
+  if ((!from || (await handover.adopt(from)) !== "adopted") && (await homeBackup?.restoreIfEmpty()) === "restored") {
+    try {
+      const { backupAt } = JSON.parse(readFileSync(join(stateDir, HOME_BACKUP_FILES.state), "utf8")) as { backupAt?: unknown };
+      if (typeof backupAt === "string") handover.noteRestored(backupAt);
+    } catch {
+      // the home is in place; only the note of which backup it came from is missing
+    }
+  }
   startWriters();
 }
 

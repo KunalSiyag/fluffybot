@@ -47,7 +47,11 @@ const RATE_LIMIT_RETRY_MS = 60_000;
 export const ROUTINE_BUSY_RECHECK_MS = 30_000;
 export const ROUTINE_BUSY_WAIT_MS = 60 * 60_000;
 /** Past this, a usage limit fails the run instead: the routine's next scheduled runs come sooner. */
-const LIMIT_WAIT_MS = 12 * 60 * 60_000;
+/** A run waits for its AI's usage limit at most this many times, over at most this long since it first stopped on it. */
+const LIMIT_WAITS = 5;
+const LIMIT_WAIT_MS = 7 * 24 * 60 * 60_000;
+/** With no reset time named, a waiting run tries again this often. */
+const UNNAMED_RESET_RECHECK_MS = 60 * 60_000;
 const AFTER_RESET_MS = 60_000;
 const WEEK_MS = 7 * 24 * 60 * 60_000;
 /** startTurn's codes for a bot or thread that is busy for now. */
@@ -179,8 +183,18 @@ export function recoverRun(run: RoutineRun, failure: string, facts: RoutineFailu
   }
   const first = firstNotice(notices, run.botId, verdict.cause, now);
   const reset = verdict.resetsAt;
-  if (reset && reset > now && reset - now <= LIMIT_WAIT_MS && requeueOnce(run, "usage_limit", failure, now, reset + AFTER_RESET_MS)) {
-    return { queued: true, ...(first ? { alert: { detail: `This bot's AI reached its usage limit. This run starts again at ${when(reset + AFTER_RESET_MS)}.` } } : {}) };
+  if (verdict.cause === "usage_limit" && run.target === "bot") {
+    const since = run.limitSince ?? now;
+    const at = reset && reset > now ? reset + AFTER_RESET_MS : now + UNNAMED_RESET_RECHECK_MS;
+    if ((run.limitWaits ?? 0) < LIMIT_WAITS && at - since <= LIMIT_WAIT_MS) {
+      run.limitSince = since;
+      run.limitWaits = (run.limitWaits ?? 0) + 1;
+      run.status = "queued";
+      run.retryAt = at;
+      run.attention = `Waiting for the AI's usage limit to reset; this run starts again at ${when(at)}`;
+      delete run.error;
+      return { queued: true, ...(first ? { alert: { detail: `This bot's AI reached its usage limit. This run starts again at ${when(at)}.` } } : {}) };
+    }
   }
   const action = verdict.cause === "setup" ? failure : verdict.cause === "credits" && facts.trialCredit ? TRIAL_ACTION : OWNER_ACTION[verdict.cause];
   return { queued: false, error: verdict.cause === "signed_out" ? `${action} The AI said: “${failure}”` : failure, alert: first ? { detail: action } : null };

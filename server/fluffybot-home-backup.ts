@@ -15,6 +15,7 @@ import { createGunzip, createGzip } from "node:zlib";
 
 import { AgentboxError, type AgentboxAgent } from "./agentbox/client.ts";
 import { AgentboxV2Client, type TemplateSpec, templateSpecFromEnv } from "./agentbox/client-v2.ts";
+import { ENGINE_FOLDERS } from "./engine-homes/layout.ts";
 import { adoptLegacyLayout } from "./fluffybot-legacy-home.ts";
 import {
   HOME_BACKUP_KEY_INFO, HOME_BACKUP_MAGIC, HOME_BACKUP_PARTS_DIR, HOME_BACKUP_WRAP_INFO, LEGACY_HOME_BACKUP_ROLES, LEGACY_SANDBOX_TEMPLATES,
@@ -296,6 +297,21 @@ function backupOf(snapshot: { id: string; status: string; idc: string | null; me
   return { id: snapshot.id, at: snapshot.metadata.at || snapshot.createdAt, parts, sha256: snapshot.metadata.sha256!, idc: snapshot.idc, status: snapshot.status, wraps };
 }
 
+/** When an engine's sign-in file under `root` last changed, or 0. */
+export function loginChangedAt(root: string): number {
+  let latest = 0;
+  for (const folder of ENGINE_FOLDERS) {
+    for (const file of folder.shared) {
+      try {
+        latest = Math.max(latest, statSync(join(root, folder.home, file)).mtimeMs);
+      } catch {
+        // that engine is not signed in here
+      }
+    }
+  }
+  return latest;
+}
+
 export function createHomeBackup(options: HomeBackupOptions) {
   const { root, stateDir, log } = options;
   const now = options.now ?? Date.now;
@@ -502,7 +518,7 @@ export function createHomeBackup(options: HomeBackupOptions) {
       if ((await fileSha256(packed)) !== backup.sha256) throw new Error("the backup arrived damaged");
       await unpackHome(packed, root, secret, stateDir);
       mkdirSync(stateDir, { recursive: true, mode: 0o700 });
-      writeFileSync(stateFile, `${JSON.stringify({ restoredFrom: backup.id, at: new Date(now()).toISOString() })}\n`, { mode: 0o600 });
+      writeFileSync(stateFile, `${JSON.stringify({ restoredFrom: backup.id, backupAt: backup.at, at: new Date(now()).toISOString() })}\n`, { mode: 0o600 });
     } finally {
       if (sandboxId) await discard(api, sandboxId);
       rmSync(work, { recursive: true, force: true });
@@ -546,7 +562,8 @@ export function createHomeBackup(options: HomeBackupOptions) {
   function tick(mine: number): void {
     if (mine !== generation || running) return;
     const last = readJson<{ at?: string }>(stateFile)?.at;
-    if (last && now() - Date.parse(last) < minIntervalMs) return;
+    // An engine renews its login by replacing the old one, so a backup older than the renewal restores a dead login.
+    if (last && now() - Date.parse(last) < minIntervalMs && loginChangedAt(root) <= Date.parse(last)) return;
     running = backupNow()
       .then(async (outcome) => {
         if (outcome === "saved") return;

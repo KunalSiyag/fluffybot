@@ -1,4 +1,5 @@
 import { spawn } from "node:child_process";
+import { randomBytes } from "node:crypto";
 import { existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readlinkSync, rmSync, writeFileSync } from "node:fs";
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
@@ -6,6 +7,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
+import { relayHome } from "../shared/gmi-fluffybot.ts";
 import { createHandover, type Handover, HANDOVER_PATH, handoverOrigin } from "./fluffybot-handover.ts";
 
 const OLD = "https://old.example";
@@ -211,5 +213,72 @@ describe("fluffybot handover", () => {
     expect(handoverOrigin("http://abc.example")).toBeNull();
     expect(handoverOrigin("https://abc.example/path")).toBeNull();
     expect(handoverOrigin(undefined)).toBeNull();
+  });
+});
+
+describe("a home carried across in parts", () => {
+  const UNREACHABLE = "https://old-box.invalid";
+  const nowhere: typeof fetch = async () => { throw new TypeError("fetch failed"); };
+
+  it("arrives whole through the relay, a few megabytes a request, past a busy front door, and the old one stays stopped", async () => {
+    const big = randomBytes(9 * 1024 * 1024);
+    const before = home({ ".fluffybot/fluffybot/gmi-key": `${KEY}\n`, ".fluffybot/store.json": "{\"bots\":[\"a\"]}" });
+    writeFileSync(join(before.root, ".fluffybot", "recording.bin"), big);
+    const old = await serve({ ...before });
+    const after = home();
+    const next = await serve({ ...after, fetcher: nowhere, ...fast, giveUpAfterMs: 60_000 });
+    const adopting = next.handover.adopt(UNREACHABLE);
+    await vi.waitFor(() => expect(next.handover.status().state).toBe("adopting"));
+    expect(next.handover.status().parts).toBe(true);
+
+    const parts: number[] = [];
+    let refusedOnce = false;
+    const relay: typeof fetch = async (url, init) => {
+      if (String(url).includes("/import/part")) {
+        parts.push(Number(new URL(String(url)).searchParams.get("offset")));
+        if (parts.length === 2 && !refusedOnce) {
+          refusedOnce = true;
+          return new Response(JSON.stringify({ error: "Request Timeout" }), { status: 408 });
+        }
+      }
+      return fetch(url, init);
+    };
+    const progress: number[] = [];
+    await expect(relayHome(old.base, next.base, KEY, relay, { onProgress: (bytes) => progress.push(bytes) })).resolves.toEqual({ ok: true });
+    await expect(adopting).resolves.toBe("adopted");
+
+    expect(readFileSync(join(after.root, ".fluffybot", "recording.bin")).equals(big)).toBe(true);
+    expect(readFileSync(join(after.root, ".fluffybot/store.json"), "utf8")).toBe("{\"bots\":[\"a\"]}");
+    expect(new Set(parts).size).toBeGreaterThanOrEqual(3);
+    expect(parts[1], "the refused part was sent again from the same byte").toBe(parts[2]);
+    expect(progress.at(-1)).toBeGreaterThan(9 * 1024 * 1024);
+    expect(next.handover.status().adopted?.from).toBe(UNREACHABLE);
+    expect(existsSync(join(after.root, ".fluffybot-handover-archive"))).toBe(false);
+    expect(old.handover.status().state).toBe("moved");
+  });
+
+  it("takes a part sent again once, refuses one that skips ahead, and refuses a finish that is short", async () => {
+    const after = home();
+    const next = await serve({ ...after, fetcher: nowhere, ...fast, giveUpAfterMs: 60_000 });
+    void next.handover.adopt(UNREACHABLE);
+    await vi.waitFor(() => expect(next.handover.status().state).toBe("adopting"));
+    const put = (offset: number, body: string) => fetch(`${next.base}${HANDOVER_PATH}/import/part?offset=${offset}`, { method: "PUT", headers: { authorization: `Bearer ${KEY}` }, body });
+    expect(await (await put(0, "abcd")).json()).toEqual({ size: 4 });
+    expect(await (await put(0, "abcd")).json(), "the first part again starts over").toEqual({ size: 4 });
+    expect(await (await put(4, "efgh")).json()).toEqual({ size: 8 });
+    expect(await (await put(4, "efgh")).json(), "a part whose answer was lost").toEqual({ size: 8 });
+    const skipped = await put(20, "zz");
+    expect(skipped.status).toBe(409);
+    expect(await skipped.json()).toMatchObject({ size: 8 });
+    const short = await fetch(`${next.base}${HANDOVER_PATH}/import/finish`, { method: "POST", headers: { authorization: `Bearer ${KEY}`, "content-type": "application/json" }, body: JSON.stringify({ bytes: 12 }) });
+    expect(short.status).toBe(422);
+    expect((await fetch(`${next.base}${HANDOVER_PATH}/import/part?offset=0`, { method: "PUT", body: "x" })).status, "never without the key").toBe(401);
+  });
+
+  it("says when its home came from a backup instead", async () => {
+    const after = home();
+    const next = await serve({ ...after });
+    next.handover.noteRestored("2026-11-29T20:18:28.455Z");
+    expect(next.handover.status().restored).toEqual({ at: "2026-11-29T20:18:28.455Z" });
   });
 });

@@ -1,12 +1,12 @@
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, readlinkSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, readlinkSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { AgentboxV2Client } from "./agentbox/client-v2.ts";
 import { createFakeAgentboxV2, FAKE_V2_BASE, type FakeAgentboxV2 } from "./agentbox/fake-agentbox-v2.ts";
-import { createHomeBackup, HOME_BACKUP_FILES, homeFingerprint, packHome, unpackHome } from "./fluffybot-home-backup.ts";
+import { createHomeBackup, HOME_BACKUP_FILES, homeFingerprint, loginChangedAt, packHome, unpackHome } from "./fluffybot-home-backup.ts";
 
 const KEY = "gmi-test-key-0123456789";
 
@@ -215,6 +215,30 @@ describe("home backups in the person's GMI account", () => {
     await expect(service(source.root, source.stateDir, { register: true }).backupNow()).rejects.toThrow(/registered the computer Template fluffybot-desktop/);
     expect(fake.callsTo("POST", /^\/templates$/).map((call) => (call.body as { name: string }).name)).toEqual(["fluffybot-desktop"]);
     await expect(service(source.root, source.stateDir, { register: true }).backupNow()).rejects.toThrow(/not ready/);
+    source.db.close();
+  });
+
+  it("saves a renewed engine login at the next check instead of waiting out the five minutes", async () => {
+    const source = home();
+    const backup = service(source.root, source.stateDir, { checkEveryMs: 5 });
+    await backup.backupNow();
+    const savedAt = clock;
+    clock += 60_000;
+    writeFileSync(join(source.root, ".fluffybot", "config.json"), "{\"ordinary\":true}");
+    backup.start();
+    try {
+      await new Promise((resolve) => setTimeout(resolve, 60));
+      expect(backupSnapshots(), "an ordinary change waits for the interval").toHaveLength(1);
+      const login = join(source.root, ".claude", ".credentials.json");
+      mkdirSync(dirname(login), { recursive: true });
+      writeFileSync(login, "{\"fixture\":\"not a credential\"}");
+      utimesSync(login, new Date(savedAt + 30_000), new Date(savedAt + 30_000));
+      expect(loginChangedAt(source.root)).toBe(savedAt + 30_000);
+      await vi.waitFor(() => expect(backupSnapshots()).toHaveLength(2));
+    } finally {
+      await backup.stop();
+      await backup.settled();
+    }
     source.db.close();
   });
 

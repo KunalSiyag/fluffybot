@@ -15,8 +15,8 @@ export const GMI_KEY_PATTERN = /^[\x21-\x7e]{8,256}$/;
 /** An Expo account name as Expo CLI writes it into the manifest Expo Go loads. */
 export const EXPO_USERNAME_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/;
 export const FLUFFYBOT_RELEASE = {
-    title: "fluffybot-app-12",
-    image: "docker.io/kunalsiyag1/fluffybot:app-12",
+    title: "fluffybot-app-14",
+    image: "docker.io/kunalsiyag1/fluffybot:app-14",
     idc: "us-central-iowa1",
     instanceType: "gmi.container.intel.x4660.large",
     env: {
@@ -436,37 +436,136 @@ export async function handoverCandidates(key, options = {}) {
 export async function handoverSources(key, options = {}) {
     return (await handoverCandidates(key, options)).boxes.filter((box) => box.verdict === "yes").map((box) => box.origin);
 }
+/** One part of a home carried across in parts: a few seconds of upload, far inside the platform's request limits. */
+const RELAY_PART_BYTES = 4 * 1024 * 1024;
+/** The old FluffyBot's home stops arriving for this long: the carry is given up. */
+const RELAY_IDLE_MS = 2 * 60_000;
+const RELAY_PART_TRIES = 4;
 /**
  * Carries the home of the FluffyBot at `from` to the one at `to`, which waits for it, through the caller: for when the
- * new one cannot reach the old one itself. The old one is told where its home went, or to run again when it did not arrive.
+ * new one cannot reach the old one itself. A new one that takes parts gets the home a few megabytes a request, so no
+ * single request runs long enough for the platform's front door to cut it off. The old one is told where its home
+ * went, or to run again when it did not arrive.
  */
-export async function relayHome(from, to, key, fetcher = fetch) {
+export async function relayHome(from, to, key, fetcher = fetch, options = {}) {
     const auth = { authorization: `Bearer ${key.trim()}` };
     const [source, target] = await Promise.all([handoverStatus(from, fetcher), handoverStatus(to, fetcher)]);
     if (!source)
         return { ok: false, error: "the old FluffyBot does not answer about its home" };
     if (!target || target.status.state !== "adopting")
         return { ok: false, error: `the new FluffyBot is not waiting for a home${target ? ` (it is ${text(target.status.state)})` : ""}` };
-    const exported = await fetcher(`${from}${source.path}/export`, { method: "POST", headers: auth }).catch(() => null);
-    if (!exported?.ok || !exported.body || !HANDOVER_ARCHIVE_HEADERS.some((name) => exported.headers.get(name) === "1")) {
-        await exported?.body?.cancel().catch(() => undefined);
-        return { ok: false, error: `the old FluffyBot did not send its home (${exported ? exported.status : "no answer"})` };
+    const idle = new AbortController();
+    let watchdog = setTimeout(() => idle.abort(), RELAY_IDLE_MS);
+    const alive = () => {
+        clearTimeout(watchdog);
+        watchdog = setTimeout(() => idle.abort(), RELAY_IDLE_MS);
+    };
+    const cancelOld = () => fetcher(`${from}${source.path}/cancel`, { method: "POST", headers: auth, signal: AbortSignal.timeout(20_000) }).catch(() => undefined);
+    try {
+        const exported = await fetcher(`${from}${source.path}/export`, { method: "POST", headers: auth, signal: idle.signal }).catch(() => null);
+        if (!exported?.ok || !exported.body || !HANDOVER_ARCHIVE_HEADERS.some((name) => exported.headers.get(name) === "1")) {
+            await exported?.body?.cancel().catch(() => undefined);
+            return { ok: false, error: `the old FluffyBot did not send its home (${exported ? exported.status : "no answer"})` };
+        }
+        const carried = target.status.parts === true
+            ? await carryInParts(exported.body, `${to}${target.path}`, auth, fetcher, alive, idle.signal, options.onProgress)
+            : await carryWhole(exported.body, `${to}${target.path}`, auth, fetcher, idle.signal);
+        if (!carried.ok) {
+            await cancelOld();
+            return carried;
+        }
     }
-    const imported = await fetcher(`${to}${target.path}/import`, {
-        method: "PUT",
-        headers: { ...auth, "content-type": "application/gzip" },
-        body: exported.body,
-        duplex: "half",
-    }).catch(() => null);
-    const said = imported ? text((await imported.json().catch(() => null))?.error) : "";
-    if (!imported?.ok) {
-        await fetcher(`${from}${source.path}/cancel`, { method: "POST", headers: auth }).catch(() => undefined);
-        return { ok: false, error: `the new FluffyBot did not take the home (${imported ? `${imported.status}${said ? `: ${said}` : ""}` : "no answer"})` };
+    catch (cause) {
+        await cancelOld();
+        return { ok: false, error: idle.signal.aborted ? "the home stopped arriving from the old FluffyBot" : `the home could not be carried across (${cause instanceof Error ? cause.message : String(cause)})` };
+    }
+    finally {
+        clearTimeout(watchdog);
     }
     await fetcher(`${from}${source.path}/done`, {
         method: "POST",
         headers: { ...auth, "content-type": "application/json" },
         body: JSON.stringify({ to }),
+        signal: AbortSignal.timeout(20_000),
     }).catch(() => undefined);
     return { ok: true };
+}
+/** "408" or "422: the archive is incomplete", reading the answer's body once. */
+const answered = async (response) => {
+    if (!response)
+        return "no answer";
+    const why = text((await response.json().catch(() => null))?.error);
+    return `${response.status}${why ? `: ${why}` : ""}`;
+};
+/** The whole archive in one request, for a new FluffyBot from before parts. */
+async function carryWhole(body, target, auth, fetcher, signal) {
+    const imported = await fetcher(`${target}/import`, {
+        method: "PUT", headers: { ...auth, "content-type": "application/gzip" }, body, duplex: "half", signal,
+    }).catch(() => null);
+    if (imported?.ok)
+        return { ok: true };
+    return { ok: false, error: `the new FluffyBot did not take the home (${await answered(imported)})` };
+}
+async function carryInParts(body, target, auth, fetcher, alive, signal, onProgress) {
+    const reader = body.getReader();
+    let sent = 0;
+    let pending = [];
+    let pendingBytes = 0;
+    const flush = async () => {
+        if (!pendingBytes)
+            return { ok: true };
+        const part = new Uint8Array(pendingBytes);
+        let at = 0;
+        for (const piece of pending) {
+            part.set(piece, at);
+            at += piece.length;
+        }
+        pending = [];
+        pendingBytes = 0;
+        let last = "no answer";
+        for (let attempt = 1; attempt <= RELAY_PART_TRIES; attempt++) {
+            alive();
+            const answer = await fetcher(`${target}/import/part?offset=${sent}`, {
+                method: "PUT", headers: { ...auth, "content-type": "application/octet-stream" }, body: part,
+                signal: AbortSignal.any([signal, AbortSignal.timeout(2 * 60_000)]),
+            }).catch(() => null);
+            if (answer?.ok) {
+                sent += part.length;
+                alive();
+                onProgress?.(sent);
+                return { ok: true };
+            }
+            last = await answered(answer);
+            // Only a busy front door or a dropped connection is worth another try; a refusal is final.
+            if (answer && answer.status !== 408 && answer.status !== 429 && answer.status < 500)
+                break;
+            await new Promise((resolve) => setTimeout(resolve, 2_000 * attempt));
+        }
+        return { ok: false, error: `the new FluffyBot did not take part of the home at byte ${sent} (${last})` };
+    };
+    for (;;) {
+        const { done, value } = await reader.read();
+        if (done)
+            break;
+        alive();
+        pending.push(value);
+        pendingBytes += value.length;
+        if (pendingBytes >= RELAY_PART_BYTES) {
+            const flushed = await flush();
+            if (!flushed.ok) {
+                await reader.cancel().catch(() => undefined);
+                return flushed;
+            }
+        }
+    }
+    const flushed = await flush();
+    if (!flushed.ok)
+        return flushed;
+    const finished = await fetcher(`${target}/import/finish`, {
+        method: "POST", headers: { ...auth, "content-type": "application/json" }, body: JSON.stringify({ bytes: sent }),
+        signal: AbortSignal.timeout(10 * 60_000),
+    }).catch(() => null);
+    if (finished?.ok)
+        return { ok: true };
+    return { ok: false, error: `the new FluffyBot could not put the home in place (${await answered(finished)})` };
 }

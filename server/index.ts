@@ -3,12 +3,13 @@ import "./legacy-env.ts";
 import { BOOT_CLOUD_SECRETS } from "./cloud-secrets-boot.ts";
 import { AsyncLocalStorage } from "node:async_hooks";
 import { createHash, randomBytes, randomUUID, timingSafeEqual } from "node:crypto";
-import { existsSync, realpathSync, rmSync } from "node:fs";
-import { homedir } from "node:os";
+import { existsSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { homedir, tmpdir } from "node:os";
 import { rm as removeDirectory } from "node:fs/promises";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import { ToolResults, TOOL_RESULT_MAX_CHARS } from "./tool-results.ts";
-import { join } from "node:path";
+import { join, posix } from "node:path";
+import { FILE_MAX_BYTES } from "../shared/upload-limits.ts";
 import { authorizeExternalRuntime, externalRuntimeIsActive, type ExternalRuntimeGrant } from "./external-runtime.ts";
 import { z } from "zod";
 import { selectReplay, replayToolCalls, DEFAULT_REBUILD_BYTES, MAX_SUMMARY_BYTES } from "./context-rebuild.ts";
@@ -90,7 +91,7 @@ import { createPersonStop } from "./host/person-stop.ts"; import type { DirectSe
 import { finishedWithoutSummaryLine, ROOM_SUMMARY_REASK, roomTurnNarrationIds, roomTurnReply } from "./room-reply.ts";
 import { pickComputer } from "./computer-selection.ts";
 import * as boat from "./boat.ts"; import { keyHint, keyStatus, nestedKeyStatus, withoutKeyHints } from "./key-hint.ts";
-import { cloudComputerRpc } from "./cloud-computer-tools.ts";
+import { CALLS_SAFE_AFTER_WAKE, cloudComputerRpc, cloudJobsRunning } from "./cloud-computer-tools.ts";
 import { desktopModeRequested } from "./desktop-tools.ts";
 import { chartRenderer, compileChart, dataEngine, validateVegaLite } from "./data/deps.ts";
 import { BUILT_IN_DATA_SYSTEM_PROMPT } from "./data/instructions.ts";
@@ -196,6 +197,8 @@ import type { PriceList } from "./prices.ts";
 import type { RequestAuth } from "./request-auth.ts";
 import { adminAuditPlan, type AuditPlan } from "./admin-audit-plan.ts";
 import { onKeyRejectionChange } from "./key-rejections.ts";
+import { onModelListChanged } from "./model-list-events.ts";
+import { createLimitResume, limitResumeEnabled } from "./limit-resume.ts";
 import { assertWithinBudget, noteSpend, spendAlertText, spendState, takeSpendAlert } from "./spend.ts";
 import { fleetAvailable, fleetSocketPath } from "./fleet-client.ts";
 import { HOSTED_CONTRACT_HEADER, HOSTED_CONTRACT_METADATA, HOSTED_CONTRACT_VERSION } from "./hosted-contract.ts";
@@ -1569,6 +1572,7 @@ const managedPolicy = new ManagedDesktopPolicy({ onChange: () => {
   resyncOpenCodeProviderKeys();
 } });
 onKeyRejectionChange(() => { registry.forgetSnapshots(); broadcast({ kind: "config", ...configStatus() }); });
+onModelListChanged(() => broadcast({ kind: "config", ...configStatus() }));
 function computerPlaceRefusal(kind: ComputerKind): { message: string; code: "cloud_home" | "managed_policy" } | undefined {
   const cloudHome = CLOUD_HOME ? cloudHomePlaceRefusal(kind === "thisComputer" ? "local" : kind === "localVm" ? "vm" : "cloud") : undefined;
   if (cloudHome) return { message: cloudHome, code: "cloud_home" };
@@ -2447,7 +2451,7 @@ function cancelDirectTurnDispatch(botId: string, expectedThreadId?: string): Dir
 const {
   browserRuntime, browserLive, usedBrowserSessions, browserSweep, temporaryBrowserSessions,
   currentBrowserSession, forgetTemporaryBrowser, myChromeAvailable, usesMyChrome, lentChromeSummary, browserSessionSpec, browserIntegration,
-  browserReady, currentBrowserSpec, loginInput, browserSystemPrompt, closeBrowser, browserEngineSwitched, eraseDeletedBrowser, engineSummary, browserSessionsOf, signedInSitesTarget, uploadPaths, eraseAudienceBrowsers,
+  browserReady, currentBrowserSpec, loginInput, browserSystemPrompt, closeBrowser, browserEngineSwitched, eraseDeletedBrowser, engineSummary, browserSessionsOf, signedInSitesTarget, uploadPaths, browserDownloadsFolder, eraseAudienceBrowsers,
 } = createBrowserHost({ cfg, store: () => store, turnResources, activeInternalGenerationByThread, mintInternalCapability, DESKTOP_MANAGED, CLOUD_HOME, PORT, engineMemory, audienceOf: teamHost.browserAudience, ...(CLOUD_TEAM ? { browserBox: (fd: number, ro: readonly string[]) => botBox.browserBox(fd, ro) } : {}), lendRefusal: (turn) => cloudLendingRefusal({ botId: store.botByThread(turn.threadId)?.id ?? "", threadId: turn.threadId, generation: turn.generation }), device: () => deviceLinks.route(CLOUD_HOME_LENDER) ?? sharedComputers.internetAway(CLOUD_HOME_LENDER) ?? { unshared: true as const }, lentChrome: CLOUD_PERSONAL ? { route: () => deviceLinks.chromeRoute(CLOUD_HOME_LENDER), lender: () => sharedComputers.chromeLender(CLOUD_HOME_LENDER) } : undefined });
 
 const dataSheets = new DataSheetRegistry({
@@ -5779,11 +5783,14 @@ function botComputerControlKey(bot: BotRecord): string {
 }
 
 /** Waits here up to COMPUTER_CALL_WAIT_MS; a call that waited through a person's hold, or whose turn ended, is never performed. */
-async function computerCallGate(internalCapability: InternalCapability, signal?: AbortSignal, call?: ReturnType<typeof yourComputerCallFrom>): Promise<ControlState> {
+async function computerCallGate(internalCapability: InternalCapability, signal?: AbortSignal, call?: ReturnType<typeof yourComputerCallFrom>,
+  safeAfterWake = false): Promise<ControlState> {
   const { botId, threadId, generation } = internalCapability;
   const askedAt = Date.now();
   const deadline = askedAt + COMPUTER_CALL_WAIT_MS;
   let personHeld = false;
+  // A call that only waited for the computer it woke acts on a screen nobody else touched meanwhile.
+  let wokeIt = false;
   for (;;) {
     const snapshot = botComputerControlSnapshot(botId, internalCapability.teamComputerId);
     const helpOpen = snapshot.helpReason !== null;
@@ -5803,6 +5810,7 @@ async function computerCallGate(internalCapability: InternalCapability, signal?:
       };
     } else if (lazyClaim?.lazy && !lazyClaim.claimed) {
       startAutoVmClaim(autoVmClaims, threadId, generation, call);
+      wokeIt = true;
       if (lazyClaim.begin && Date.now() < deadline && !signal?.aborted) {
         await settledWithin(lazyClaim.begin, deadline - Date.now(), signal);
         if (lazyClaim.claimed || lazyClaim.failed) continue;
@@ -5819,7 +5827,7 @@ async function computerCallGate(internalCapability: InternalCapability, signal?:
       } else if (personHeld) {
         return { held: true, helpOpen, blockedReason: CONTROL_HANDED_BACK };
       } else {
-        return Date.now() - askedAt > COMPUTER_CALL_ACT_WITHIN_MS ? { held: true, helpOpen, blockedReason: CONTROL_WAITED } : { held: false, helpOpen };
+        return Date.now() - askedAt > COMPUTER_CALL_ACT_WITHIN_MS && !(wokeIt && safeAfterWake) ? { held: true, helpOpen, blockedReason: CONTROL_WAITED } : { held: false, helpOpen };
       }
     }
     if (Date.now() >= deadline || signal?.aborted || !internalCapabilityIsActive(internalCapability)) return held;
@@ -6045,7 +6053,10 @@ function managedBoatOwners(): boat.ManagedBoatOwner[] {
       activeGroupTurnForBot(bot.id) !== null ||
       Boolean(routines?.activeRunForBot(bot.id)) ||
       activeVpsThreads.has(bot.id) ||
-      computerControl.snapshot(bot.id).held,
+      cloudJobsRunning(bot.id) ||
+      computerControl.snapshot(bot.id).held ||
+      // A person asked to sign in on it: it must still be on when they open it.
+      computerControl.snapshot(bot.id).helpReason !== null,
   })), ...teamComputers.list().map(computer => ({
     botId: teamComputerOwner(computer.id), name: computer.name, inUse: teamComputerInUse(computer),
   }))];
@@ -6243,6 +6254,36 @@ function continueComputerSelection(threadId: string, generation: string | undefi
 
 /** An interrupt or steer must reach the engine actually running, whatever the bot's settings say now. */
 const runningTurnEngines = new Map<string, NonNullable<ReturnType<typeof registry.get>>>();
+/** A file on the turn's cloud computer, copied here through a private folder that is removed again, then saved like any
+ * file of the bot's own. */
+async function attachmentFromComputer(boxId: string, path: string, name: string | undefined, notThere: unknown) {
+  const bytes = await boat.readComputerFile(cfg, boxId, path, FILE_MAX_BYTES);
+  if (!bytes) throw notThere;
+  const staging = mkdtempSync(join(tmpdir(), "fluffybot-computer-file-"));
+  try {
+    const fileName = posix.basename(path) || "file";
+    const staged = join(staging, fileName);
+    writeFileSync(staged, bytes, { mode: 0o600 });
+    return await saveBotAttachment({ path: staged, name: name ?? fileName, roots: [staging] });
+  } finally {
+    rmSync(staging, { recursive: true, force: true });
+  }
+}
+
+/** The model a turn moved to because its own was gone, kept for the conversation's later turns once the turn ends well. */
+const recoveredModels = new Map<string, ModelSelection>();
+
+function keepRecoveredModel(botId: string, threadId: string, recovered: ModelSelection): void {
+  const current = botForThread(botId, threadId);
+  if (!current || current.modelSelection.instanceId !== recovered.instanceId || current.modelSelection.model === recovered.model) return;
+  const checked = checkedTaskModelSwitch(current, recovered, false, false, true);
+  if (!checked.ok) return;
+  try {
+    store.switchTaskModel(botId, threadId, checked.selection, false, false);
+  } catch (error) {
+    console.warn(`could not keep ${recovered.model} for ${threadId}: ${error instanceof Error ? error.message : String(error)}`);
+  }
+}
 function runningTurnInstance(bot: BotRecord | null | undefined, threadId: string): ReturnType<typeof registry.get> {
   return runningTurnEngines.get(threadId) ?? (bot ? registry.get(bot.modelSelection.instanceId) : null);
 }
@@ -6784,6 +6825,7 @@ bus.subscribe((event: RuntimeEvent) => {
       break;
     case "runtime.notice":
       pushMessage({ role: "bot", kind: "activity", tool: { name: `notice: ${event.message.slice(0, 240)}`, ok: true, ...(event.recovery ? { recovery: event.recovery } : {}) } });
+      if (bot && !routineRun && event.recovery?.kind === "model" && event.recovery.keep) recoveredModels.set(event.threadId, event.recovery.keep);
       break;
     case "runtime.error":
       // A turn the person stopped ends quietly, whatever error the stop cut it short with.
@@ -6806,6 +6848,10 @@ bus.subscribe((event: RuntimeEvent) => {
       break;
     case "turn.completed": {
       askCards.settleWaitingOnPersonChips(event.threadId);
+      const recovered = recoveredModels.get(event.threadId);
+      recoveredModels.delete(event.threadId);
+      // Once this turn has settled: a thread still marked working refuses a model change.
+      if (recovered && bot && event.ok) setImmediate(() => keepRecoveredModel(bot.id, event.threadId, recovered));
       const internal = isInternalTurn(event.threadId);
       clearInternalTurn(event.threadId);
       const reviewAnswer = reviewAnswerThreads.delete(event.threadId);
@@ -6883,7 +6929,10 @@ bus.subscribe((event: RuntimeEvent) => {
       const held = facts.limit ?? (signedOutStop(facts.stopReason, failureDetail) ? "signed-out" as const : undefined); // a limit or a sign-out: one incident a stretch, the person told by its own notice
       const fileIncident = () => { if (broken && (!held || limitTakeover.firstIncident(broken.id, broken.modelSelection, held, facts.limitResetsAt))) reportIncident({ kind: "failed", bot: broken, threadId: event.threadId, detail: failureDetail, facts, notified: Boolean(held) }); };
       if (failed && bot) void quotaSwitch.turnFailed(bot, event, internal);
-      else if (bot && event.ok) quotaSwitch.turnSucceeded(bot, event.threadId);
+      else if (bot && event.ok) {
+        quotaSwitch.turnSucceeded(bot, event.threadId);
+        if (!routineRun) limitResume.cancel(bot.id, event.threadId);
+      }
       const question = bot && event.ok && !stopped && completedTurnId && !routineRun && chiefEscalationsEnabled(cfg) ? needsInputQuestion(store.activePath(event.threadId)
         .findLast((message) => message.role === "bot" && message.kind === "text" && message.turnId === completedTurnId)?.text ?? "") : undefined;
       if (bot && question !== undefined) reportEscalation({ kind: "needs-input", bot, threadId: event.threadId, gate: NEEDS_INPUT_GATE, reason: question, alreadyNotified: false });
@@ -8604,6 +8653,7 @@ async function beginTurn(
         approvalModeNow: () => liveApprovalMode(bot, threadId, commsDepth > 0),
         toolScope,
         ...(guestConfined ? { guestConfined: true, confinedWhy: confinedWhy(threadId) } : {}),
+        ...(mountedComputer === "cloud" ? { hostShellOff: true } : {}),
         model,
         effort,
         variant,
@@ -8792,6 +8842,9 @@ async function beginTurn(
       });
       const personTurn = opts?.automationSource === undefined && !opts?.commsDepth && !opts?.cardContinuation, told = personTurn && takeoverScope === "signed-out" ? limitTakeover.tell(bot, bot.modelSelection, { scope: "signed-out" }) : null; // a limit or a sign-out is heard once a stretch, not once a turn
       if (told) store.appendMessage(threadId, { role: "bot", kind: "activity", tool: { name: `notice: ${told}`, ok: true, setup: true } });
+      if (personTurn && e instanceof TurnUsageLimitRefusedError && e.scope === "engine") {
+        limitResume.schedule({ botId: bot.id, threadId, engine: instanceId, ...(e.resetsAt ? { resetsAt: e.resetsAt } : {}) });
+      }
       if (personTurn && (!takeoverScope || limitTakeover.firstIncident(bot.id, bot.modelSelection, takeoverScope, e instanceof TurnUsageLimitRefusedError ? e.resetsAt : undefined))) {
         if (!told) notify(
           buildNotification("turn-failed", bot, threadId, redactSecretsInText(message), { avatarUrl: bot.avatarUrl }),
@@ -9806,7 +9859,15 @@ const approvalBus: ApprovalBus = { store, broadcast, notify, autoApply: fullAcce
   onPeerApprovalPending: (from, target, action, sourceThreadId, message) => void reportEscalation({
     kind: "peer-approval", bot: from, threadId: sourceThreadId, gate: peerApprovalGate(action, target.name), reason: message, alreadyNotified: true }) };
 
-const { quotaSwitch, harnessCardOutcome } = createQuotaSwitchHost({ store, coordinator, registry, turnStops, approvalBus, hostedModels, providerConfigs, policyModelRefusal, checkedTaskModelSwitch, threadBusy, directRequestOwners, startOrQueueDirectMessage, takeover: limitTakeover, ownCards: (requestId, behavior) => computerAsks?.asks.answer(requestId, behavior) ?? false });
+const limitResume = createLimitResume({
+  routines: { listRoutines: () => routines?.listRoutines() ?? [], create: (input, request) => routines!.create(input, request), remove: (id) => routines?.remove(id) ?? false },
+  threadTitle: (botId, threadId) => store.taskByThread(botId, threadId) ? (store.taskByThread(botId, threadId)?.title?.trim() || "this conversation") : null,
+  engineName, botName: (botId) => store.bot(botId)?.name ?? "The bot",
+  allowed: (botId) => limitResumeEnabled() && Boolean(routines) && store.bot(botId)?.resumeAfterLimit !== false,
+  say: (threadId, text) => store.appendMessage(threadId, { role: "bot", kind: "activity", tool: { name: `notice: ${text}`, ok: true } }),
+});
+const { quotaSwitch, harnessCardOutcome } = createQuotaSwitchHost({ store, coordinator, registry, turnStops, approvalBus, hostedModels, providerConfigs, policyModelRefusal, checkedTaskModelSwitch, threadBusy, directRequestOwners, startOrQueueDirectMessage, takeover: limitTakeover,
+  waitForReset: (bot, threadId, from, facts) => { limitResume.schedule({ botId: bot.id, threadId, engine: from.instanceId, ...facts }); }, ownCards: (requestId, behavior) => computerAsks?.asks.answer(requestId, behavior) ?? false });
 
 // Peer approvals live only in memory: settle every peer card still open on disk, or it locks the composer forever.
 {
@@ -10553,6 +10614,7 @@ async function runClaimedGroupMemberTurn(
         approvalMode: turnApprovalMode,
         toolScope: roomToolScope,
         ...(roomGuestConfined ? { guestConfined: true, confinedWhy: confinedWhy(threadId) } : {}),
+        ...((roomTeamComputer ? "cloud" : roomVmTarget ? "vm" : surfaceOfComputerKind(roomComputerKind)) === "cloud" ? { hostShellOff: true } : {}),
         system: roomSystem.text,
         systemStable: roomSystem.stable,
         systemVolatile: roomSystem.volatile,
@@ -13412,9 +13474,10 @@ const handleRequest = async (req: IncomingMessage, res: ServerResponse) => {
         return json(res, 200, { result: await cloudComputerRpc(body, {
           cfg, signal: abort.signal,
           boxId: () => internalCapability.boxId ?? claimedBoatId(internalCapability),
-          gate: () => computerCallGate(internalCapability, abort.signal),
+          gate: (name) => computerCallGate(internalCapability, abort.signal, undefined, CALLS_SAFE_AFTER_WAKE.has(name ?? "")),
           assertActive: requireActiveInternalCapability,
           desktopMode: () => desktopModeRequested(store.activePath(internalCapability.threadId)),
+          owner: internalCapability.botId,
         }) });
       }
       // DuckDB runs here on the bot's own database; the agent process holds only the turn's capability.
@@ -13516,19 +13579,28 @@ const handleRequest = async (req: IncomingMessage, res: ServerResponse) => {
         const requestedName = typeof body.name === "string" ? body.name : undefined;
         try {
           const vm = await attachmentVmForTurn(internalCapability);
+          // What the bot's own built-in browser downloaded: never another bot's, whose folder is named for its own profile.
+          const downloads = browserDownloadsFolder(from.id, from.browserProfile, teamHost.browserAudience(threadId));
           const outcome = await attachForTurn(internalCapability, MAX_ATTACHED_FILES_PER_TURN, {
-            save: () => {
-              return saveBotAttachment({
-                path: requestedPath,
-                name: requestedName,
-                // The attachment store is not a source: only the bot's own files are.
-                roots: messageFileRootsForThread(from.id, threadId).filter((root) => root !== ATTACHMENTS_DIR),
-                ...(vm ? { guest: { root: VM_WORKSPACE_GUEST, host: vm.workspaceDir } } : {}),
-                // Saved outside those folders this turn, never from the data dir, which holds every bot's memory and the app's state.
-                ...(internalCapability.deliversSavedFiles && internalCapability.turnStartedAt !== undefined
-                  ? { savedThisTurn: { since: internalCapability.turnStartedAt, refuse: [DATA_DIR] } }
-                  : {}),
-              });
+            save: async () => {
+              try {
+                return await saveBotAttachment({
+                  path: requestedPath,
+                  name: requestedName,
+                  // The attachment store is not a source: only the bot's own files are.
+                  roots: [...messageFileRootsForThread(from.id, threadId).filter((root) => root !== ATTACHMENTS_DIR), ...(downloads ? [downloads] : [])],
+                  ...(vm ? { guest: { root: VM_WORKSPACE_GUEST, host: vm.workspaceDir } } : {}),
+                  // Saved outside those folders this turn, never from the data dir, which holds every bot's memory and the app's state.
+                  ...(internalCapability.deliversSavedFiles && internalCapability.turnStartedAt !== undefined
+                    ? { savedThisTurn: { since: internalCapability.turnStartedAt, refuse: [DATA_DIR] } }
+                    : {}),
+                });
+              } catch (error) {
+                const boxId = internalCapability.boxId === undefined ? null : internalCapability.boxId ?? claimedBoatId(internalCapability);
+                const missing = (error as { status?: unknown }).status === 404 || (error as { code?: unknown }).code === "outside_workspace";
+                if (!boxId || !missing || !requestedPath.startsWith("/")) throw error;
+                return await attachmentFromComputer(boxId, requestedPath, requestedName, error);
+              }
             },
             stillLive: () => internalCapabilityIsActive({ ...internalCapability, ...(vm ? { localVmTarget: vm } : {}) }) &&
               connectorThread(from.id, threadId) !== null,

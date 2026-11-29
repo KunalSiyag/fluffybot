@@ -392,14 +392,15 @@ describe("an unattended run only its owner can fix", () => {
     expect(h.failed[1]!.alert).toEqual({ detail: "The trial Claude credit can't run this. Sign in with your own Claude or ChatGPT account, or add an API key." });
   });
 
-  it("waits out a usage limit that resets within twelve hours, once, and says so once", async () => {
+  it("waits out a usage limit each time it stops on one, apart from its one retry, and says so once", async () => {
     const h = harness();
     const resetsAt = START + 2 * 3_600_000;
     const limit = "This Claude account has reached its 5-hour limit, which resets soon. Until then, switch this bot to another AI or Claude account.";
     const run = await h.start(h.routine().id);
     h.fail("thread-1", limit, { stopReason: "quota", limitResetsAt: resetsAt });
-    expect(h.run(run.id)).toMatchObject({ status: "queued", retried: "usage_limit", retryAt: resetsAt + MINUTE, threadId: "thread-1",
+    expect(h.run(run.id)).toMatchObject({ status: "queued", limitWaits: 1, retryAt: resetsAt + MINUTE, threadId: "thread-1",
       attention: expect.stringMatching(/^Waiting for the AI's usage limit to reset; this run starts again at /) });
+    expect(h.run(run.id).retried, "its one retry for other causes is still unused").toBeUndefined();
     expect(h.failed).toEqual([]);
     expect(h.deferred).toEqual([expect.objectContaining({ alert: { detail: expect.stringMatching(/^This bot's AI reached its usage limit\. This run starts again at .+\.$/) } })]);
     expect(h.manager.wakeHold()).toEqual({ hold: false });
@@ -411,22 +412,22 @@ describe("an unattended run only its owner can fix", () => {
     expect(h.started.map((turn) => turn.threadId)).toEqual(["thread-1", "thread-1"]);
     expect(h.started[1]!.prompt).toContain(retryNote("usage_limit"));
     h.fail("thread-1", limit, { stopReason: "quota", limitResetsAt: START + 5 * 3_600_000 });
-    expect(h.run(run.id)).toMatchObject({ status: "failed", error: limit });
-    expect(h.failed[0]!.alert).toBeNull();
-    expect(h.deferred).toHaveLength(1);
+    expect(h.run(run.id)).toMatchObject({ status: "queued", limitWaits: 2, retryAt: START + 5 * 3_600_000 + MINUTE });
+    expect(h.failed).toEqual([]);
+    expect(h.deferred, "the owner heard it once").toHaveLength(1);
   });
 
-  it("fails a usage limit with no reset time, or one too far off, and tells the owner", async () => {
+  it("tries again each hour for a limit that names no reset, and fails one that resets more than a week away", async () => {
     const h = harness();
     const run = await h.start(h.routine("maus-1").id);
     h.fail("thread-1", "You've hit your weekly limit · resets Oct 12 at 2:30pm (Asia/Calcutta)", { stopReason: "quota" });
-    expect(h.run(run.id).status).toBe("failed");
+    expect(h.run(run.id)).toMatchObject({ status: "queued", limitWaits: 1, retryAt: START + 3_600_000 });
     const far = await h.start(h.routine("maus-2").id);
-    h.fail(far.threadId!, "This Claude account has reached its weekly limit.", { stopReason: "quota", limitResetsAt: START + 13 * 3_600_000 });
+    h.fail(far.threadId!, "This Claude account has reached its weekly limit.", { stopReason: "quota", limitResetsAt: START + 8 * 24 * 3_600_000 });
     expect(h.run(far.id).status).toBe("failed");
     const action = "This bot's AI reached its usage limit. Its routines work again once it resets, or choose another AI for this bot now.";
-    expect(h.failed.map(({ alert }) => alert)).toEqual([{ detail: action }, { detail: action }]);
-    expect(h.deferred).toEqual([]);
+    expect(h.failed.map(({ alert }) => alert)).toEqual([{ detail: action }]);
+    expect(h.deferred).toHaveLength(1);
   });
 });
 

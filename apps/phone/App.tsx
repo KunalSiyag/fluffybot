@@ -19,6 +19,7 @@ import { RoutinesScreen } from "./src/screens/bot/RoutinesScreen";
 import { BotScreen } from "./src/screens/BotScreen";
 import { ChatScreen } from "./src/screens/ChatScreen";
 import { ComputerScreen } from "./src/screens/ComputerScreen";
+import { BrowserScreen } from "./src/screens/BrowserScreen";
 import { ConnectScreen } from "./src/screens/ConnectScreen";
 import { GroupChatScreen } from "./src/screens/GroupChatScreen";
 import { GroupScreen } from "./src/screens/GroupScreen";
@@ -64,6 +65,7 @@ export default function App() {
                 <Stack.Screen name="Chat" component={ChatScreen} />
                 <Stack.Screen name="Bot" component={BotScreen} />
                 <Stack.Screen name="Computer" component={ComputerScreen} />
+                <Stack.Screen name="Browser" component={BrowserScreen} />
                 <Stack.Screen name="Library" component={LibraryScreen} />
                 <Stack.Screen name="Routines" component={RoutinesScreen} />
                 <Stack.Screen name="Permissions" component={PermissionsScreen} />

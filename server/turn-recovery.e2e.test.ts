@@ -89,6 +89,10 @@ it("a bot turn recovers by itself through the real harness: a retired model, a r
     const notice = (await raw(threadId)).find((message) => message.tool?.recovery?.kind === "model");
     expect(notice?.tool).toMatchObject({ ok: true, recovery: { keep: { instanceId: "openaiCompat", model: "acme/current" } } });
     expect(notice.tool.name).not.toContain("synthetic");
+    // The conversation keeps the model that worked: its next turn goes straight there, before anyone presses Keep.
+    await control(["send", "--bot", bot.id, "--task", threadId, "--text", "And once more."]);
+    expect((await control(["wait", "--bot", bot.id, "--task", threadId, "--timeout", "20"])).status).toBe("settled");
+    expect(primary.requests.map((request) => request.model)).toEqual(["acme/retired", "acme/current", "acme/current"]);
     const saved = (await api("GET", "/api/bots")).bots.find((entry: any) => entry.id === bot.id);
     expect(saved.modelSelection.model).toBe("acme/retired");
     await api("PATCH", `/api/bots/${bot.id}/tasks/${threadId}`, { modelSelection: notice.tool.recovery.keep, updateBotDefault: true, requireAvailableModel: true });

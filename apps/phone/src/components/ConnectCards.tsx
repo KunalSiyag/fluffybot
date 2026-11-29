@@ -226,6 +226,7 @@ export function SignInRequestCard({ session, botId, threadId, message }: CardPro
   if (card.stopped) return <Settled icon="close-circle-outline" text={`${card.site} · stopped`} />;
 
   const onComputer = card.place === "cloud";
+  const inBrowser = card.place === "browser";
   const answer = (choice: "done" | "cancel") => void run(choice, () => answerSignIn(session, botId, message.id, threadId, choice));
   const shownError = error || card.error || "";
 
@@ -235,12 +236,15 @@ export function SignInRequestCard({ session, botId, threadId, message }: CardPro
       <Text style={styles.muted}>
         {onComputer
           ? "The page is open on the bot's computer. Take control there, sign in, give control back, then tap Done."
-          : "Sign in where the bot is working, then tap Done."}
+          : inBrowser
+            ? "The page is open in the bot's browser. Open it, take control, sign in, hand it back, then tap Done."
+            : "Sign in where the bot is working, then tap Done."}
       </Text>
       {!!shownError && <Text style={styles.error}>{shownError}</Text>}
       <View style={cardStyles.actions}>
         {onComputer && <Action label="Open computer" primary onPress={() => navigation.navigate("Computer", { botId })} />}
-        <Action label="Done" primary={!onComputer} busy={busy === "done"} onPress={() => answer("done")} />
+        {inBrowser && <Action label="Open browser" primary onPress={() => navigation.navigate("Browser", { botId, threadId })} />}
+        <Action label="Done" primary={!onComputer && !inBrowser} busy={busy === "done"} onPress={() => answer("done")} />
         <Action label="Cancel" busy={busy === "cancel"} onPress={() => answer("cancel")} />
       </View>
     </Card>

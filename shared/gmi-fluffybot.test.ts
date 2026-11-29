@@ -134,7 +134,7 @@ describe("ensureFluffyBot", () => {
     expect(isOwnTask({ deployment: "", name: "dotbox" })).toBe(true);
     expect(isOwnTask({ deployment: "", name: "fluffybot" })).toBe(true);
     expect(isOwnTask({ deployment: "dotbox-desktop", name: "bot-1" })).toBe(false);
-    expect(FLUFFYBOT_RELEASE).toMatchObject({ title: "fluffybot-app-12", image: "docker.io/kunalsiyag1/fluffybot:app-12" });
+    expect(FLUFFYBOT_RELEASE).toMatchObject({ title: "fluffybot-app-14", image: "docker.io/kunalsiyag1/fluffybot:app-14" });
     expect(releaseNumber(FLUFFYBOT_RELEASE.title)).toBeGreaterThan(releaseNumber("dotbox-app-10"));
   });
 

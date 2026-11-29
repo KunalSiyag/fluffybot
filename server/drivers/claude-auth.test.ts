@@ -49,9 +49,17 @@ describe("claudeAuthFailure", () => {
     expect(claudeAuthFailure({ error: "authentication_failed", is_api_error_message: true }, LOGIN_TEXT)).toBe(true);
   });
 
-  it("still catches a flagged frame that does not name the reason", () => {
+  it("still catches a flagged frame that does not name the reason, by the CLI's own sign-out wording", () => {
     expect(claudeAuthFailure({ is_api_error_message: true }, LOGIN_TEXT)).toBe(true);
-    expect(claudeAuthFailure({ error: "api_error" }, "401 unauthorized")).toBe(true);
+    expect(claudeAuthFailure({ error: "api_error" }, "Login expired \u00b7 Please run /login")).toBe(true);
+    expect(claudeAuthFailure({ error: "api_error", is_api_error_message: true },
+      'API Error: 401 {"type":"error","error":{"type":"authentication_error","message":"OAuth token has expired."}} \u00b7 Please run /login')).toBe(true);
+  });
+
+  it("counts no other 401, 403 or forbidden as a sign-out: a refused page, tool or model is not a lost login", () => {
+    expect(claudeAuthFailure({ error: "api_error", is_api_error_message: true }, "API Error: 403 forbidden")).toBe(false);
+    expect(claudeAuthFailure({ error: "api_error", is_api_error_message: true }, "API Error: 403 Your organization does not have access to this model")).toBe(false);
+    expect(claudeAuthFailure({ error: "api_error" }, "401 unauthorized")).toBe(false);
   });
 
   it("leaves a model's own words alone", () => {

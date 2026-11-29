@@ -234,6 +234,7 @@ export function BotScreen({ navigation, route }: ScreenProps<"Bot">) {
         <Group>
           <Row icon="folder-open-outline" title="Library" onPress={() => navigation.navigate("Library", { botId })} />
           <Row icon="desktop-outline" title="Computer" value={computer.label} onPress={() => navigation.navigate("Computer", { botId })} />
+          <Row icon="globe-outline" title="Browser" value="Watch or take control" onPress={() => navigation.navigate("Browser", { botId })} />
         </Group>
 
         <View>

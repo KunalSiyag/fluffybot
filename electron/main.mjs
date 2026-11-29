@@ -491,6 +491,7 @@ import {
 import { autoStartCompanion } from "./companion-autostart.mjs";
 import { createRoutineWakeHold, rememberRoutineWake, routineWakeSettings } from "./routine-wake.mjs";
 import { CREDENTIAL_PATCH, credentialSaveError } from "./credential-patch.mjs";
+import { createRemoteReturn } from "./remote-return.mjs";
 
 /** Second wall after preload's reduced bridge: computer-controlling IPC answers only the local server's UI.
  * Declared before any handler registration (temporal dead zone). */
@@ -1622,13 +1623,23 @@ function gmiSignBackIn(remote, why, onFailure) {
   return true;
 }
 
+const remoteReturn = createRemoteReturn({
+  stillLocal: () => environmentsState.activeId === LOCAL_ID,
+  originOf: (id) => environmentsState.environments.find((entry) => entry.id === id)?.origin ?? null,
+  probe: async (origin) => (await session.defaultSession.fetch(`${origin}/api/health`, { signal: AbortSignal.timeout(8_000) }).catch(() => null))?.ok === true,
+  back: async (id) => {
+    slog("the remote server answers again; switching back to it");
+    await workspaceMenuAction(() => switchEnvironment(id));
+  },
+});
+
 function remoteUnreachableFallback(remote, errorDescription) {
   void dialog.showMessageBox({
     type: "warning",
     message: `${remote.name} is not reachable`,
-    detail: `${cloudUnreachableText(cloudAccount?.state(), remote.origin) ?? `${errorDescription}.`} Showing the local server instead; choose it again from the Server menu when it is back.`,
+    detail: `${cloudUnreachableText(cloudAccount?.state(), remote.origin) ?? `${errorDescription}.`} Showing the local server instead; FluffyBot switches back to ${remote.name} by itself as soon as it answers again.`,
   });
-  void workspaceMenuAction(() => switchEnvironment(LOCAL_ID));
+  void workspaceMenuAction(() => switchEnvironment(LOCAL_ID)).then(() => remoteReturn.start(remote));
 }
 
 async function workspaceMenuAction(action) {

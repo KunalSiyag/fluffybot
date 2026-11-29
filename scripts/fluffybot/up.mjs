@@ -152,6 +152,12 @@ async function offerUpdate(key, fluffybot, options, expoUsername) {
 const gmiApi = process.env.FLUFFYBOT_GMI_API ? { apiBase: process.env.FLUFFYBOT_GMI_API } : {};
 /** The older FluffyBot, as the rest of this script reports one it found. */
 const asFound = async (old) => ({ origin: old.origin, created: false, taskId: old.taskId, deployment: old.deployment, ...((await answers(old.origin)) ? {} : { serverDown: true }) });
+/** When the home backup the FluffyBot at `origin` was restored from was made, or null when it took no backup. */
+const restoredAt = async (origin) => {
+  const at = (await handoverStatus(origin))?.status.restored?.at;
+  return typeof at === "string" ? at : null;
+};
+const when = (at) => new Date(at).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" });
 const answers = async (origin) => (await fetch(`${origin}/api/health`, { signal: AbortSignal.timeout(8_000) }).catch(() => null))?.ok === true;
 
 /**
@@ -163,6 +169,13 @@ async function moveHome(key, old, options) {
   const updated = await ensureFluffyBot(key, { ...options, create: true, replace: true, onStarted: (origin) => { started = carryHome(old.origin, origin, key); } });
   await started?.catch(() => undefined);
   if ((await adoptedFrom(updated.origin)) !== old.origin) {
+    const restored = await restoredAt(updated.origin);
+    if (restored) {
+      console.log(`\nThe new FluffyBot could not take the old one's home live, so it restored your latest home backup instead, made ${when(restored)}.`);
+      console.log(`Anything done on the old one (${old.origin}) after that is not on the new one; the old one keeps running until you delete it.`);
+      await offerDelete(key, old, "Delete the old one now? Check first that what you need is on the new one: GMI cannot bring it back. [y/N] ");
+      return updated;
+    }
     console.log("\nThe new FluffyBot could not take the old one's home, so it started without it. The old one runs again by itself");
     console.log(`within 15 minutes with everything in it (${old.origin}). Run this again to move the home once more.`);
     return asFound(old);
@@ -181,7 +194,12 @@ async function carryHome(from, to, key) {
     if (found && state !== "adopting") return;
     if (state === "adopting" && typeof found.status.error === "string" && found.status.error) {
       console.log("• Your new FluffyBot cannot fetch the old one's home itself; sending it through this computer…");
-      const relayed = await relayHome(from, to, key);
+      let shown = 0;
+      const relayed = await relayHome(from, to, key, fetch, { onProgress: (bytes) => {
+        if (bytes - shown < 20 * 1024 * 1024) return;
+        shown = bytes;
+        console.log(`• Sent ${Math.round(bytes / (1024 * 1024))} MB…`);
+      } });
       console.log(relayed.ok ? "• Your home arrived." : `• That did not work: ${relayed.error}.`);
       return;
     }
@@ -195,7 +213,7 @@ async function carryHome(from, to, key) {
  * null when that is not the case, so the usual update offer runs.
  */
 async function offerRetry(key, fluffybot, options, latest) {
-  if (!fluffybot.taskId || fluffybot.serverDown || (await adoptedFrom(fluffybot.origin))) return null;
+  if (!fluffybot.taskId || fluffybot.serverDown || (await adoptedFrom(fluffybot.origin)) || (await restoredAt(fluffybot.origin))) return null;
   const { boxes } = await handoverCandidates(key, gmiApi);
   const old = boxes.find((box) => box.verdict === "yes" && releaseNumber(box.deployment) < releaseNumber(fluffybot.deployment ?? ""));
   if (!old) return null;

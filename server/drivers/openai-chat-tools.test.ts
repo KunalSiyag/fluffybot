@@ -20,6 +20,10 @@ import { GrokDriver } from "./grok.ts";
 import { CerebrasDriver } from "./cerebras.ts";
 import { MinimaxDriver } from "./minimax.ts";
 import { OpenAICompatDriver } from "./openai-compat.ts";
+import { RETRY_MAX_ATTEMPTS } from "./retry.ts";
+
+// An OpenAI-compatible provider's busy or failing answer is retried; here the waits between tries take no time.
+process.env.FAKE_OPENAI_COMPAT_RETRY_SCALE = "0";
 
 interface ChatRequest {
   messages: Array<{
@@ -455,13 +459,15 @@ describe("optional built-in question compatibility", () => {
     });
     await f.start({ integrations: undefined });
     expect(await f.completed()).toMatchObject({ ok: false });
-    // A 400 that is not a refused key goes once more as a plain request, tools and all.
+    // A 400 that is not a refused key goes once more as a plain request, tools and all; a busy or failing provider
+    // (429, 5xx) is tried again as it was.
     const plainRetry = status === 400 && !JSON.stringify(error).includes("API key");
-    expect(f.requests).toHaveLength(plainRetry ? 2 : 1);
+    const busy = status === 429 || (status as number) >= 500;
+    expect(f.requests).toHaveLength(busy ? RETRY_MAX_ATTEMPTS : plainRetry ? 2 : 1);
     for (const request of f.requests) expect(request.tools?.map(tool => tool.function.name)).toEqual(["ask_user"]);
   });
 
-  it("does not retry network failures or strip tools mounted by the person", async () => {
+  it("tries a dropped connection again as it was, and never strips tools mounted by the person", async () => {
     for (const network of [false, true]) {
       const f = await fixture((_body, response) => {
         if (network) return response.destroy(new Error("tools are not supported"));
@@ -470,7 +476,7 @@ describe("optional built-in question compatibility", () => {
       });
       await f.start(network ? { integrations: undefined } : {});
       expect(await f.completed()).toMatchObject({ ok: false });
-      expect(f.requests).toHaveLength(1);
+      expect(f.requests).toHaveLength(network ? RETRY_MAX_ATTEMPTS : 1);
       if (!network) expect(f.requests[0].tools?.some(tool => tool.function.name === "audit_write")).toBe(true);
       expect(f.effects()).toEqual([]);
     }

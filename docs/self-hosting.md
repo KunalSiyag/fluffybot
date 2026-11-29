@@ -950,6 +950,22 @@ off: then only the backups Automatic recovery names take over, and the
 notification says the bot waits. Any other value, or none, leaves it on. It
 has no setting in `config.json` yet.
 
+When no AI can carry the person's request on, the conversation continues by
+itself once the limit resets: a one-time automation named "Continue …" waits in
+it, the conversation says when it runs, and the bot picks up where it stopped.
+There is one per conversation, and a later turn there that works calls it off.
+A routine run a limit stopped waits for each reset in the same way, up to five
+times and at most a week, apart from its one retry for other failures; a limit
+that names no reset is tried again each hour. A bot's `resumeAfterLimit: false`
+turns this off for it, and `FLUFFYBOT_LIMIT_RESUME=0` for every bot.
+
+A turn whose model cannot serve it (Claude Code's "There's an issue with the
+selected model", a model the provider removed, or one still overloaded after the
+retries) carries on with the closest model on the same AI, then that AI's
+default, then the bot's backups, in that conversation alone and for good: the
+conversation keeps the model that worked until the person picks another. A
+bot's `fallbackOnFailure: false` keeps it where it is.
+
 ### When an engine is signed out
 
 When a turn stops because its AI is signed out (its sign-in expired or was
@@ -957,7 +973,10 @@ revoked), the person hears it once, in that conversation and as a
 notification: "Claude is signed out on the Cloud. Sign in again in Settings →
 AI to keep using it.", with a Sign in button that opens those settings. Each
 later refused turn still shows that it failed, with no second notice; its
-Chief gets one incident, not one a turn. An account out of credit, which some
+Chief gets one incident, not one a turn. For Claude, only the CLI's own sign-out
+answers count ("Not logged in", "Login expired", "Please run /login", "Invalid
+API key"); a 401, 403 or "forbidden" in other error text, such as a refused page
+or a model outside the plan, is an ordinary failure and holds nothing. An account out of credit, which some
 engines stop the same way, is no sign-out.
 
 The backups a turn its AI never started would get carry on meanwhile (the

@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { recordEvents } from "../testing/events.ts";
 import { buildTurnContext, replaysNatively } from "../turn-context.ts";
@@ -529,6 +530,40 @@ describe("OpenAICompatDriver", () => {
     });
     expect(cfg.model).toBe("deepseek/deepseek-v4-flash-0731");
     expect(cfg.provider).toBe("fireworks");
+  });
+
+  it("starts with only the configured model, never another provider's, until the endpoint lists its own", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () => new Response("down", { status: 503 })));
+    const inst = await OpenAICompatDriver.create({
+      instanceId: `test-gmi-seed-${randomUUID()}`,
+      displayName: "GMI",
+      enabled: true,
+      config: { url: "https://api.gmi-serving.test/v1", apiKeyEnv: "TEST_KEY", model: "openai/gpt-6-astra" },
+      environment: { TEST_KEY: "secret" },
+    });
+    await inst.refreshModels?.();
+    expect(inst.models).toEqual({ default: "openai/gpt-6-astra", options: [{ id: "openai/gpt-6-astra", label: "openai/gpt-6-astra", custom: true }] });
+    await inst.dispose();
+  });
+
+  it("lists the newest models first, saves the list, and shows it at the next start while the endpoint is down", async () => {
+    const instanceId = `test-gmi-saved-${randomUUID()}`;
+    const config = { url: "https://api.gmi-serving.test/v1", apiKeyEnv: "TEST_KEY", model: "openai/gpt-6-astra" };
+    vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify({ data: [
+      { id: "older/model", created: 1_700_000_000 },
+      { id: "openai/gpt-6-astra", created: 1_790_000_000 },
+      { id: "newest/model", created: 1_795_000_000 },
+    ] }), { status: 200, headers: { "content-type": "application/json" } })));
+    const first = await OpenAICompatDriver.create({ instanceId, displayName: "GMI", enabled: true, config, environment: { TEST_KEY: "secret" } });
+    await first.refreshModels?.();
+    expect(first.models.options.map((option) => option.id)).toEqual(["newest/model", "openai/gpt-6-astra", "older/model"]);
+    await first.dispose();
+
+    vi.stubGlobal("fetch", vi.fn(async () => new Response("down", { status: 503 })));
+    const next = await OpenAICompatDriver.create({ instanceId, displayName: "GMI", enabled: true, config, environment: { TEST_KEY: "secret" } });
+    expect(next.models.default).toBe("openai/gpt-6-astra");
+    expect(next.models.options.map((option) => option.id)).toEqual(["newest/model", "openai/gpt-6-astra", "older/model"]);
+    await next.dispose();
   });
 
   it("seeds the picker with the configured default model", async () => {

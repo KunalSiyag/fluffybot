@@ -2282,6 +2282,18 @@ describe("ClaudeDriver turns (fake CLI)", () => {
     expect(seen.argv[seen.argv.indexOf("--disallowedTools") + 1]).toBe("Bash(git *),Edit");
   });
 
+  it("offers no shell on this server to a turn that works on a cloud computer, keeping the person's own denials", async () => {
+    await create(undefined, {}, { disallowedTools: ["Edit"] });
+    const dump = join(scratch, "host-shell-off.json");
+    process.env.FAKE_CLAUDE_DUMP = dump;
+
+    await instance.adapter.sendTurn({ threadId: "t-cloud-computer", text: "install ffmpeg", hostShellOff: true });
+    await recorder.until((event) => event.type === "turn.completed");
+
+    const seen = JSON.parse(readFileSync(dump, "utf8"));
+    expect(seen.argv[seen.argv.indexOf("--disallowedTools") + 1]).toBe("Edit,Bash,BashOutput,KillShell,KillBash,PowerShell");
+  });
+
   it("passes an explicit empty available set to disable every Claude built-in", async () => {
     await create(undefined, {}, { tools: [], disallowedTools: [] });
     const dump = join(scratch, "no-builtins.json");

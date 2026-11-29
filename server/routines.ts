@@ -110,6 +110,10 @@ export interface RoutineRun {
   /** A queued run starts no earlier than this. */
   retryAt?: number;
   retried?: RoutineRetryCause;
+  /** How many times it waited for the AI's usage limit to reset, apart from its one retry for other causes. */
+  limitWaits?: number;
+  /** When it first stopped on a usage limit. */
+  limitSince?: number;
   /** When its current wait began; read only while the run is waiting. */
   waitingSince?: number;
   asked?: RoutineRunAsk;
@@ -1171,7 +1175,7 @@ export class RoutineManager {
             await this.options.startTurn(
               run.botId,
               task.threadId,
-              composeExecutionPrompt({ id: run.routineId, name: run.routineName, trigger: triggerSource, runOn: run.runOn ?? RUN_ON_BOT }, prompt, run.attachments, continuityCarry(run, this.routines, this.runs), run.retried),
+              composeExecutionPrompt({ id: run.routineId, name: run.routineName, trigger: triggerSource, runOn: run.runOn ?? RUN_ON_BOT }, prompt, run.attachments, continuityCarry(run, this.routines, this.runs), run.retried ?? (run.limitWaits ? "usage_limit" : undefined)),
               run.runOn ?? RUN_ON_BOT,
               triggerSource,
               (message) => this.failThread(task.threadId, message, { cause: "refused" }),

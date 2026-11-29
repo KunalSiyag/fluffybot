@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { BACKOFF_BASE_MS, RETRY_MAX_ATTEMPTS, classifyError, computeBackoff } from "./retry.ts";
+import { BACKOFF_BASE_MS, RETRY_MAX_ATTEMPTS, classifyError, computeBackoff, modelUnavailable } from "./retry.ts";
 
 describe("classifyError", () => {
   it("does not retry a provider safety block even inside a 503 or rate-limit error", () => {
@@ -144,5 +144,27 @@ describe("classifyError — usage limits", () => {
     for (const text of ["You've hit your rate limit, retry in 5s", "You hit your API rate limit"]) {
       expect(classifyError({ text }), text).toEqual({ transient: true, reason: "rate_limited" });
     }
+  });
+});
+
+describe("modelUnavailable", () => {
+  it.each([
+    "There's an issue with the selected model (claude-opus-9). It may not exist or you may not have access to it. Run /model to pick a different model.",
+    'API Error: 404 {"type":"error","error":{"type":"not_found_error","message":"model: claude-opus-9"}}',
+    "The model `gpt-9` does not exist or you do not have access to it.",
+    "API Error: 529 Overloaded",
+    "503 Service Unavailable",
+    "The model is currently unavailable, please try again later.",
+  ])("knows %j as a model that cannot serve the turn", (text) => {
+    expect(modelUnavailable(text)).toBe(true);
+  });
+
+  it.each([
+    "You've hit your weekly limit · resets Oct 12 at 2:30pm",
+    "Not logged in · Please run /login",
+    "ECONNRESET: socket hang up",
+    "the tool returned 503 from example.com",
+  ])("leaves %j to the limit, sign-in and retry paths", (text) => {
+    expect(modelUnavailable(text)).toBe(false);
   });
 });

@@ -6,6 +6,7 @@ export type RootStackParamList = {
   Chat: { botId: string; threadId?: string };
   Bot: { botId: string };
   Computer: { botId: string };
+  Browser: { botId: string; threadId?: string };
   Library: { botId: string };
   Routines: { botId: string };
   Permissions: { botId: string };

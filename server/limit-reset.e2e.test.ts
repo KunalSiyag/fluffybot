@@ -113,7 +113,7 @@ async function withLimitFixture(setup: { recovery?: unknown; secondClaude?: bool
 const messagesOf = async (api: Fixture["api"], threadId: string) => (await api("GET", `/api/threads/${threadId}/messages?limit=200`)).messages as any[];
 const recoveryLines = (messages: any[]) => messages.filter((message) => message.tool?.name?.startsWith("recovery:")).map((message) => message.tool.name as string);
 
-it("with no other AI to carry on, the stopped turn's Continue sets up a run that continues the conversation once the limit resets", async () => {
+it("with no other AI to carry on, the stopped conversation continues by itself once the limit resets, and Continue finds that same run", async () => {
   await withLimitFixture({ codex: false }, async ({ api, control, limit, lift, claudePrompts, evidence }) => {
     const resetsAt = Math.floor(Date.now() / 1000) + 10;
     limit(resetsAt);
@@ -127,11 +127,13 @@ it("with no other AI to carry on, the stopped turn's Continue sets up a run that
     expect(recoveryLines(stopped)).toEqual([]);
     expect((await api("GET", "/api/limit-resets")).engines).toContainEqual(expect.objectContaining({ engine: "claude", blocked: true, resetsAt: resetsAt * 1000 }));
 
-    const { routine } = await api("POST", "/api/limit-resets/continue", { botId: bot.id, threadId }, 201);
-    expect(routine).toMatchObject({ sourceThreadId: threadId, enabled: true, nextRunAt: resetsAt * 1000 + 1_000, schedule: { type: "limit_reset", engine: "claude", repeat: "once" } });
+    // Nobody presses anything: the conversation says when it goes on, and the run that does it waits in it.
+    const told = stopped.find((message) => message.tool?.name?.startsWith("notice:") && message.tool.name.includes("usage limit"));
+    expect(told?.tool.name).toMatch(/^notice: Verification fixture reached its usage limit, so Scout continues here at .+\. To stop that, delete “Continue “.+”” in Automations\.$/);
+    const routine = (await api("GET", "/api/routines")).routines.find((candidate: any) => candidate.sourceThreadId === threadId && candidate.schedule?.type === "limit_reset");
+    expect(routine).toMatchObject({ enabled: true, nextRunAt: resetsAt * 1000 + 1_000, schedule: { type: "limit_reset", engine: "claude", repeat: "once" } });
     expect(routine.prompt).toContain("cut off because Verification fixture's usage limit was reached");
-    const card = (await messagesOf(api, threadId)).find((message) => message.card?.routineRequest?.resultId === routine.id);
-    expect(card.card).toMatchObject({ autoApplied: true, answered: "allow" });
+    expect((await api("POST", "/api/limit-resets/continue", { botId: bot.id, threadId }, 200)).routine.id, "Continue finds the same run").toBe(routine.id);
     expect(claudePrompts()).toHaveLength(1);
 
     lift();
@@ -147,6 +149,17 @@ it("with no other AI to carry on, the stopped turn's Continue sets up a run that
     const after = await messagesOf(api, threadId);
     expect(after.findLast((message) => message.role === "bot" && message.kind === "text")).toMatchObject({ text: "hello from fake claude" });
     evidence.push({ stopped, routine, run, after });
+  });
+}, 120_000);
+
+it("a bot set not to continue after a usage limit arranges nothing", async () => {
+  await withLimitFixture({ codex: false }, async ({ api, control, limit }) => {
+    limit(Math.floor(Date.now() / 1000) + 60);
+    const { bot } = await control("new-bot", "--name", "Stays stopped");
+    await api("PATCH", `/api/bots/${bot.id}`, { resumeAfterLimit: false });
+    await control("send", "--bot", bot.id, "--task", bot.activeTaskId, "--text", "Write the quarterly report");
+    expect((await control("wait", "--bot", bot.id, "--task", bot.activeTaskId, "--timeout", "30")).status).toBe("failed");
+    expect((await api("GET", "/api/routines")).routines.filter((candidate: any) => candidate.sourceThreadId === bot.activeTaskId)).toEqual([]);
   });
 }, 120_000);
 

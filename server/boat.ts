@@ -1255,6 +1255,18 @@ export function inlineFrame(stdout: string): string | null {
   const whole = bytes.length === size && size > 4 && bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[size - 2] === 0xff && bytes[size - 1] === 0xd9;
   return whole ? match[2] : null;
 }
+/** A file on the cloud computer, up to `maxBytes`; null when it is not there. Throws when it is larger. */
+export async function readComputerFile(cfg: AppConfig, boxId: string, path: string, maxBytes: number, signal?: AbortSignal): Promise<Buffer | null> {
+  assertBoatNotDeleting(boxId);
+  const res = await boatFetch(cfg, `/sandboxes/${boxId}/artifacts?path=${encodeURIComponent(path)}`, signal ? { signal } : {});
+  if (!res.ok) return null;
+  const declared = res.headers.get("content-length");
+  if (declared !== null && Number(declared) > maxBytes) throw Object.assign(new Error(`that file is larger than ${Math.round(maxBytes / (1024 * 1024))} MB`), { status: 413 });
+  const bytes = Buffer.from(await res.arrayBuffer());
+  if (bytes.length > maxBytes) throw Object.assign(new Error(`that file is larger than ${Math.round(maxBytes / (1024 * 1024))} MB`), { status: 413 });
+  return bytes;
+}
+
 export async function readFileBase64(cfg: AppConfig, boxId: string, path: string, signal?: AbortSignal): Promise<string | null> {
   let bytes: Buffer | null = null;
   let tooLarge = false;

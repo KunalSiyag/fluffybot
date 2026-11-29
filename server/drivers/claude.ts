@@ -212,6 +212,8 @@ const withWhy = (refusal: string, why: string | undefined) => why ? `${refusal} 
 /** Probed on Claude Code 2.1.284 in `default` mode: without this list, built-in "read-only" Bash
  * commands run unasked, and `xargs head` reads any file. */
 export const GUEST_CLAUDE_TOOLS = ["Read", "Grep", "Glob", "Edit", "Write", "WebSearch"] as const;
+/** Claude Code's tools that run commands on the machine it runs on. */
+export const HOST_SHELL_TOOLS = ["Bash", "BashOutput", "KillShell", "KillBash", "PowerShell"] as const;
 const GUEST_FORBIDDEN_TOOLS = new Set(["Bash", "PowerShell", "WebFetch", "BashOutput", "KillShell", "KillBash", "NotebookEdit", "Task", "Agent"]);
 export const GUEST_CLAUDE_PERMISSIONS = {
   blockReadsOutsideWorkingDirectories: true,
@@ -272,8 +274,9 @@ export interface ClaudeConfig {
 }
 
 export const STATIC_CLAUDE_MODELS: ModelCatalog = {
-  default: "claude-sonnet-5",
+  default: "claude-sonnet-5-5",
   options: [
+    { id: "claude-fable-5-2", label: "Claude Fable 5.2", contextWindow: 1_000_000 },
     { id: "claude-fable-5-1", label: "Claude Fable 5.1" },
     { id: "claude-fable-5", label: "Claude Fable 5" },
     { id: "claude-opus-5-5", label: "Claude Opus 5.5", contextWindow: 1_000_000 },
@@ -1052,8 +1055,9 @@ export const ClaudeDriver: ProviderDriver<ClaudeConfig> = {
       }
       if (turn.guestConfined) args.push("--restricted", "--tools", GUEST_CLAUDE_TOOLS.join(","));
       else if (config.tools !== undefined) args.push("--tools", config.tools.join(","));
-      if (config.disallowedTools?.length) {
-        args.push("--disallowedTools", config.disallowedTools.join(","));
+      const disallowed = [...(config.disallowedTools ?? []), ...(turn.hostShellOff ? HOST_SHELL_TOOLS : [])];
+      if (disallowed.length) {
+        args.push("--disallowedTools", [...new Set(disallowed)].join(","));
       }
       const turnEnvironment = environment();
       await ensureCliVersion(turnEnvironment);

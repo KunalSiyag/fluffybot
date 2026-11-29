@@ -153,8 +153,10 @@ describe("surfacePrompt", () => {
   it("names both surfaces and splits the work when both are mounted", () => {
     const text = surfacePrompt({ computer: "cloud", browser: true });
     expect(text).toMatch(/Two surfaces are mounted/);
-    expect(text).toMatch(/Web tasks → the built-in browser/);
-    expect(text).toMatch(/Desktop apps, files and shell → the cloud computer tools/);
+    expect(text).toMatch(/Reading web pages → the built-in browser/);
+    expect(text).toMatch(/Installing and running software, desktop apps, files and shell, playing or recording media, and anything the person must watch or take over → the cloud computer tools/);
+    expect(text).not.toMatch(/browser_navigate/);
+    expect(text).toMatch(/When the person shares a link, open and read it yourself/);
     expect(text).toMatch(/Pick one surface for a task and stay on it/);
     expect(text).toMatch(/say which surface — the Browser tab or the cloud computer/);
   });

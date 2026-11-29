@@ -192,7 +192,7 @@ repeat each skin's page colour for the window's native chrome, and a test keeps 
 
 ### Other follow-ups
 
-- **Release images:** `FLUFFYBOT_RELEASE` names `kunalsiyag1/fluffybot:app-12` and the sandbox image
+- **Release images:** `FLUFFYBOT_RELEASE` names `kunalsiyag1/fluffybot:app-14` and the sandbox image
   `kunalsiyag1/fluffybot-sandbox:app-11`. On its first start the server registers the `fluffybot-desktop` Template from
   that image; until GMI has built it, bot computers start from the `dotbox-desktop` Template.
 - **Desktop packaging:** `package.json` has `name` `fluffybot` and no `homepage` or `repository` (add them once FluffyBot

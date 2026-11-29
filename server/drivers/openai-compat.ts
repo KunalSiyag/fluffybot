@@ -5,6 +5,7 @@ import { isLoopback } from "../provider-key-check.ts";
 import { lmStudioV1Catalog } from "./local-inject.ts";
 import { isContextName, isOllama, serveWithWindow } from "./ollama-context.ts";
 import { createOpenAIChatRuntime } from "./openai-chat.ts";
+import { readStartupModelCache, writeStartupModelCache } from "../startup-model-catalog.ts";
 import {
   freeDefault, freeFallbackCatalog, freeLabel, freeToolModels, freeToolsFirst, isOpenRouterOrigin, openRouterFreeTier,
   withOpenRouterTurns, type OpenRouterModelRow,
@@ -38,6 +39,13 @@ const DEFAULT_MODELS: ModelCatalog = {
 };
 
 const DEFAULT_KEY_ENV = "OPENAI_COMPAT_API_KEY";
+
+/** A saved list with the instance's configured model on it, as its default. */
+function withConfiguredModel(saved: ModelCatalog, model: string | undefined): ModelCatalog {
+  if (!model) return saved;
+  const options = saved.options.some((option) => option.id === model) ? saved.options : [{ id: model, label: model, custom: true }, ...saved.options];
+  return { default: model, options };
+}
 /** A provider's own key: such an instance never falls back to the workspace OpenAI-compatible key, URL,
  * model or routing. */
 const OWN_KEY_ENVS = new Set(["FLUFFYBOT_OPENAI_API_KEY", "FLUFFYBOT_OPENROUTER_API_KEY"]);
@@ -171,16 +179,28 @@ export const OpenAICompatDriver: ProviderDriver<OpenAICompatConfig> = {
       ? "No API key — open Settings → API keys."
       : `no API key — set ${config.apiKeyEnv} or add it to the instance config`;
     const seeded = config.catalog === "openai" ? OPENAI_MODELS : DEFAULT_MODELS;
+    // The list this endpoint served last time stands in until it answers again; another provider's models never do.
+    const saved = config.managedModels ? null : readStartupModelCache(input.instanceId);
     let catalog: ModelCatalog = config.managedModels
       ? { default: config.managedModels[0], options: config.managedModels.map(id => ({ id, label: id })) }
+      : saved
+      ? withConfiguredModel(saved, config.model)
       : config.model
       ? {
           default: config.model,
-          options: seeded.options.some((model) => model.id === config.model)
+          options: config.catalog !== "openai" ? [{ id: config.model, label: config.model, custom: true }]
+            : seeded.options.some((model) => model.id === config.model)
             ? seeded.options
             : [{ id: config.model, label: config.model, custom: true }, ...seeded.options],
         }
       : seeded;
+    const remember = () => {
+      try {
+        writeStartupModelCache(input.instanceId, catalog);
+      } catch {
+        // the list still serves this run
+      }
+    };
     const openRouter = Boolean(apiKey) && !config.managedModels && isOpenRouterOrigin(config.url);
     const freeTier = () => openRouter ? openRouterFreeTier(apiKey, config.url) : Promise.resolve(null);
 
@@ -212,6 +232,7 @@ export const OpenAICompatDriver: ProviderDriver<OpenAICompatConfig> = {
                   default: config.model ?? options[0]!.id,
                   options,
                 };
+                remember();
                 return;
               }
             }
@@ -227,12 +248,9 @@ export const OpenAICompatDriver: ProviderDriver<OpenAICompatConfig> = {
         type Row = OpenRouterModelRow & Record<string, unknown> & { name?: unknown; created?: unknown; owned_by?: unknown };
         const json = await response.json() as { data?: Row[] } | Row[];
         let rows = Array.isArray(json) ? json : Array.isArray(json.data) ? json.data : [];
-        // OpenAI lists its catalog unordered and mixed with non-chat models.
-        if (config.catalog === "openai") {
-          rows = rows
-            .filter((row) => typeof row.id === "string" && isOpenAIChatModel(row.id))
-            .sort((a, b) => (typeof b.created === "number" ? b.created : 0) - (typeof a.created === "number" ? a.created : 0));
-        }
+        // OpenAI lists its catalog mixed with non-chat models; providers list theirs in no set order, so newest comes first.
+        if (config.catalog === "openai") rows = rows.filter((row) => typeof row.id === "string" && isOpenAIChatModel(row.id));
+        rows = [...rows].sort((a, b) => (typeof b.created === "number" ? b.created : 0) - (typeof a.created === "number" ? a.created : 0));
         const seen = new Set<string>();
         const options: ModelCatalog["options"] = [];
         for (const row of rows) {
@@ -270,6 +288,7 @@ export const OpenAICompatDriver: ProviderDriver<OpenAICompatConfig> = {
           ordered.unshift({ id: config.model, label: config.model, custom: true });
         }
         catalog = { default: config.model ?? freeDefault(freeTools) ?? ordered[0].id, options: ordered };
+        remember();
       } catch {}
     };
     const loading = apiKey ? Promise.all([
@@ -297,6 +316,8 @@ export const OpenAICompatDriver: ProviderDriver<OpenAICompatConfig> = {
       tools: config.tools,
       computerUse: true,
       nudgeAnnouncedAction: true,
+      // A busy or briefly failing provider (429, 5xx) is retried before the turn fails and another model is tried.
+      retryScale: Number(process.env.FAKE_OPENAI_COMPAT_RETRY_SCALE ?? "1"),
       models: () => catalog,
       refreshModels: fetchModels,
       requestBody: (model, messages, stream) => ({

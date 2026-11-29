@@ -1,5 +1,5 @@
 import { TurnAuthenticationRefusedError, TurnUsageLimitRefusedError, type RuntimeEvent, type SendTurnInput } from "../contracts.ts";
-import { classifyError, USAGE_LIMIT } from "./retry.ts";
+import { USAGE_LIMIT } from "./retry.ts";
 
 type Frame = {
   type?: string; subtype?: string; error?: unknown; is_api_error_message?: unknown; api_error?: unknown;
@@ -9,10 +9,15 @@ type Frame = {
 type Refusal = { text: string; kind: "auth" | "limit"; said?: string; resetsAt?: number; scope?: "engine" | "model" | "credits" };
 type Pending = { refusal?: Refusal; refused?: boolean; buffered: RuntimeEvent[]; settle: (error?: Error) => void };
 
+/** What Claude Code 2.1.332 says when its login is gone: "Not logged in · Please run /login", "Login expired · Please run
+ * /login", "Invalid API key · Please run /login". A 401/403 in other API error text (a page, a tool, a model outside the
+ * plan) is no sign-out. */
+const CLAUDE_SIGNED_OUT = /\bplease run \/login\b|\bnot logged in\b|\blogin expired\b|\binvalid api key\b/i;
+
 /** Only CLI-marked API errors count; assistant prose about signing out does not. */
 export function claudeAuthFailure(frame: { error?: unknown; is_api_error_message?: unknown }, text: string): boolean {
   if (frame.is_api_error_message !== true && typeof frame.error !== "string") return false;
-  return frame.error === "authentication_failed" || classifyError({ text }).reason === "auth";
+  return frame.error === "authentication_failed" || CLAUDE_SIGNED_OUT.test(text);
 }
 
 /** Claude Code 2.1.295 refuses a signed-out turn with an `authentication_failed` error, and a turn past its usage limit

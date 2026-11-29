@@ -15,6 +15,9 @@ import { MistralDriver } from "./mistral.ts";
 import { startFakeHttpMcp } from "../testing/fake-http-mcp-server.ts";
 import { whopLikeCatalog } from "../testing/whop-like-catalog.ts";
 
+// An OpenAI-compatible provider's busy or failing answer is retried; here the waits between tries take no time.
+process.env.FAKE_OPENAI_COMPAT_RETRY_SCALE = "0";
+
 afterEach(() => vi.unstubAllGlobals());
 
 const sse = (body: string) => new Response(body, { status: 200, headers: { "content-type": "text/event-stream" } });

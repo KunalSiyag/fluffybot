@@ -320,6 +320,10 @@ export function createBotPatchRoutes(deps: BotPatchRouteDeps): RouteHandler {
         if (typeof body.fallbackOnFailure !== "boolean") return json(res, 400, { error: "fallbackOnFailure must be true or false" });
         patch.fallbackOnFailure = body.fallbackOnFailure;
       }
+      if (body.resumeAfterLimit !== undefined) {
+        if (typeof body.resumeAfterLimit !== "boolean") return json(res, 400, { error: "resumeAfterLimit must be true or false" });
+        patch.resumeAfterLimit = body.resumeAfterLimit;
+      }
       if (body.memoryUpkeep !== undefined) {
         if (typeof body.memoryUpkeep !== "boolean") return json(res, 400, { error: "memoryUpkeep must be true or false" });
         patch.memoryUpkeep = body.memoryUpkeep;

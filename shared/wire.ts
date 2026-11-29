@@ -381,6 +381,9 @@ export interface WireBot extends DefaultBotFields, BotAccessFields {
   fallback?: Array<{ instanceId: string; model: string }>;
   /** Whether a failed turn may carry on with another connected AI (a backup, or one that can take over). On unless false. */
   fallbackOnFailure?: boolean;
+  /** Whether a conversation a usage limit stopped, with no other AI to carry it on, continues by itself once the limit
+   * resets. On unless false. */
+  resumeAfterLimit?: boolean;
   /** Whether this bot gets the app's built-in browser. */
   browser?: boolean;
   /** Record a screenshot and a short note of each browser action, kept with

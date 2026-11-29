@@ -40,7 +40,7 @@ const rpc = (request: unknown, gate: { held: boolean; reason?: "person"; blocked
   let gated = 0;
   let checks = 0;
   const done = tools.cloudComputerRpc(request as never, {
-    cfg, boxId: () => "bx_23456789", signal,
+    cfg, boxId: () => "bx_23456789", signal, owner: "bot-jobs",
     gate: async () => { gated++; return gate; },
     assertActive: () => { checks++; },
   });
@@ -51,7 +51,7 @@ describe("cloud computer tools", () => {
   it("lists the same pixel and browser tools for every engine", async () => {
     const listed = await rpc({ method: "tools/list", params: {} }).done as { tools: Array<{ name: string }> };
     expect(listed.tools.map(tool => tool.name)).toEqual([
-      "screenshot", "get_screen_size", "click", "move", "drag", "type_text", "key_press", "scroll", "open_url", "exec",
+      "screenshot", "get_screen_size", "click", "move", "drag", "type_text", "key_press", "scroll", "open_url", "exec", "exec_output",
       "browser_open", "browser_snapshot", "browser_click", "browser_fill", "browser_press", "browser_scroll", "browser_read", "browser_back",
     ]);
     expect(calls).toEqual([]);
@@ -65,7 +65,7 @@ describe("cloud computer tools", () => {
     ["key_press", { key: "ctrl+l" }, "key --clearmodifiers"],
     ["type_text", { text: "Unicode: 日本語 ' $(echo unsafe)" }, "base64 -d | xclip"],
     ["open_url", { url: "https://example.com/?a='&b=2" }, "xdg-open"],
-    ["exec", { command: "printf hello" }, "printf hello"],
+    ["exec", { command: "printf hello" }, Buffer.from("printf hello").toString("base64")],
     ["get_screen_size", {}, "getdisplaygeometry"],
   ] as const)("runs %s on the assigned Boat only, with the server's own account", async (name, args, expected) => {
     const call = rpc({ method: "tools/call", params: { name, arguments: args } });
@@ -86,6 +86,29 @@ describe("cloud computer tools", () => {
     expect(calls[0].body.command).toContain(expected);
     expect(calls[0].body.command).not.toContain("synthetic-box-key");
     if (name === "type_text") expect(calls[0].body.command).not.toContain("$(echo unsafe)");
+  });
+
+  it("leaves a long command running as a job, keeps the computer awake for it, and reads it back with exec_output", async () => {
+    commandStdout = "__FLUFFYBOT_JOB_RUNNING__\nUnpacking ffmpeg (7:6.1)...";
+    const started = await rpc({ method: "tools/call", params: { name: "exec", arguments: { command: "apt-get install -y ffmpeg" } } }).done as { content: Array<{ text: string }> };
+    const job = /job ([a-f0-9]{12})/.exec(started.content[0]!.text)?.[1];
+    expect(job).toBeDefined();
+    expect(started.content[0]!.text).toContain("Unpacking ffmpeg");
+    expect(calls[0]!.body.command).toContain("setsid nohup");
+    expect(tools.cloudJobsRunning("bot-jobs")).toBe(true);
+
+    commandStdout = "ffmpeg is already the newest version";
+    const finished = await rpc({ method: "tools/call", params: { name: "exec_output", arguments: { job } } }).done as { isError?: boolean; content: Array<{ text: string }> };
+    expect(finished.isError).not.toBe(true);
+    expect(JSON.parse(finished.content[0]!.text)).toMatchObject({ ok: true, stdout: "ffmpeg is already the newest version" });
+    expect(calls[1]!.body.command).toContain(`/tmp/fluffybot-jobs/${job}`);
+    expect(tools.cloudJobsRunning("bot-jobs")).toBe(false);
+  });
+
+  it("refuses a job name that is not one exec gave", async () => {
+    const result = await rpc({ method: "tools/call", params: { name: "exec_output", arguments: { job: "../../etc" } } }).done as { isError?: boolean };
+    expect(result.isError).toBe(true);
+    expect(calls).toEqual([]);
   });
 
   it("returns native-size screenshots as MCP images", async () => {

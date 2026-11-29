@@ -235,6 +235,77 @@ describe("quota switch", () => {
       expect(moves).toEqual([{ threadId: bot.threadId, from: defaultSelection(), to: CODEX, resetsAt: 1_900_000_000_000 }]);
     });
 
+    describe("continuing once the limit resets", () => {
+      let waits: Array<{ threadId: string; from: ModelSelection; facts: unknown }>;
+      beforeEach(() => {
+        waits = [];
+        deps.waitForReset = (_bot, threadId, from, facts) => { waits.push({ threadId, from, facts }); };
+        quota = createQuotaSwitch(deps);
+      });
+
+      it("asks for the continuation when no AI could carry the person's request on", async () => {
+        backups = [];
+        flags = { limit: "engine", limitResetsAt: 1_900_000_000_000 };
+        const messageId = said("hi");
+        await limited({ messageId });
+        expect(waits).toEqual([{ threadId: bot.threadId, from: defaultSelection(), facts: { resetsAt: 1_900_000_000_000, messageId } }]);
+        expect(resend).not.toHaveBeenCalled();
+      });
+
+      it("asks for none when a backup carried it on, for one model's own limit, or for a turn that was not the person's", async () => {
+        await limited({ messageId: said("hi") });
+        expect(thread().modelSelection).toEqual(CODEX);
+        backups = [];
+        flags = { limit: "model" };
+        await limited({ messageId: said("again") });
+        flags = { limit: "engine" };
+        const turn = begin(bot.threadId, { messageId: said("routine") });
+        cause = QUOTA;
+        await quota.turnFailed(thread(), turn.event, true);
+        expect(waits).toEqual([]);
+      });
+    });
+
+    describe("a model that cannot serve the request", () => {
+      const OPUS_9 = { instanceId: "claude", model: "claude-opus-9" };
+      beforeEach(() => {
+        engines[0] = engine("claude", "claudeAgent", "Claude", { models: { default: "claude-default", options: [
+          { id: "claude-default", label: "Default" }, { id: "claude-opus-5-5", label: "Claude Opus 5.5" }, { id: "claude-sonnet-5-5", label: "Claude Sonnet 5.5" },
+        ] } });
+        bot = store.patchBot(bot.id, { modelSelection: OPUS_9 })!;
+      });
+
+      it.each([
+        ["Claude Code's own words", "There's an issue with the selected model (claude-opus-9). It may not exist or you may not have access to it. Run /model to pick a different model."],
+        ["a model overloaded past its retries", "API Error: 529 {\"type\":\"error\",\"error\":{\"type\":\"overloaded_error\",\"message\":\"Overloaded\"}}"],
+      ])("carries the request on with the closest model on the same AI for %s, says why, and stays there", async (_name, why) => {
+        await limited({ messageId: said("hi") }, why);
+        expect(thread().modelSelection).toEqual({ instanceId: "claude", model: "claude-opus-5-5" });
+        expect(resend).toHaveBeenCalledTimes(1);
+        expect(notices()).toContainEqual({ name: "notice: continuing on Claude claude-opus-5-5 because claude-opus-9 isn't available", ok: true });
+        expect(moves, "nothing moves it back later").toEqual([]);
+      });
+
+      it("goes to a chosen backup when the same AI has no other model", async () => {
+        engines[0] = engine("claude", "claudeAgent", "Claude", { models: { default: "claude-opus-9", options: [{ id: "claude-opus-9", label: "Opus 9" }] } });
+        await limited({ messageId: said("hi") }, "There's an issue with the selected model (claude-opus-9). It may not exist or you may not have access to it.");
+        expect(thread().modelSelection).toEqual(CODEX);
+        expect(notices()).toContainEqual({ name: "notice: continuing on Codex because Opus 9 isn't available", ok: true });
+      });
+
+      it("moves nothing for a bot whose fallback is off, for an error that is not about the model, or for a routine's turn", async () => {
+        bot = store.patchBot(bot.id, { fallbackOnFailure: false })!;
+        await limited({ messageId: said("hi") }, "There's an issue with the selected model (claude-opus-9). It may not exist or you may not have access to it.");
+        bot = store.patchBot(bot.id, { fallbackOnFailure: true })!;
+        await limited({ messageId: said("again") }, "Error: the request was malformed");
+        const turn = begin(bot.threadId, { messageId: said("routine") });
+        cause = "API Error: 529 Overloaded";
+        await quota.turnFailed(thread(), turn.event, true);
+        expect(thread().modelSelection).toEqual(OPUS_9);
+        expect(resend).not.toHaveBeenCalled();
+      });
+    });
+
     it("for one model's own limit carries on with the same AI's other model", async () => {
       engines[0] = engine("claude", "claudeAgent", "Claude", { models: { default: "claude-default", options: [{ id: "claude-default", label: "Default" }, { id: "claude-plan", label: "Plan" }] } });
       flags = { limit: "credits" };

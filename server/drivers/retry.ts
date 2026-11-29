@@ -85,6 +85,17 @@ const messageOf = (err: FailureInput): string => {
 
 /** A nonzero exit with no error text is terminal (`terminal_exit`): the CLI already reported its own
  * failure. A signal kill (negative code) is never retried. */
+/** Claude Code 2.1.332's "There's an issue with the selected model (x). It may not exist or you may not have access to
+ * it.", a provider naming the model gone or unknown, or the model overloaded once its retries ran out. */
+const MODEL_UNAVAILABLE = /\bissue with the selected model\b|\bmay not exist or you may not have access to it\b|\bmodels?\b[^\n]{0,80}?\b(?:not found|does not exist|decommissioned|deprecated|retired|no longer (?:available|supported|served))\b|\b(?:unknown|invalid|unsupported) model\b|\bmodel_not_found\b|\bnot_found_error\b[^\n]{0,60}\bmodel:|\bnot a valid model id\b|\b529\b|\boverloaded\b|\bno (?:available )?capacity\b|\b503 service unavailable\b|\bmodel is (?:currently |temporarily )?unavailable\b/i;
+
+/** Whether a turn's failure says its model cannot serve it now, so another model may: never a usage limit or a sign-out. */
+export function modelUnavailable(text: string): boolean {
+  if (!MODEL_UNAVAILABLE.test(text)) return false;
+  const reason = classifyError({ text }).reason;
+  return reason !== "quota" && reason !== "auth";
+}
+
 export function classifyError(err: FailureInput): ErrorClassification {
   const text = messageOf(err);
   // A surrounding HTTP 5xx/429 must not replay a provider safety block.

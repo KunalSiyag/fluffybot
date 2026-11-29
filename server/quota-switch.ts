@@ -7,7 +7,8 @@ import { recoveryCapabilityError } from "./automatic-recovery.ts";
 import type { EngineAccess, ModelCatalog, ModelSelection, ProviderAdapter, ProviderSnapshot } from "./contracts.ts";
 import type { Coordinator } from "./coordinator.ts";
 import { readyToRun, selectDefaultModelSelection, type SelectableInstance } from "./default-model-selection.ts";
-import { classifyError } from "./drivers/retry.ts";
+import { closestModel } from "./drivers/chat-recovery.ts";
+import { classifyError, modelUnavailable } from "./drivers/retry.ts";
 import { PROBE_TIMEOUT_MS } from "./engine-install.ts";
 import { spokenLineFields } from "./live-call-record.ts";
 import type { WorkOrigin } from "./peer-provenance.ts";
@@ -53,6 +54,8 @@ export interface QuotaSwitchDeps {
   resend: (botId: string, threadId: string, message: Message, replyTo: Message | undefined, spoken: { via?: "call"; callId?: string }) => Promise<unknown>;
   enabled?: () => boolean;
   after?: (ms: number, run: () => void) => { cancel(): void };
+  /** The person's own request met an engine's usage limit and nothing carried it on: it continues once the limit resets. */
+  waitForReset?: (bot: BotRecord, threadId: string, from: ModelSelection, facts: { resetsAt?: number; messageId?: string }) => void;
 }
 
 export interface QuotaSwitch {
@@ -151,7 +154,7 @@ export function createQuotaSwitch(deps: QuotaSwitchDeps): QuotaSwitch {
    * there; false when that AI cannot take it now. No await from the readiness check to the resend: the gate, the switch
    * and the resend see one state. */
   const continueOn = async (botId: string, threadId: string, selection: ModelSelection, request: QuotaRequest, build: { stale: boolean }, resetsAt?: number,
-    scope: TakeoverScope = "engine"): Promise<boolean> => {
+    scope: TakeoverScope = "engine", unavailable?: string): Promise<boolean> => {
     const engines = deps.registry.instances();
     const engine = engines.find((candidate) => candidate.instanceId === selection.instanceId);
     const before = store.projectBotForTask(botId, threadId);
@@ -167,9 +170,10 @@ export function createQuotaSwitch(deps: QuotaSwitchDeps): QuotaSwitch {
     } catch {
       return false;
     }
-    deps.takeover?.moved(botId, threadId, before.modelSelection, checked.selection, resetsAt, scope);
+    // A model that is gone or down is left for good: nothing moves the conversation back to it.
+    if (unavailable === undefined) deps.takeover?.moved(botId, threadId, before.modelSelection, checked.selection, resetsAt, scope);
     const name = engine.instanceId === current.instanceId ? `${nameOf(engine)} ${checked.selection.model}` : nameOf(engine);
-    const why = scope === "signed-out" ? `while ${nameOf(current)} is signed out` : "after hitting the usage limit";
+    const why = unavailable !== undefined ? `because ${unavailable} isn't available` : scope === "signed-out" ? `while ${nameOf(current)} is signed out` : "after hitting the usage limit";
     const held = heldBy(botId, threadId, rootOf(threadId, request));
     const original = held ? undefined : resendable(store, threadId, request.messageId);
     if (held === "card") notice(threadId, `switched to ${name}. Your request waits on a card above and continues on ${name} once you act on it.`, true);
@@ -204,7 +208,9 @@ export function createQuotaSwitch(deps: QuotaSwitchDeps): QuotaSwitch {
       // A tool call's failure names the tool, never the engine's own limit, whatever its words.
       const scope: TakeoverScope | undefined = signedOutStop(event.stopReason, cause) ? "signed-out"
         : flags?.limit ?? (event.stopReason !== "tool_error" && classifyError({ text: cause ?? "" }).reason === "quota" ? "engine" : undefined);
-      if (!scope) return null;
+      if (!scope) {
+        return event.stopReason !== "tool_error" && modelUnavailable(cause ?? "") ? await moveOffModel(bot, event, internal, request) : null;
+      }
       const thread = store.projectBotForTask(bot.id, threadId) ?? bot;
       const from = thread.modelSelection;
       if (scope === "engine") limited.add(from.instanceId);
@@ -221,8 +227,14 @@ export function createQuotaSwitch(deps: QuotaSwitchDeps): QuotaSwitch {
       const own = !internal && request && !request.stopped && request.origin?.kind === "user"
         && (!request.turnId || !event.turnId || request.turnId === event.turnId);
       const relayed = request?.messageId && store.messagesFor(threadId).find((message) => message.id === request.messageId)?.peerAsk;
+      const waitForReset = () => {
+        if (own && request && !relayed && scope === "engine" && !openCard(threadId)) {
+          deps.waitForReset?.(thread, threadId, from, { ...(resetsAt ? { resetsAt } : {}), ...(request.messageId ? { messageId: request.messageId } : {}) });
+        }
+      };
       if (!own || !request || relayed || !enabled() || openCard(threadId)) {
         tell(backups[0]);
+        if (!backups[0]) waitForReset();
         return null;
       }
       const build = { threadId, stale: false };
@@ -238,11 +250,40 @@ export function createQuotaSwitch(deps: QuotaSwitchDeps): QuotaSwitch {
         building.delete(build);
       }
       tell();
+      waitForReset();
       return null;
     } catch (error) {
       console.warn(`quota switch: could not continue ${threadId}: ${error instanceof Error ? error.message : String(error)}`);
       return null;
     }
+  };
+
+  /** The person's own message whose model cannot serve it carries on with the closest model on the same AI, that AI's
+   * default, then the backups chosen for the bot; the conversation keeps the model that worked. */
+  const moveOffModel = async (bot: BotRecord, event: SettledTurn, internal: boolean, request: QuotaRequest | undefined): Promise<null> => {
+    const { threadId } = event;
+    const thread = store.projectBotForTask(bot.id, threadId) ?? bot;
+    const own = !internal && request && !request.stopped && request.origin?.kind === "user"
+      && (!request.turnId || !event.turnId || request.turnId === event.turnId);
+    const relayed = request?.messageId && store.messagesFor(threadId).find((message) => message.id === request.messageId)?.peerAsk;
+    if (!own || !request || relayed || !enabled() || thread.fallbackOnFailure === false || openCard(threadId)) return null;
+    const from = thread.modelSelection;
+    const engine = deps.registry.instances().find((candidate) => candidate.instanceId === from.instanceId);
+    const sameAi = engine ? [closestModel(from.model, engine.models), engine.models.default].map((model) => ({ instanceId: from.instanceId, model: model ?? "" })) : [];
+    const candidates = [...sameAi, ...(deps.takeover?.backups(bot.id, from, "model", approvalModeFor(thread)) ?? [])]
+      .filter((selection, index, all) => selection.model && !(selection.instanceId === from.instanceId && selection.model === from.model)
+        && all.findIndex((other) => other.instanceId === selection.instanceId && other.model === selection.model) === index);
+    const label = engine?.models.options.find((option) => option.id === from.model)?.label ?? from.model;
+    const build = { threadId, stale: false };
+    building.add(build);
+    try {
+      for (const selection of candidates) {
+        if (await continueOn(bot.id, threadId, selection, request, build, undefined, "model", label)) return null;
+      }
+    } finally {
+      building.delete(build);
+    }
+    return null;
   };
 
   const turnSucceeded = (bot: BotRecord, threadId: string): void => {

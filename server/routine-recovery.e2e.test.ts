@@ -247,7 +247,7 @@ it("waits for a usage limit that says when it resets, instead of failing", async
   const { id } = await s.runNow((await s.routine()).id);
 
   await expect.poll(() => s.run(id), { timeout: hostTimeout(15_000) }).toMatchObject({
-    status: "queued", retried: "usage_limit", retryAt: resetsAt * 1000 + 60_000,
+    status: "queued", limitWaits: 1, retryAt: resetsAt * 1000 + 60_000,
     attention: expect.stringMatching(/^Waiting for the AI's usage limit to reset; this run starts again at /),
   });
   await expect.poll(() => s.notified(), { timeout: hostTimeout(15_000) }).toEqual([
@@ -255,5 +255,6 @@ it("waits for a usage limit that says when it resets, instead of failing", async
       body: expect.stringMatching(/^Inbox brief: This bot's AI reached its usage limit\. This run starts again at /) }),
   ]);
   expect((await s.run(id)).error).toBeUndefined();
+  expect((await s.run(id)).retried, "its one retry for other failures is still unused").toBeUndefined();
   expect((await s.api("GET", "/api/routines")).routines[0].failureStreak).toBeUndefined();
 }, hostTimeout(90_000));

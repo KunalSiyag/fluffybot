@@ -292,19 +292,25 @@ describe("a cloud computer starts only when the bot uses it", () => {
     expect(starts(bot.id)).toEqual([{ state: "provisioning", place: "cloud" }]);
     await finish(bot.id);
 
-    // The wake (four looks, ten seconds) outlasts CONTROL_ACT_WITHIN_MS, so that call is answered unperformed and the next acts at once.
+    // The wake (four looks, ten seconds) outlasts CONTROL_ACT_WITHIN_MS, but a screenshot aims at no place on the screen, so
+    // the call that woke the computer is still made.
     rows.find(row => row.name && row.state === "ready")!.state = "archived";
     const next = await startTurn(bot.id, "Look again");
     expect(resumes()).toBe(0);
-    const waited = await computerCall(next, "tools/call", { name: "screenshot", arguments: {} });
-    expect(waited.body.result).toEqual({ isError: true, content: [{ type: "text", text: CONTROL_WAITED }] });
-    expect(resumes()).toBe(1);
     const woken = await computerCall(next, "tools/call", { name: "screenshot", arguments: {} });
     expect(woken.body.result.isError, JSON.stringify(woken.body)).toBeFalsy();
     expect(woken.body.result.content[0]).toMatchObject({ type: "image", mimeType: "image/jpeg" });
     expect(resumes()).toBe(1);
     expect(creates()).toBe(1);
     expect(starts(bot.id)).toEqual([{ state: "provisioning", place: "cloud" }, { state: "waking", place: "cloud" }]);
+    await finish(bot.id);
+
+    // A click aims at a place on a screen nobody has looked at since the wake: that call is answered unperformed.
+    rows.find(row => row.name && row.state === "ready")!.state = "archived";
+    const clicking = await startTurn(bot.id, "Click the button");
+    const waited = await computerCall(clicking, "tools/call", { name: "click", arguments: { x: 10, y: 10 } });
+    expect(waited.body.result).toEqual({ isError: true, content: [{ type: "text", text: CONTROL_WAITED }] });
+    expect(resumes()).toBe(2);
     await finish(bot.id);
     await apiOk("DELETE", `/api/bots/${bot.id}`);
   }, 60_000);

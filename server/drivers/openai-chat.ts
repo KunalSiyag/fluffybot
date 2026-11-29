@@ -35,6 +35,7 @@ import { requestTooLargeMessage } from "../../shared/request-too-large.ts";
 import { toolSchemaProfileFor } from "../tool-schema-profile.ts";
 import { classifyContinuable, writeTurnHandoff } from "../turn-continuation.ts";
 import { KEY_REJECTED_REASON, keyRejected, noteKeyAccepted, noteKeyRejected, rejectsKey } from "../key-rejections.ts";
+import { noteModelListChange } from "../model-list-events.ts";
 import type { Agent } from "undici";
 
 export interface OpenAIChatMessage {
@@ -228,6 +229,7 @@ function liveModelList(models: () => ModelCatalog, fetchList: () => Promise<void
     triedAt = Date.now();
     listing = fetchList().catch(() => {}).finally(() => {
       freshUntil = Date.now() + (models() === before ? MODEL_LIST_RETRY_MS : MODEL_LIST_FRESH_MS);
+      noteModelListChange(before, models());
       listing = undefined;
     });
     return listing;
