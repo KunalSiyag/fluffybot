@@ -50,7 +50,7 @@ const PROBE = `<!DOCTYPE html>
   const timeout = (ms) => new Promise((_, reject) => setTimeout(() => reject(new Error("timeout")), ms));
   // The app's own helper is window.fluffybot too, so the desktop bridge is told apart by its other name and a
   // member only the bridge has.
-  out.preload = [typeof window.BRIDGE_ALIAS, typeof (window.fluffybot && window.fluffybot.getCapabilities)].join(" ");
+  out.preload = [typeof window.BRIDGE_ALIAS, String(window.fluffybot && window.fluffybot.marker)].join(" ");
   out.webkitHandlers = typeof (window.webkit && window.webkit.messageHandlers);
   out.androidAppHost = typeof window.appHost;
   out.helper = typeof (window.fluffybot && window.fluffybot.send);
@@ -244,8 +244,8 @@ async function run() {
   // A hidden window's app is otherwise napped by macOS, and its timers with it.
   electron.powerSaveBlocker.start("prevent-app-suspension");
   const preload = join(data, "preload.cjs");
-  // A stand-in for the app's preload bridge.
-  writeFileSync(preload, `require("electron").contextBridge.exposeInMainWorld("fluffybot", { openExternal: () => Promise.resolve(true), marker: "preload" });`);
+  // A stand-in for the app's preload bridge, under both of its names.
+  writeFileSync(preload, `for (const name of ["fluffybot", ${JSON.stringify(BRIDGE_ALIAS)}]) require("electron").contextBridge.exposeInMainWorld(name, { openExternal: () => Promise.resolve(true), marker: "preload" });`);
   const win = new BrowserWindow({
     show: false, width: 760, height: 900,
     webPreferences: { sandbox: true, contextIsolation: true, nodeIntegration: false, preload },
@@ -280,7 +280,7 @@ async function run() {
   const js = (code) => win.webContents.executeJavaScript(code, true);
 
   // The control: the host page has the preload bridge.
-  assert.equal(await js(`[typeof window.${BRIDGE_ALIAS}, typeof (window.fluffybot && window.fluffybot.getCapabilities)].join(" ")`), "object function");
+  assert.equal(await js(`[typeof window.${BRIDGE_ALIAS}, String(window.fluffybot && window.fluffybot.marker)].join(" ")`), "object preload");
   await js(`window.__mount("probe", ${JSON.stringify(input.probeDoc)})`);
   const attrs = await js(`(() => { const f = document.querySelector("#box-probe iframe"); return { sandbox: f.getAttribute("sandbox"), allow: f.hasAttribute("allow"), srcdoc: f.getAttribute("srcdoc") === ${JSON.stringify(input.probeDoc.srcdoc)} }; })()`);
   assert.deepEqual(attrs, { sandbox: "allow-scripts allow-forms", allow: false, srcdoc: true }, "rule 1: the frame element");
