@@ -25,17 +25,20 @@ function isFolder(path: string): boolean {
   }
 }
 
-/** Renames the folder `from` to its sibling `to` when `to` is missing, and leaves a link at `from` pointing there. */
-function moveLeavingLink(from: string, to: string): string | null {
+/**
+ * Renames the folder `from` to its sibling `to` when `to` is missing, and leaves a link at `from` pointing where `to`
+ * will be once in place (`settled`), not where it is now.
+ */
+function moveLeavingLink(from: string, to: string, settled: (path: string) => string = (path) => path): string | null {
   if (present(to) || !isFolder(from)) return null;
   renameSync(from, to);
-  linkTo(to, from);
+  linkTo(settled(to), from);
   return `${from} -> ${to}`;
 }
 
 /** The launcher's state folder under its earlier name, renamed in place when the current one is missing. */
-function adoptLegacyStateDir(stateDir: string): string | null {
-  return moveLeavingLink(join(dirname(stateDir), LEGACY_STATE_DIR_NAME), stateDir);
+function adoptLegacyStateDir(stateDir: string, settled?: (path: string) => string): string | null {
+  return moveLeavingLink(join(dirname(stateDir), LEGACY_STATE_DIR_NAME), stateDir, settled);
 }
 
 /**
@@ -58,13 +61,16 @@ export function adoptLegacyHome(home: string, dataDir: string, stateDir: string)
 /**
  * The same for a home that arrived in `staging` (an archive from an older box, or an older backup) and is about to
  * replace the one at `root`: names inside it are made current before it moves in, so it lands where this release reads.
+ * Each link left at an old name points into `root` already: a Windows junction holds an absolute path, and one into
+ * `staging` would dangle once the staging folder is gone.
  */
 export function adoptLegacyLayout(staging: string, root: string, stateDir: string): void {
   const stagedState = join(staging, relative(root, stateDir));
   const stagedData = dirname(stagedState);
+  const settled = (path: string) => join(root, relative(staging, path));
   if (resolve(dirname(stateDir)) === resolve(defaultDataDir(root))) {
     const legacy = legacyDataDirs(stagedData).find(isFolder);
-    if (legacy) moveLeavingLink(legacy, stagedData);
+    if (legacy) moveLeavingLink(legacy, stagedData, settled);
   }
-  adoptLegacyStateDir(stagedState);
+  adoptLegacyStateDir(stagedState, settled);
 }

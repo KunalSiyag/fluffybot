@@ -1,9 +1,9 @@
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, readlinkSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, readlinkSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { adoptLegacyHome } from "./fluffybot-legacy-home.ts";
+import { adoptLegacyHome, adoptLegacyLayout } from "./fluffybot-legacy-home.ts";
 
 const homes: string[] = [];
 afterEach(() => {
@@ -48,5 +48,27 @@ describe("a box's home from a release named Dotbox", () => {
     expect(adoptLegacyHome(named, dataDir, join(dataDir, "fluffybot"))).toEqual([`${join(dataDir, "dotbox")} -> ${join(dataDir, "fluffybot")}`]);
     expect(readFileSync(join(dataDir, "fluffybot", "gmi-key"), "utf8")).toBe("old");
     expect(existsSync(join(named, ".fluffybot"))).toBe(false);
+  });
+});
+
+describe("a home from a release named Dotbox that arrives to replace this one", () => {
+  it("leaves links at the old names that point where the folders land, even as absolute links (Windows junctions)", () => {
+    const root = home({ ".fluffybot/fluffybot/gmi-key": "replaced", "incoming/.openmausbot/dotbox/gmi-key": "arrived" });
+    const staging = join(root, "incoming");
+    const platform = process.platform;
+    Object.defineProperty(process, "platform", { value: "win32" });
+    try {
+      adoptLegacyLayout(staging, root, join(root, ".fluffybot", "fluffybot"));
+    } finally {
+      Object.defineProperty(process, "platform", { value: platform });
+    }
+    for (const entry of readdirSync(staging)) {
+      rmSync(join(root, entry), { recursive: true, force: true });
+      renameSync(join(staging, entry), join(root, entry));
+    }
+    rmSync(staging, { recursive: true });
+    expect(readlinkSync(join(root, ".openmausbot"))).toBe(join(root, ".fluffybot"));
+    expect(readlinkSync(join(root, ".fluffybot", "dotbox"))).toBe(join(root, ".fluffybot", "fluffybot"));
+    expect(readFileSync(join(root, ".openmausbot", "dotbox", "gmi-key"), "utf8")).toBe("arrived");
   });
 });

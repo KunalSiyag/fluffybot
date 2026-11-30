@@ -375,7 +375,7 @@ test("legacy data is moved before lease creation, and the old path links to it",
   try {
     assert.equal(lstatSync(dataDir).isDirectory(), true, "the folder itself moved");
     assert.equal(readFileSync(path.join(dataDir, "keep-me.txt"), "utf8"), "kept");
-    assert.equal(readlinkSync(legacyDataDir), ".fluffybot");
+    assert.equal(readlinkSync(legacyDataDir), process.platform === "win32" ? dataDir : ".fluffybot");
     assert.equal(readFileSync(path.join(legacyDataDir, "keep-me.txt"), "utf8"), "kept");
     assert.deepEqual(JSON.parse(readFileSync(path.join(dataDir, "moved-from.json"), "utf8")), { moves: [{ from: legacyDataDir, pathsRewritten: false }] });
   } finally {
@@ -383,7 +383,7 @@ test("legacy data is moved before lease creation, and the old path links to it",
   }
   const again = acquireDataDirLease(dataDir, { legacyDataDirs: [legacyDataDir] });
   again.release();
-  assert.equal(readlinkSync(legacyDataDir), ".fluffybot", "a second start changes nothing");
+  assert.equal(readlinkSync(legacyDataDir), process.platform === "win32" ? dataDir : ".fluffybot", "a second start changes nothing");
 });
 
 test("process entry API remains compatible with a standalone server", () => {
@@ -798,7 +798,7 @@ test("an older app that left its lease when it stopped does not block the move",
   const stale = { ...recordWrittenByThisProcess(legacyDataDir), pid: await exitedPid() };
   writeFileSync(path.join(legacyDataDir, OLD_LEASE_NAME), `${JSON.stringify(stale)}\n`);
   const lease = acquireDataDirLease(dataDir, { legacyDataDirs: [legacyDataDir] });
-  assert.equal(readlinkSync(legacyDataDir), ".fluffybot-work");
+  assert.equal(readlinkSync(legacyDataDir), process.platform === "win32" ? dataDir : ".fluffybot-work");
   assert.notEqual(JSON.parse(readFileSync(path.join(dataDir, OLD_LEASE_NAME), "utf8")).pid, stale.pid, "the dead record was recovered");
   lease.release();
 });

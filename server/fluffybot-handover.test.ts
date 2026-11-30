@@ -185,8 +185,8 @@ describe("fluffybot handover", () => {
       expect(readFileSync(join(after.stateDir, "gmi-key"), "utf8")).toBe(`${KEY}\n`);
       expect(readFileSync(join(after.stateDir, "adapter-token"), "utf8")).toBe("old-token");
       expect(readFileSync(join(after.root, ".claude/.credentials.json"), "utf8")).toBe("{\"signedIn\":true}");
-      expect(readlinkSync(join(after.root, ".openmausbot"))).toBe(".fluffybot");
-      expect(readlinkSync(join(after.root, ".fluffybot/dotbox"))).toBe("fluffybot");
+      expect(readlinkSync(join(after.root, ".openmausbot"))).toBe(process.platform === "win32" ? join(after.root, ".fluffybot") : ".fluffybot");
+      expect(readlinkSync(join(after.root, ".fluffybot/dotbox"))).toBe(process.platform === "win32" ? join(after.root, ".fluffybot", "fluffybot") : "fluffybot");
       expect(readFileSync(join(after.root, ".openmausbot/dotbox/gmi-key"), "utf8")).toBe(`${KEY}\n`);
       expect(lstatSync(join(after.root, ".fluffybot")).isDirectory()).toBe(true);
       expect(next.status().adopted?.from).toBe(OLD);

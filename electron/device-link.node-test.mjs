@@ -247,12 +247,14 @@ test("the link signs in like the poll, takes My Cloud's word for this computer's
   const stop = new AbortController();
   let opened = 0;
   const connects = [];
-  const running = runDeviceLink({ url: end.url, headers: { cookie: "fluffybot_session=s", "x-fluffybot-computer-secret": "a".repeat(64) }, signal: stop.signal, onOpen: () => opened++, openMs: 100,
+  // Node 24 loads its WebSocket while a process's first one opens: over 100 ms on a Windows runner.
+  const openMs = 1_000;
+  const running = runDeviceLink({ url: end.url, headers: { cookie: "fluffybot_session=s", "x-fluffybot-computer-secret": "a".repeat(64) }, signal: stop.signal, onOpen: () => opened++, openMs,
     egress: { interfaces: () => ({}), resolve: async () => [{ address: SEEN_AS, family: 4 }], connect: (options) => { connects.push(options); return tcpConnect(1, "127.0.0.1"); } } });
   await until(() => end.sessions.length === 1 && opened === 1, "the link to open");
   assert.equal(end.sessions[0].headers.cookie, "fluffybot_session=s");
   assert.equal(end.sessions[0].headers["x-fluffybot-computer-secret"], "a".repeat(64));
-  await delay(250); // past the opening limit: a link that opened is not ended by it
+  await delay(openMs + 50); // past the opening limit: a link that opened is not ended by it
   assert.deepEqual(await end.sessions[0].mux.open({ host: "home-router.test", port: 443 }), { refused: "home-network" }, "the home's own public address is home");
   assert.equal(connects.length, 0);
   stop.abort();
