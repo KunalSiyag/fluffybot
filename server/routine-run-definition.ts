@@ -1,4 +1,5 @@
 import { cloneAttachments } from "./routine-attachments.ts";
+import { cloneSchedule } from "./routine-schedules.ts";
 import type { Routine, RoutineManagerOptions, RoutineRun } from "./routines.ts";
 import { RUN_ON_BOT } from "../shared/legacy-names.ts";
 
@@ -37,5 +38,21 @@ export function routineRunDefinition(routine: Routine): Pick<RoutineRun,
     runOn: routine.runOn ?? RUN_ON_BOT,
     access: routine.access,
     deliver: routine.deliver,
+  };
+}
+
+export function cloneRoutine(routine: Routine): Routine {
+  return {
+    ...routine,
+    schedule: cloneSchedule(routine.schedule),
+    attachments: cloneAttachments(routine.attachments),
+  };
+}
+
+export function cloneRun(run: RoutineRun): RoutineRun {
+  return {
+    ...run,
+    attachments: cloneAttachments(run.attachments),
+    denials: run.denials ? [...run.denials] : undefined,
   };
 }
