@@ -1,7 +1,9 @@
 import type { Server } from "node:http";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
-import { boatStateFor, startAdapter, type AdapterOptions } from "./adapter.ts";
+import { startAdapter } from "./adapter.ts";
+import { boatStateFor } from "./adapter-boat.ts";
+import type { AdapterOptions } from "./adapter-options.ts";
 import { AgentboxClient } from "./client.ts";
 import { createFakeAgentbox, FAKE_AGENTBOX_BASE, type FakeAgentbox } from "./fake-agentbox.ts";
 import { withLegacySandboxCommand } from "../sandbox-commands.ts";

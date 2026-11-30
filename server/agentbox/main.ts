@@ -4,7 +4,8 @@ import { pathToFileURL } from "node:url";
 
 import { AgentboxClient } from "./client.ts";
 import { AgentboxV2Client, type TemplateSpec, templateSpecFromEnv } from "./client-v2.ts";
-import { startAdapter, type AdapterOptions } from "./adapter.ts";
+import { startAdapter } from "./adapter.ts";
+import type { AdapterOptions } from "./adapter-options.ts";
 import { sandboxCommand } from "../sandbox-commands.ts";
 import { adoptLegacyEnv } from "../../shared/brand.ts";
 

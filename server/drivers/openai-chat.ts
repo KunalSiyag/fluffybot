@@ -1,7 +1,4 @@
-import { createHash } from "node:crypto";
 import type {
-  DriverCreateInput,
-  ModelCatalog,
   ProviderInstance,
   RuntimeEvent,
   RuntimeEventListener,
@@ -23,7 +20,7 @@ import { geminiChatRequest, isGeminiTarget } from "./gemini-chat-request.ts";
 import { closestModel, refusedTools, requestQuirks, retiredModel, safeChatRequest } from "./chat-recovery.ts";
 import type { TurnRecovery } from "../../shared/turn-recovery.ts";
 import { conversationLanguage, serverLine } from "../server-lines.ts";
-import { completionError, httpErrorDetail, ProviderRefusal, refusedToolCall, refusedToolCallFailure, rejectsReasoningReplay, rejectsToolsParameter, RejectedToolCallError, UnsupportedChatToolsError, UnsupportedReasoningReplayError, type ProviderBody } from "./openai-chat-refusals.ts";
+import { completionError, httpErrorDetail, ProviderRefusal, refusedToolCall, refusedToolCallFailure, rejectsReasoningReplay, rejectsToolsParameter, RejectedToolCallError, UnsupportedChatToolsError, UnsupportedReasoningReplayError } from "./openai-chat-refusals.ts";
 import { ChatRepeatGuard } from "./chat-repeat-guard.ts";
 import { TextCallHoldback, textToolCalls } from "./chat-text-tool-calls.ts";
 import { createModelRoutes, ModelRouteRefused, noRouteLeft, readResponsesStream, responsesRequest, routeRefusal, type ModelRoute, type ResponseItem } from "./openai-responses.ts";
@@ -35,54 +32,10 @@ import { requestTooLargeMessage } from "../../shared/request-too-large.ts";
 import { toolSchemaProfileFor } from "../tool-schema-profile.ts";
 import { classifyContinuable, writeTurnHandoff } from "../turn-continuation.ts";
 import { KEY_REJECTED_REASON, keyRejected, noteKeyAccepted, noteKeyRejected, rejectsKey } from "../key-rejections.ts";
-import { noteModelListChange } from "../model-list-events.ts";
 import type { Agent } from "undici";
-
-export interface OpenAIChatMessage {
-  role: "system" | "user" | "assistant" | "tool";
-  content: string | ChatContentPart[] | null;
-  tool_calls?: ChatToolCall[];
-  tool_call_id?: string;
-  reasoning_content?: string;
-  reasoning?: string;
-  reasoning_details?: Record<string, unknown>[];
-}
-
-interface Usage {
-  input: number;
-  output: number;
-}
-
-export interface Completion {
-  text: string;
-  reasoning: string;
-  usage: Usage | null;
-  toolCalls: ChatToolCall[];
-  finishReason: string | null;
-  protocolReasoning: string;
-  protocolReasoningDetails: Record<string, unknown>[];
-  /** Every output item of a Responses API reply, encrypted reasoning included, for the next round of this turn only. */
-  responseOutput?: ResponseItem[];
-}
-
-interface CompletionJson extends ProviderBody {
-  model?: string;
-  choices?: Array<{
-    index?: number;
-    message?: { content?: unknown; reasoning_content?: unknown; reasoning?: unknown; reasoning_details?: unknown; tool_calls?: unknown; function_call?: unknown };
-    delta?: { content?: unknown; reasoning_content?: unknown; reasoning?: unknown; reasoning_details?: unknown; tool_calls?: unknown; function_call?: unknown };
-    finish_reason?: string | null;
-  }>;
-  usage?: { prompt_tokens?: number; completion_tokens?: number; prompt_tokens_details?: { cached_tokens?: number }; cost?: number };
-  /** Groq reports streaming usage in its final x_groq envelope. */
-  x_groq?: { usage?: CompletionJson["usage"] };
-}
-
-interface NativeLog {
-  source: string;
-  outgoing(turn: SendTurnInput, messages: OpenAIChatMessage[], model: string, tools: ChatToolDefinition[]): unknown;
-  incoming(completion: Completion): unknown;
-}
+import { completionUsage, usageFrom, type Completion, type CompletionJson, type OpenAIChatMessage, type RuntimeOptions, type Usage } from "./openai-chat-types.ts";
+import { fingerprint, MAX_DELIVERED_THREADS, replayDelivered, type DeliveredUserMessage } from "./openai-chat-replay.ts";
+import { liveModelList } from "./openai-chat-model-list.ts";
 
 // Node's fetch (undici 7.29 in Electron 43, 8.9 in Node 26) fails a request after 300 s without response headers
 // or body bytes, whatever its signal allows. A local model sends nothing until its first token.
@@ -95,52 +48,6 @@ async function fetchPastLimit(url: string, init: RequestInit): Promise<Response>
   return fetchWithoutLimits(url, { ...init, dispatcher: unlimitedAgent } as Parameters<typeof fetchWithoutLimits>[1]) as unknown as Promise<Response>;
 }
 
-interface RuntimeOptions<Config> {
-  input: DriverCreateInput<Config>;
-  driverKind: string;
-  apiKey: string;
-  apiUrl: string;
-  models: () => ModelCatalog;
-  requestBody(model: string, messages: OpenAIChatMessage[], stream: boolean): Record<string, unknown>;
-  httpErrorLabel: string;
-  missingKeyError: string;
-  unavailableReason: string;
-  timeoutMs: number;
-  /** Ask a server on this machine or network for its models this often while a reply is pending, and stop the reply
-   * when it misses LIVENESS_MISSES checks in a row: it crashed, froze or left the network. */
-  livenessEveryMs?: number;
-  nativeLog: NativeLog;
-  refreshModels?: () => Promise<void>;
-  generateModel?: () => string;
-  reasoning?: boolean;
-  /** Cerebras rejects `reasoning_content` and takes `reasoning`. */
-  reasoningReplayField?: "reasoning_content" | "reasoning";
-  contentText?: (content: unknown) => string;
-  billing?: "metered";
-  includeUsageInCompleted?: boolean;
-  noBodyError?: string;
-  retryScale?: number;
-  tools?: boolean;
-  computerUse?: boolean;
-  /** A text-only model keeps the computer and browser tools but never receives a screenshot or attachment. */
-  imageInput?: (model: string) => boolean;
-  /** The name to send for a model, when its server knows it by another. */
-  servedModel?: (model: string) => Promise<string>;
-  /** Smaller models announce a step and end the turn without calling a tool; such a reply gets a nudge, at most three
-   * per turn and each only after tool progress since the last. */
-  nudgeAnnouncedAction?: boolean;
-  /** A model on this machine or network: read a tool call it wrote as text, stop it repeating itself, and send it back
-   * to fix a failed call instead of ending the turn on it. */
-  localModel?: boolean;
-}
-
-const usageFrom = (usage: CompletionJson["usage"]): Usage | null =>
-  usage
-    ? { input: usage.prompt_tokens ?? 0, output: usage.completion_tokens ?? 0 }
-    : null;
-
-const completionUsage = (json: CompletionJson) => json.usage ?? json.x_groq?.usage;
-
 const asError = (value: unknown): Error =>
   value instanceof Error ? value : new Error(String(value));
 
@@ -149,50 +56,6 @@ const MAX_TURN_TOOL_CALLS = 200;
 const MAX_ANNOUNCEMENT_NUDGES = 3;
 const stoppedAfter = (count: string) =>
   `Stopped after ${count} without a final answer. The steps so far already ran, so ask only for what's left.`;
-
-interface DeliveredUserMessage {
-  text: string;
-  sent: string;
-  volatile?: string;
-  after: string;
-}
-
-const MAX_REPLAY_EXTRA_BYTES = 24_000;
-const MAX_DELIVERED_THREADS = 256;
-
-const fingerprint = (text: string) => createHash("sha256").update(text).digest("base64url");
-
-function replayDelivered(
-  transcript: ReadonlyArray<{ role: "user" | "assistant"; text: string }>,
-  records: readonly DeliveredUserMessage[],
-): { content: Map<number, string>; matched: DeliveredUserMessage[]; volatile: string | undefined } {
-  const found: Array<{ index: number; record: DeliveredUserMessage }> = [];
-  let next = records.length - 1;
-  for (let index = transcript.length - 1; index >= 0 && next >= 0; index--) {
-    const message = transcript[index]!;
-    if (message.role !== "user" || !message.text) continue;
-    const after = index > 0 ? fingerprint(transcript[index - 1]!.text) : undefined;
-    for (let at = next; at >= 0; at--) {
-      const record = records[at]!;
-      if (record.text !== message.text && !record.text.endsWith("\n\n" + message.text)) continue;
-      if (after !== undefined && record.after !== after) continue;
-      found.unshift({ index, record });
-      next = at - 1;
-      break;
-    }
-  }
-  const content = new Map<number, string>();
-  let volatile: string | undefined;
-  let budget = MAX_REPLAY_EXTRA_BYTES;
-  for (const { index, record } of found) {
-    const extra = Buffer.byteLength(record.sent) - Buffer.byteLength(transcript[index]!.text);
-    if (extra > budget) break;
-    budget -= extra;
-    content.set(index, record.sent);
-    if (record.volatile !== undefined) volatile = record.volatile;
-  }
-  return { content, matched: found.map(({ record }) => record), volatile };
-}
 
 const CORRECTIVE_ROUND = "[FluffyBot: a tool call in this turn failed (its result is marked ok:false). Re-run the failed operations with corrected inputs where possible, check the results, then give your final answer. Do not report results you did not get.]";
 const NUDGE_ANNOUNCED_ACTION = "You said what you would do next but called no tool. Use your tools for only the remaining work, or reply with verified results if nothing is left to do. Never repeat an operation that succeeded, was denied, or may already have taken effect; inspect its state instead. Do not retry a destructive operation.";
@@ -214,40 +77,6 @@ const LOCAL_CORRECTIVE_ROUNDS = 2;
 
 const TEXT_ONLY_ATTACHMENT_NOTE = "[The person attached image(s), but this model cannot see images. Say so if the request depends on them.]";
 const TEXT_ONLY_SCREENSHOT_NOTE = "[Screenshot not shown: this model cannot see images. Read the page with a snapshot or a text tool instead.]";
-
-const MODEL_LIST_FRESH_MS = 10 * 60_000;
-const MODEL_LIST_RETRY_MS = 60_000;
-const MODEL_LIST_STATUS_WAIT_MS = 4_000;
-
-function liveModelList(models: () => ModelCatalog, fetchList: () => Promise<void>) {
-  let freshUntil = Date.now() + MODEL_LIST_RETRY_MS;
-  let triedAt = Date.now();
-  let listing: Promise<void> | undefined;
-  const refresh = (): Promise<void> => {
-    if (listing) return listing;
-    const before = models();
-    triedAt = Date.now();
-    listing = fetchList().catch(() => {}).finally(() => {
-      freshUntil = Date.now() + (models() === before ? MODEL_LIST_RETRY_MS : MODEL_LIST_FRESH_MS);
-      noteModelListChange(before, models());
-      listing = undefined;
-    });
-    return listing;
-  };
-  return {
-    refresh,
-    current(): ModelCatalog {
-      if (Date.now() > freshUntil) void refresh();
-      return models();
-    },
-    async beforeStatus(): Promise<void> {
-      if (!listing && Date.now() - triedAt < MODEL_LIST_RETRY_MS) return;
-      let timer: NodeJS.Timeout | undefined;
-      await Promise.race([refresh(), new Promise<void>((resolve) => { timer = setTimeout(resolve, MODEL_LIST_STATUS_WAIT_MS); })]);
-      clearTimeout(timer);
-    },
-  };
-}
 
 export function createOpenAIChatRuntime<Config>(options: RuntimeOptions<Config>): ProviderInstance {
   const { input } = options;

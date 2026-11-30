@@ -3,7 +3,8 @@
 import type { Server } from "node:http";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
-import { startAdapter, type AdapterOptions } from "./adapter.ts";
+import { startAdapter } from "./adapter.ts";
+import type { AdapterOptions } from "./adapter-options.ts";
 import { AgentboxV2Client } from "./client-v2.ts";
 import { createFakeAgentboxV2, FAKE_V2_BASE, FAKE_V2_DOMAIN, type FakeAgentboxV2 } from "./fake-agentbox-v2.ts";
 import { withLegacySandboxCommand } from "../sandbox-commands.ts";

@@ -8,7 +8,7 @@
 // With snapshots on, a computer's disk outlives GMI's pause retention: it is snapshotted before it sleeps and shortly
 // before its lifetime ends, and once GMI has reclaimed the sandbox the computer reads as asleep and wakes by launching
 // its newest snapshot under the same Boat id. Snapshots carry the same metadata, so this too survives a restart.
-import { createHash, randomBytes, randomInt, timingSafeEqual } from "node:crypto";
+import { randomBytes } from "node:crypto";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 
 import {
@@ -18,23 +18,18 @@ import {
   sandboxStatus,
   validateSandboxPath,
   type AgentboxAgent,
-  type AgentboxClient,
   type AgentboxExecution,
-  type AgentboxPage,
   type AgentboxSandbox,
   type AgentboxSnapshot,
 } from "./client.ts";
 import { AGENTD_SOURCE, AGENTD_VERSION } from "./agentd.ts";
-import { ChannelLost, openAgentChannel, webSocketShell, type AgentChannel, type ShellConnect } from "./shell-channel.ts";
+import { ChannelLost, openAgentChannel, webSocketShell, type AgentChannel } from "./shell-channel.ts";
 import { withLegacySandboxCommand } from "../sandbox-commands.ts";
-import { PRODUCT_ID } from "../../shared/brand.ts";
-import { LEGACY_SANDBOX_MARKS, LEGACY_SANDBOX_TEMPLATES } from "../../shared/legacy-names.ts";
+import { LEGACY_SANDBOX_TEMPLATES } from "../../shared/legacy-names.ts";
+import { HttpError, tokenMatches, send, sendError, translate, readJson } from "./adapter-http.ts";
+import type { SnapshotCalls, AdapterOptions, Pending, Known, DeletionOperation } from "./adapter-options.ts";
+import { BOAT_ID, OPERATION_ID, MARK, MARKS, isMarked, newBoatId, boatStateFor, metadataOf, validName } from "./adapter-boat.ts";
 
-const BOAT_ID_ALPHABET = "23456789abcdefghjkmnpqrstuvwxyz";
-const BOAT_ID = /^bx_[23456789abcdefghjkmnpqrstuvwxyz]{8}$/;
-const OPERATION_ID = /^bdop_[a-f0-9]{32}$/;
-const SAFE_CODE = /^[a-z0-9_]{1,64}$/;
-const MAX_JSON_BYTES = 1024 * 1024;
 const MAX_UPLOAD_JSON_BYTES = 96 * 1024 * 1024;
 const MAX_COMMAND_LENGTH = 64 * 1024;
 const MAX_REMEMBERED = 4_096;
@@ -47,206 +42,12 @@ const STOPGAP_AGENT_MS = 5 * 60_000;
 /** Bigger files are slow through a PTY (about 1 MB/s), so they go over the data-plane HTTP API. */
 const CHANNEL_READ_MAX_BYTES = 1024 * 1024;
 const AGENTD_PATH = `/tmp/fluffybot-agentd-${AGENTD_VERSION}.cjs`;
-/** The metadata key (value "1") a bot's computer is launched and snapshotted with, then every key that has marked one. */
-const MARK = PRODUCT_ID;
-const MARKS: readonly string[] = [MARK, ...LEGACY_SANDBOX_MARKS];
-const isMarked = (metadata: Record<string, string>) => MARKS.some((mark) => metadata[mark] === "1");
-
-type SnapshotCalls = Required<Pick<AdapterOptions["client"], "createSnapshot" | "getSnapshot" | "listSnapshots" | "deleteSnapshot">>;
-
 const message = (error: unknown) => (error instanceof Error ? error.message : String(error));
-
-export interface AdapterOptions {
-  client: Pick<AgentboxClient,
-    "getAgent" | "launch" | "getSandbox" | "listSandboxes" | "deleteSandbox" | "pause" | "resume"
-    | "execute" | "getExecution" | "cancelExecution" | "uploadFile" | "downloadFile"> & {
-    /** Sandbox v2 clients implement this (metadata PATCH), which makes renames after launch work. */
-    updateMetadata?(id: string, metadata: Record<string, string>): Promise<unknown>;
-    createSnapshot?(sandboxId: string, metadata: Record<string, string>, idempotencyKey: string): Promise<AgentboxSnapshot>;
-    getSnapshot?(id: string): Promise<AgentboxSnapshot>;
-    listSnapshots?(options: { page?: number; pageSize?: number }): Promise<AgentboxPage<AgentboxSnapshot>>;
-    deleteSnapshot?(id: string): Promise<void>;
-    openShell?(id: string): Promise<{ url: string; token: string }>;
-    closeShell?(id: string): Promise<void>;
-  };
-  /** Shared secret the server sends as its Boat token. */
-  token: string;
-  /** Agent (template) slug the sandboxes launch from. */
-  agent: string;
-  instanceType?: string;
-  snapshotId?: string;
-  /** Overrides the Agent's own data center. */
-  idc?: string;
-  /** Pins an Agentbox lifetime. On v1, unset keeps the platform's auto-renewing default; on v2 an unset
-   * lifetime defaults to 300 s there, so the v2 client sends its own default (24 h). Expiry deletes
-   * the sandbox, or pauses it when autoPause is on. */
-  timeoutSeconds?: number;
-  /** Sandbox v2: pause instead of deleting when the lifetime expires (the v2 client defaults this on). */
-  autoPause?: boolean;
-  /** Sandbox v2: require a traffic token on port URLs; breaks plain browser links, so keep off for phones. */
-  secure?: boolean;
-  /** `{endpoint}`, `{host}`, `{port}`, `{id}`; default `{endpoint}/vnc.html?autoconnect=1&resize=scale`. */
-  desktopUrlTemplate?: string;
-  desktopPort?: number;
-  /** Run after a resume or a launch from a snapshot, before the computer reports ready (both are cold starts that skip
-   * the image's start command). */
-  resumeCommand?: string;
-  /** Sandbox v2: keep each computer's disk with snapshots (see the header). Needs a client with the snapshot calls. */
-  snapshots?: boolean;
-  /** How long before a running computer's lifetime ends it is snapshotted. Default 30 minutes. */
-  snapshotLeadSeconds?: number;
-  /** How long a snapshot may stay `creating` before the computer sleeps without it. Default 10 minutes. */
-  snapshotWaitMs?: number;
-  /** How often running computers are checked against snapshotLeadSeconds. Default 10 minutes. */
-  sweepIntervalMs?: number;
-  /** Sandbox v2: run commands and small file reads over one persistent shell connection per running computer, with
-   * the data-plane API as the fallback. Needs a client with openShell and closeShell. */
-  shellChannel?: boolean;
-  /** Transport for the shell channel; defaults to a WebSocket. */
-  shellConnect?: (url: string, token: string) => ShellConnect;
-  /** Run in the background each time a computer's shell channel opens, to start slow apps before they are needed. */
-  warmCommand?: string;
-  /** Upper bound for one command when the caller never hangs up. */
-  commandMaxMs?: number;
-  pollIntervalMs?: number;
-  /** A created computer the server never names is forgotten after this. */
-  pendingTtlMs?: number;
-  maxFileBytes?: number;
-  log?: (line: string) => void;
-  now?: () => number;
-}
-
-interface Pending {
-  boxId: string;
-  createdAt: number;
-}
-
-interface Known {
-  taskId: string;
-  name: string;
-}
-
-interface DeletionOperation {
-  id: string;
-  kind: "sandbox";
-  targetId: string;
-  status: "pending" | "processing" | "blocked" | "completed";
-  stage: string | null;
-  createdAt: string;
-}
-
-class HttpError extends Error {
-  status: number;
-  code: string;
-
-  constructor(status: number, code: string, message: string) {
-    super(message);
-    this.status = status;
-    this.code = code;
-  }
-}
-
-const sha256 = (value: string) => createHash("sha256").update(value).digest();
-
-function tokenMatches(expected: string, header: string | undefined): boolean {
-  const match = /^Bearer\s+(.+)$/i.exec(header ?? "");
-  if (!match) return false;
-  return timingSafeEqual(sha256(expected), sha256(match[1].trim()));
-}
-
-function newBoatId(): string {
-  let id = "bx_";
-  for (let i = 0; i < 8; i += 1) id += BOAT_ID_ALPHABET[randomInt(BOAT_ID_ALPHABET.length)];
-  return id;
-}
 
 function remember<K, V>(map: Map<K, V>, key: K, value: V): void {
   map.delete(key);
   map.set(key, value);
   while (map.size > MAX_REMEMBERED) map.delete(map.keys().next().value as K);
-}
-
-/** Agentbox status → Boat state; null means the sandbox is gone for good (Boat would answer 404). */
-export function boatStateFor(status: string): string | null {
-  switch (status) {
-    case "running":
-      return "ready";
-    case "pausing":
-      return "archiving";
-    case "paused":
-      return "archived";
-    case "error":
-    case "failed":
-      return "error";
-    case "stopping":
-    case "stopped":
-    case "deleting":
-    case "deleted":
-      return null;
-    default:
-      // pending, creating, starting, resuming and anything new: still coming up.
-      return "provisioning";
-  }
-}
-
-function metadataOf(sandbox: AgentboxSandbox): Record<string, string> {
-  const raw = sandbox.metadata;
-  if (!raw || typeof raw !== "object") return {};
-  return Object.fromEntries(Object.entries(raw).filter((entry): entry is [string, string] => typeof entry[1] === "string"));
-}
-
-function validName(name: unknown): name is string {
-  return typeof name === "string" && name.length > 0 && name.length <= 100 && !/[\r\n]/.test(name);
-}
-
-function send(res: ServerResponse, status: number, body: unknown): void {
-  const text = JSON.stringify(body);
-  res.writeHead(status, { "content-type": "application/json", "content-length": Buffer.byteLength(text), "cache-control": "no-store" });
-  res.end(text);
-}
-
-function sendError(res: ServerResponse, status: number, code: string, message: string): void {
-  send(res, status, { ok: false, message, error: { code: SAFE_CODE.test(code) ? code : "error", message } });
-}
-
-/** Agentbox failures in Boat's vocabulary. The adapter's own key being refused is a server fault, not the person's token. */
-function translate(error: unknown): HttpError {
-  if (error instanceof HttpError) return error;
-  if (error instanceof AgentboxError) {
-    const code = (error.code ?? "").toLowerCase();
-    const safe = SAFE_CODE.test(code) ? code : "agentbox_error";
-    if (error.status === 0) return new HttpError(502, "agentbox_unreachable", "Agentbox could not be reached");
-    if (error.status === 401 || error.status === 403) {
-      return new HttpError(502, "agentbox_auth", "Agentbox rejected the adapter's GMI_AGENTBOX_API_KEY");
-    }
-    if (error.status >= 500) return new HttpError(502, safe, `Agentbox: ${error.message}`);
-    if ([400, 404, 409, 410, 413, 422, 429].includes(error.status)) return new HttpError(error.status, safe, `Agentbox: ${error.message}`);
-    return new HttpError(502, safe, `Agentbox: ${error.message}`);
-  }
-  return new HttpError(500, "internal", "adapter error");
-}
-
-async function readBody(req: IncomingMessage, limit: number): Promise<Buffer> {
-  const chunks: Buffer[] = [];
-  let size = 0;
-  for await (const chunk of req) {
-    const buffer = chunk as Buffer;
-    size += buffer.length;
-    if (size > limit) throw new HttpError(413, "payload_too_large", "request body is too large");
-    chunks.push(buffer);
-  }
-  return Buffer.concat(chunks);
-}
-
-async function readJson(req: IncomingMessage, limit = MAX_JSON_BYTES): Promise<Record<string, unknown>> {
-  const raw = await readBody(req, limit);
-  if (!raw.length) return {};
-  try {
-    const parsed: unknown = JSON.parse(raw.toString("utf8"));
-    if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) return parsed as Record<string, unknown>;
-  } catch {
-  }
-  throw new HttpError(400, "invalid_json", "request body must be a JSON object");
 }
 
 export function createAdapter(options: AdapterOptions) {

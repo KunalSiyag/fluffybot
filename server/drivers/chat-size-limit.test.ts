@@ -9,7 +9,7 @@ import { recordEvents } from "../testing/events.ts";
 import { removeTempDir } from "../testing/cleanup.ts";
 import { requestTooLargeMessage } from "../../shared/request-too-large.ts";
 import { IMAGE_OMITTED, refusesRequestSize, smallerResend, TOOL_OUTPUT_SHORTENED } from "./chat-size-limit.ts";
-import type { OpenAIChatMessage } from "./openai-chat.ts";
+import type { OpenAIChatMessage } from "./openai-chat-types.ts";
 import { OpenAICompatDriver } from "./openai-compat.ts";
 
 const NGINX_413 = "<html>\r\n<head><title>413 Request Entity Too Large</title></head>\r\n<body>\r\n<center><h1>413 Request Entity Too Large</h1></center>\r\n<hr><center>nginx</center>\r\n</body>\r\n</html>\r\n";

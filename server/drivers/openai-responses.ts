@@ -1,7 +1,7 @@
 // OpenAI's Responses API, for the models that refuse function tools over Chat Completions. The turn keeps its
 // Chat-shaped messages; this file translates them on the way out and reads the event stream on the way in.
 // https://developers.openai.com/api/docs/guides/migrate-to-responses
-import type { Completion, OpenAIChatMessage } from "./openai-chat.ts";
+import type { Completion, OpenAIChatMessage } from "./openai-chat-types.ts";
 import type { ChatContentPart } from "./chat-images.ts";
 import type { ChatToolDefinition } from "./chat-mcp-tools.ts";
 import { ChatProtocolError, ChatToolCalls, object } from "./openai-chat-protocol.ts";
