@@ -176,6 +176,8 @@ describe("cloud desktop viewer", () => {
   it("hands the session the VNC password, then splices the browser onto the sandbox's outbound relay", async () => {
     // Fake x11vnc: RFB banner on connect, HELLO -> WORLD.
     vnc = net.createServer((socket) => {
+      // Windows resets the sockets of a killed process: afterEach kills the relay that dialed this one.
+      socket.on("error", () => {});
       socket.write("RFB 003.008\n");
       socket.on("data", (data) => { if (data.toString("latin1") === "HELLO") socket.write("WORLD"); });
     });

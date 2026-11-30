@@ -21,6 +21,7 @@ posixOnly("usage attribution e2e", () => {
   let finishGate: string;
   let codexSteerGate: string;
   let costState: string;
+  let acpRequests: string;
 
   type Reply = { status: number; body: any };
   const request = async (headers: Record<string, string>, method: string, path: string, body?: unknown): Promise<Reply> => {
@@ -60,6 +61,12 @@ posixOnly("usage attribution e2e", () => {
     const text = readFileSync(file, "utf8");
     return text.slice(0, text.lastIndexOf("\n") + 1).split("\n").filter(Boolean).map((line) => JSON.parse(line)).filter((row) => row.botId === botId);
   };
+  const promptsReceived = (botId: string) => {
+    if (!existsSync(acpRequests)) return 0;
+    const text = readFileSync(acpRequests, "utf8");
+    return text.slice(0, text.lastIndexOf("\n") + 1).split("\n").filter(Boolean).map((line) => JSON.parse(line))
+      .filter((row) => row.method === "session/prompt" && row.cwd.includes(botId)).length;
+  };
   const newBot = async (instanceId: string, model: string) => {
     const created = (await api("POST", "/api/bots")).body.bot;
     await api("PATCH", `/api/bots/${created.id}`, { modelSelection: { instanceId, model } });
@@ -75,6 +82,7 @@ posixOnly("usage attribution e2e", () => {
     finishGate = join(home, "finish-steered-turn.gate");
     codexSteerGate = join(home, "codex-steer-refused.gate");
     costState = join(home, "claude-cost-state");
+    acpRequests = join(home, "acp-requests.jsonl");
     mkdirSync(costState);
     writeFileSync(
       join(home, ".fluffybot", "config.json"),
@@ -92,7 +100,7 @@ posixOnly("usage attribution e2e", () => {
             environment: { FAKE_CLAUDE_MODE: "slow", FAKE_CLAUDE_SLOW_FINISH_GATE: finishGate },
             config: { cli: FAKE_CLAUDE, permissionMode: "bypassPermissions" },
           },
-          acp: { driver: "grokAgent", environment: { FAKE_ACP_MODE: "hang" }, config: { cli: FAKE_ACP, fullAuto: true } },
+          acp: { driver: "grokAgent", environment: { FAKE_ACP_MODE: "hang", FAKE_ACP_RPC_APPEND_FILE: acpRequests }, config: { cli: FAKE_ACP, fullAuto: true } },
           // reports tokens (10 in, 5 out) but no price, like every engine but Claude
           acpHappy: { driver: "grokAgent", config: { cli: FAKE_ACP, fullAuto: true } },
           codexRace: {
@@ -176,7 +184,7 @@ posixOnly("usage attribution e2e", () => {
   it("a queued message leaves the running turn with its starter, and its own turn is booked to its sender", async () => {
     const bot = await newBot("acp", "fake-model");
     expect((await api("POST", `/api/bots/${bot.id}/messages`, { text: "owner's work" })).status).toBe(202);
-    await waitFor(async () => (await getBot(bot.id)).busy === true, "the owner's turn to start");
+    await waitFor(() => promptsReceived(bot.id) === 1, "the owner's turn to reach the engine");
     const asPaired = await asPerson();
     const queued = await asPaired("POST", `/api/bots/${bot.id}/messages`, { text: "person's follow-up" });
     expect(queued.body.queued).toBe(true);
@@ -185,7 +193,7 @@ posixOnly("usage attribution e2e", () => {
     await waitFor(() => ledger(bot.id).length === 1, "the owner's turn to be booked");
     expect(ledger(bot.id)[0].trigger).toEqual(owner);
 
-    await waitFor(async () => (await getBot(bot.id)).messages.some((m: any) => m.text === "person's follow-up"), "the queued turn to start");
+    await waitFor(() => promptsReceived(bot.id) === 2, "the queued turn to reach the engine");
     await api("POST", `/api/bots/${bot.id}/interrupt`);
     await waitFor(() => ledger(bot.id).length === 2, "the queued turn to be booked");
     expect(ledger(bot.id)[1].trigger).toEqual(person);

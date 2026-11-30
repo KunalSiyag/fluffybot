@@ -157,7 +157,7 @@ describe("taking control never waits for the screen preview", () => {
     expect(took.body.held).toBe(true);
     const joined = await api("POST", `/api/bots/${bot.id}/computer/join?threadId=${bot.threadId}`, {});
     expect(joined.status, `the desktop link waited on the preview: ${JSON.stringify(joined.body)}`).toBe(200);
-    expect(joined.body.joinUrl).toBe(`https://desktop.invalid/${rows[0]!.id}`);
+    expect(joined.body.joinUrl).toBe(`${base}/desktop-viewer#target=cloud%2F${bot.id}`);
     const slept = await api("POST", `/api/bots/${bot.id}/computer/sleep`, {});
     expect(slept.status, "putting it to sleep must still wait for the capture").toBe(409);
 
@@ -191,7 +191,7 @@ describe("taking control never waits for the screen preview", () => {
     expect(map.body.owned).toBe(true);
     const mapJoined = await api("POST", `/api/team-computers/${requestId}/join`, {});
     expect(mapJoined.status, `the Team map's desktop link waited on the preview: ${JSON.stringify(mapJoined.body)}`).toBe(200);
-    expect(mapJoined.body.joinUrl).toBe(`https://desktop.invalid/${box}`);
+    expect(mapJoined.body.joinUrl).toBe(`${base}/desktop-viewer#target=cloud%2Fcomputer_${requestId}`);
     await apiOk("POST", `/api/team-computers/${requestId}/control`, { action: "release", controlLeaseId: lease });
 
     releaseShots();
