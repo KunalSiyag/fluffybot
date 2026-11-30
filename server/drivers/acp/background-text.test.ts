@@ -9,7 +9,8 @@ import type { ProviderDriver, ProviderInstance, TextGenerationUsage } from "../.
 import { removeTempDir } from "../../testing/cleanup.ts";
 import * as procs from "../../procs.ts";
 import { BACKGROUND_TEXT_TIMEOUT_MS } from "./background-text.ts";
-import { createAcpDriver, type AcpConfig, type AcpSupport } from "./core.ts";
+import { createAcpDriver } from "./core.ts";
+import type { AcpConfig, AcpSupport } from "./support.ts";
 import { CursorAgentDriver } from "./cursor.ts";
 import { GeminiAgentDriver } from "./gemini.ts";
 import { GrokAgentDriver } from "./grok.ts";

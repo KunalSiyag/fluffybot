@@ -4,7 +4,8 @@ import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import { createHash } from "node:crypto";
 import { resolveCli } from "../../procs.ts";
-import { createAcpDriver, type AcpConfig, type AcpSupport } from "./core.ts";
+import { createAcpDriver } from "./core.ts";
+import type { AcpConfig, AcpSupport } from "./support.ts";
 import type { ModelCatalog } from "../../contracts.ts";
 
 const MODELS: ModelCatalog = {

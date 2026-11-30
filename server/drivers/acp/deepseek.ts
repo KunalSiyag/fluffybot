@@ -32,7 +32,8 @@ import { parse as parseYaml } from "yaml";
 import type { ModelCatalog } from "../../contracts.ts";
 import { harnessHome } from "../../env-path.ts";
 import { resolveCli } from "../../procs.ts";
-import { createAcpDriver, type AcpSupport } from "./core.ts";
+import { createAcpDriver } from "./core.ts";
+import type { AcpSupport } from "./support.ts";
 
 export const DEEPSEEK_MODELS: ModelCatalog = {
   default: "deepseek-official/deepseek-v4-flash",

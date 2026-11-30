@@ -7,7 +7,8 @@ import { join } from "node:path";
 import type { ModelCatalog } from "../../contracts.ts";
 import type { DeviceSignIn } from "../device-auth.ts";
 import { decodeInjectId, hostApiKey, LOCAL_HOSTS, localHost, mergeLocalInject } from "../local-inject.ts";
-import { createAcpDriver, type AcpSupport } from "./core.ts";
+import { createAcpDriver } from "./core.ts";
+import type { AcpSupport } from "./support.ts";
 
 const STATIC_KIMI_MODELS: ModelCatalog = {
   default: "kimi-code/k3",

@@ -5,7 +5,8 @@
 //       "config": { "cli": "my-agent acp" } } } }
 // `cli` is the whole command ("npx -y some-agent acp" works). No auth step: the CLI is signed in from
 // a terminal. Model selection uses ACP, never -m on argv, since conventions differ per CLI.
-import { createAcpDriver, type AcpSupport } from "./core.ts";
+import { createAcpDriver } from "./core.ts";
+import type { AcpSupport } from "./support.ts";
 import { resolveCustomAcpModels } from "./custom-model-catalog.ts";
 
 const CONFIGURE_HINT =

@@ -4,7 +4,8 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { DATA_DIR } from "./config.ts";
 import type { ModelCatalog, ProviderDriver, ProviderInstance, SendTurnInput } from "./contracts.ts";
-import { createAcpDriver, type AcpSupport } from "./drivers/acp/core.ts";
+import { createAcpDriver } from "./drivers/acp/core.ts";
+import type { AcpSupport } from "./drivers/acp/support.ts";
 import { ProviderRegistry } from "./harness/registry.ts";
 import * as procs from "./procs.ts";
 import { holdUntilFirstEngineRead } from "./first-engine-read.ts";

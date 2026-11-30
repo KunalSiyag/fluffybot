@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { StringDecoder } from "node:string_decoder";
 
 import type { ModelCatalog } from "../../contracts.ts";
-import type { AcpConfig } from "./core.ts";
+import type { AcpConfig } from "./support.ts";
 import { killCliTree, spawnCli } from "../../procs.ts";
 import { acpModelOption, acpVariantOption } from "./config-options.ts";
 

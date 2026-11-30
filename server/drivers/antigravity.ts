@@ -10,7 +10,8 @@ import type {
   ProviderSnapshot,
   SendTurnInput,
 } from "../contracts.ts";
-import { createAcpDriver, type AcpConfig, type AcpSupport } from "./acp/core.ts";
+import { createAcpDriver } from "./acp/core.ts";
+import type { AcpConfig, AcpSupport } from "./acp/support.ts";
 import {
   AntigravityAuthController,
   antigravityProfileAuthenticated,

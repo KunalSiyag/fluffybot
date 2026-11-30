@@ -3,7 +3,7 @@
 import type { RequestOutcome, SendTurnInput, TurnNotStartedError } from "../../contracts.ts";
 import type { spawnCli } from "../../procs.ts";
 import { errorReplyFailure, type ErrorReplyFailure } from "../engine-errors.ts";
-import type { AcpConfig } from "./core.ts";
+import type { AcpConfig } from "./support.ts";
 import type { AcpHost, AcpLink } from "./host.ts";
 
 export type AcpAskFinish = (
