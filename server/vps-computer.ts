@@ -9,11 +9,9 @@ import {
   CUA_SOCKET,
   IMAGE as CUA_IMAGE,
   cuaExecArgs,
-  dockerSecurityIsHardened,
   imageLabelsMatch,
   managedImageDockerfile,
   wholeScreenshot,
-  type DockerHardeningConfig,
   BASE_IMAGE_DIGEST,
   BASE_IMAGE_LABEL,
   DRIVER_LABEL,
@@ -21,11 +19,12 @@ import {
   IMAGE_LAYER_VERSION,
   MANAGED_LABEL,
 } from "./container-computer.ts";
+import { dockerSecurityIsHardened, type DockerHardeningConfig } from "./container-hardening.ts";
 import { PIDS_LIMIT, raisePidsLimit } from "./container-limits.ts";
 import { DATA_DIR, isValidSshAlias, vpsSshAlias, type AppConfig } from "./config.ts";
 import { augmentedPath } from "./env-path.ts";
-import { killCliTree, spawnCli } from "./procs.ts";
 import { prepareVpsSsh } from "./vps-ssh.ts";
+import { COMMAND_TIMEOUT_KILL_GRACE_MS, defaultRunner, type VpsCommandRunner } from "./vps-runner.ts";
 import { loadEnvironmentId } from "./environment.ts";
 import { SPAWNED_PROXIES } from "./proxy-paths.ts";
 import { LEGACY_HOST_ID } from "../shared/legacy-names.ts";
@@ -64,10 +63,6 @@ function vpsEnvironmentId(): string {
   if (!vpsEnvironmentIdCache) vpsEnvironmentIdCache = loadEnvironmentId(DATA_DIR);
   return vpsEnvironmentIdCache;
 }
-// ssh + docker need this long to tear down a remote exec over a WAN; an orphaned exec keeps the driver socket busy.
-const COMMAND_TIMEOUT_TERM_GRACE_MS = 5_000;
-// killCliTree also waits up to one second for the forced group exit.
-const COMMAND_TIMEOUT_KILL_GRACE_MS = COMMAND_TIMEOUT_TERM_GRACE_MS + 1_000;
 
 const CONTAINER_NAME = /^[a-zA-Z0-9][a-zA-Z0-9_.-]+$/;
 const CONTAINER_ID = /^[a-f0-9]{12,64}$/i;
@@ -118,16 +113,6 @@ function invalidateVpsStatus(key: string): void {
   // An inspection begun before a mutation must not be joined or republish its result after it.
   pendingStatuses.delete(key);
 }
-
-export interface VpsCommandOptions {
-  input?: string;
-  timeoutMs?: number;
-}
-
-export type VpsCommandRunner = (
-  args: string[],
-  options?: VpsCommandOptions,
-) => Promise<{ stdout: string; stderr: string }>;
 
 export type VpsLifecycleAction = "provision" | "start" | "stop" | "remove";
 
@@ -314,94 +299,6 @@ export function vpsDesktopConnection(botId: string) {
       };
     },
   };
-}
-
-const STREAM_CAP_CHARS = 16 * 1024 * 1024;
-
-function tailCollector() {
-  const chunks: string[] = [];
-  let total = 0;
-  return {
-    push(chunk: string) {
-      chunks.push(chunk);
-      total += chunk.length;
-      for (;;) {
-        const first = chunks[0];
-        if (chunks.length < 2 || first === undefined || total - first.length < STREAM_CAP_CHARS) break;
-        chunks.shift();
-        total -= first.length;
-      }
-    },
-    text(): string {
-      return chunks.join("").slice(-STREAM_CAP_CHARS);
-    },
-  };
-}
-
-export function defaultRunner(args: string[], options: VpsCommandOptions = {}): Promise<{ stdout: string; stderr: string }> {
-  return new Promise((resolve, reject) => {
-    // Docker's SSH transport runs the first `ssh` on PATH: the app's shim, which shares one connection.
-    const ssh = prepareVpsSsh(DATA_DIR, augmentedPath());
-    const child = spawnCli("docker", args, {
-      shell: false,
-      env: { ...process.env, PATH: ssh.path },
-      stdio: ["pipe", "pipe", "pipe"],
-    });
-    const stdout = tailCollector();
-    const stderr = tailCollector();
-    let settled = false;
-    let failure: Error | null = null;
-    let timeout: ReturnType<typeof setTimeout>;
-    const settle = (finish: () => void) => {
-      if (settled) return;
-      settled = true;
-      clearTimeout(timeout);
-      finish();
-    };
-    const fail = (error: Error) => {
-      if (settled || failure) return;
-      failure = error;
-      clearTimeout(timeout);
-      // ssh can hold these pipes after Docker exits; stop only this command's process group (SSH masters detach from it).
-      const cleaned = () => {
-        child.stdin.destroy();
-        child.stdout.destroy();
-        child.stderr.destroy();
-        settle(() => reject(error));
-      };
-      void killCliTree(child, COMMAND_TIMEOUT_TERM_GRACE_MS).then(cleaned, cleaned);
-    };
-    timeout = setTimeout(() => fail(new Error("Docker-over-SSH command timed out")), options.timeoutMs ?? 120_000);
-    timeout.unref?.();
-
-    child.stdout.setEncoding("utf8");
-    child.stderr.setEncoding("utf8");
-    child.stdout.on("data", (chunk: string) => {
-      stdout.push(chunk);
-    });
-    child.stderr.on("data", (chunk: string) => {
-      stderr.push(chunk);
-    });
-    child.stdin.on("error", (error) => {
-      fail(new Error(`Docker-over-SSH stdin failed: ${error.message}`));
-    });
-    child.on("error", (error) => {
-      fail(new Error(`Docker-over-SSH could not start: ${error.message}`));
-    });
-    child.on("close", (code, signal) => {
-      if (failure) return;
-      settle(() => {
-        if (code === 0) return resolve({ stdout: stdout.text(), stderr: stderr.text() });
-        const detail = stderr.text().trim().slice(-1000);
-        reject(new Error(detail || `Docker-over-SSH exited ${code ?? signal ?? "without a status"}`));
-      });
-    });
-    try {
-      child.stdin.end(options.input);
-    } catch (error) {
-      fail(new Error(`Docker-over-SSH stdin failed: ${error instanceof Error ? error.message : String(error)}`));
-    }
-  });
 }
 
 function emptyStatus(botId: string, alias: string | null): VpsComputerStatus {

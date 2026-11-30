@@ -27,13 +27,11 @@ import {
   containerComputerStatus,
   containerRuntimeStatus,
   containerRunArgs,
-  dockerSecurityIsHardened,
   localVmRecreatableOnDemand,
   localVmResumable,
   localVmWorkspaceExists,
   managedImageDockerfile,
   perBotLocalVmTarget,
-  podmanSecurityIsHardened,
   poolLocalVmTarget,
   retireEarlierLocalVm,
   SHARED_LOCAL_VM_TARGET,
@@ -42,6 +40,7 @@ import {
   type LocalVmTarget,
   autoLocalVmAttachable,
 } from "./container-computer.ts";
+import { dockerSecurityIsHardened, podmanSecurityIsHardened } from "./container-hardening.ts";
 import { PIDS_LIMIT } from "./container-limits.ts";
 
 function runner(responses: Record<string, string | Error>) {

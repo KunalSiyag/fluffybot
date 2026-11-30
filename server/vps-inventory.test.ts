@@ -10,8 +10,8 @@ import {
   removeManagedVpsComputer,
   vpsContainerName,
   type ManagedVpsOwner,
-  type VpsCommandRunner,
 } from "./vps-computer.ts";
+import type { VpsCommandRunner } from "./vps-runner.ts";
 
 const CONFIG: AppConfig = { vps: { sshAlias: "production-vps" } };
 const OWNER: ManagedVpsOwner = { botId: "bot-current", name: "Research", inUse: false };

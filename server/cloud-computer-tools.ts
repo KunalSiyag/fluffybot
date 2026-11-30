@@ -1,7 +1,8 @@
 // Served at POST /api/internal/computer/mcp behind a turn-scoped capability, so the Boat credential never leaves this server.
 import type { ValidateFunction } from "ajv";
 import { randomBytes } from "node:crypto";
-import { isolatedRemoteCommand, runCommand, screenshotBoat } from "./boat.ts";
+import { runCommand, screenshotBoat } from "./boat.ts";
+import { isolatedRemoteCommand } from "./boat-commands.ts";
 import { isRedditAddress, REDDIT_REFUSAL } from "./browser/egress/reddit.ts";
 import type { AppConfig } from "./config.ts";
 import { controlRefusal, type ControlState } from "./control-client.ts";

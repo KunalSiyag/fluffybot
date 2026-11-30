@@ -50,8 +50,8 @@ import {
   vpsUnavailableHint,
   inspectVpsForAuto,
   reuseVps,
-  type VpsCommandRunner,
 } from "./vps-computer.ts";
+import type { VpsCommandRunner } from "./vps-runner.ts";
 
 const BOT_ID = "bot-1234-abcd";
 const CONFIG: AppConfig = { vps: { sshAlias: "production-vps" } };

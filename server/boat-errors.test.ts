@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { boatErrorMessage, boatRefusal } from "./boat.ts";
+import { boatErrorMessage, boatRefusal } from "./boat-errors.ts";
 
 const billing = {
   ok: false,
