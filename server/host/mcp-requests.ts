@@ -92,11 +92,11 @@ export class McpRequestService {
     if (!message || !card || !request) return null;
     if (request.botId !== args.botId || request.threadId !== args.threadId) return { status: 403, body: { error: "This card belongs to another conversation." } };
     if (args.behavior !== "allow" && args.behavior !== "deny") return { status: 400, body: { error: `Answer with ${card.options.join(" or ")}.` } };
-    if (args.behavior === "allow" && !ownerReview) {
+    const duplicate = Boolean(card.answered || card.dismissed || card.expired);
+    if (args.behavior === "allow" && !ownerReview && !duplicate) {
       return { status: 403, body: { error: this.options.teamCloud ? "Ask a workspace admin to approve this."
         : "Approve MCP server changes from the desktop app or a paired Full-access device. In a local browser, wait until every bot is idle." } };
     }
-    const duplicate = Boolean(card.answered || card.dismissed || card.expired);
     let settled = request;
     if (!duplicate) {
       if (this.resolving.has(request.requestId)) return { status: 409, body: { error: "This change is already being applied." } };

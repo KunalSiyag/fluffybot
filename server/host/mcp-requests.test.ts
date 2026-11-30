@@ -63,6 +63,15 @@ describe("MCP approval cards", () => {
     expect(team.store.rows[0]!.card).toMatchObject({ answered: "deny" });
   });
 
+  it("a second Turn on of an answered card reports it settled, even while a bot is busy, and applies nothing again", async () => {
+    const { propose, respond, apply, decisions } = service();
+    const { requestId } = propose();
+    expect(await respond(requestId, "allow")).toMatchObject({ status: 200, body: { alreadySettled: false, result: { state: "applied" } } });
+    expect(await respond(requestId, "allow", false)).toMatchObject({ status: 200, body: { alreadySettled: true, result: { state: "applied" } } });
+    expect(apply).toHaveBeenCalledOnce();
+    expect(decisions.map((row) => row.decision)).toEqual(["card-shown", "user-approved"]);
+  });
+
   it("a newer card about the same server supersedes the open one, which can no longer be allowed", async () => {
     const { store, propose, respond, apply, waiting } = service();
     const older = propose();

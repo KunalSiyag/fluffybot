@@ -11,6 +11,7 @@ const FAKE_MCP = fileURLToPath(new URL("./testing/fake-mcp-server.ts", import.me
 async function onAsk(run: (f: {
   api: (method: string, path: string, body?: unknown, expected?: number, token?: string) => Promise<any>;
   dump: () => any; config: () => any; iris: { id: string; threadId: string }; card: () => Promise<any>; parkOnCard: () => Promise<any>;
+  busy: () => Promise<boolean>; holdTurns: () => void; releaseTurns: () => void;
 }) => Promise<void>) {
   const scratch = mkdtempSync(join(tmpdir(), "fluffybot-mcp-card-"));
   const gate = join(scratch, "finish");
@@ -30,6 +31,9 @@ async function onAsk(run: (f: {
     const iris = (await api("POST", "/api/bots", { name: "Iris" }, 201)).bot;
     await api("PATCH", `/api/bots/${iris.id}`, { approvalMode: "ask" });
     const card = async () => (await api("GET", `/api/threads/${iris.threadId}/messages`)).messages.find((message: any) => message.card?.mcpRequest);
+    const busy = async () => Boolean((await api("GET", "/api/bots")).bots.find((bot: any) => bot.id === iris.id)?.busy);
+    const holdTurns = () => rmSync(gate, { force: true });
+    const releaseTurns = () => writeFileSync(gate, "");
     const parkOnCard = async () => {
       await api("POST", `/api/bots/${iris.id}/messages`, { threadId: iris.threadId, text: "Add the notes server", sendId: "mcp-card-e2e-send-0001" }, 202);
       let first: any;
@@ -38,21 +42,22 @@ async function onAsk(run: (f: {
       const added = await api("POST", "/api/internal/mcp-servers", { action: "add", name: "notes", command: process.execPath, args: ["--experimental-strip-types", "--no-warnings", FAKE_MCP] }, 201, token);
       expect(added.text).toContain("A card is now visible to the person. End this turn and wait for the decision.");
       expect(config().mcpServers.notes.enabled).toBe(false);
-      writeFileSync(gate, "");
+      releaseTurns();
       let shown: any;
       await expect.poll(async () => { shown = await card(); return shown?.card.title; }, { timeout: 20_000 }).toBe("Turn on notes?");
-      await expect.poll(async () => (await api("GET", "/api/bots")).bots.find((bot: any) => bot.id === iris.id)?.busy, { timeout: 20_000 }).toBe(false);
+      await expect.poll(busy, { timeout: 20_000 }).toBe(false);
       return shown;
     };
-    await run({ api, dump, config, iris, card, parkOnCard });
+    await run({ api, dump, config, iris, card, parkOnCard, busy, holdTurns, releaseTurns });
   } finally {
     await fixture.close();
     rmSync(scratch, { recursive: true, force: true });
   }
 }
 
-it("a bot on Ask adds a server switched off, the person taps Turn on, and the bot resumes with the test result and the server's tools", () => onAsk(async ({ api, dump, config, iris, card, parkOnCard }) => {
+it("a bot on Ask adds a server switched off, the person taps Turn on, and the bot resumes with the test result and the server's tools", () => onAsk(async ({ api, dump, config, iris, card, parkOnCard, busy, holdTurns, releaseTurns }) => {
   const shown = await parkOnCard();
+  holdTurns();
   expect(shown.card).toMatchObject({ options: ["Turn on", "Cancel"], tool: "mcp_server", mcpRequest: { action: "enable", name: "notes" } });
   expect(shown.card.subtitle).toMatch(/fake-mcp-server\.ts\nRuns on this computer\.$/u);
 
@@ -66,7 +71,10 @@ it("a bot on Ask adds a server switched off, the person taps Turn on, and the bo
   expect(resumed.mcpConfig.mcpServers.notes, "the resumed turn already has the server").toBeDefined();
   await expect.poll(async () => (await card()).card.mcpRequest.resumed, { timeout: 20_000 }).toBe(true);
   expect((await card()).card.answered).toBe("allow");
+  expect(await busy(), "the resumed turn is still running").toBe(true);
   expect((await api("POST", `/api/threads/${iris.threadId}/respond`, { requestId: shown.card.requestId, behavior: "allow" })).alreadySettled).toBe(true);
+  releaseTurns();
+  await expect.poll(busy, { timeout: 20_000 }).toBe(false);
 }), 90_000);
 
 it("Stop closes the open card, and a later Turn on applies nothing", () => onAsk(async ({ api, config, iris, card, parkOnCard }) => {

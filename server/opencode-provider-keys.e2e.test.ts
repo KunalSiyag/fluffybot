@@ -80,7 +80,7 @@ beforeAll(async () => {
     PATH: process.env.PATH, ...(process.env.SystemRoot ? { SystemRoot: process.env.SystemRoot } : {}),
     HOME: home, USERPROFILE: home, FLUFFYBOT_DATA_DIR: dataDir, FLUFFYBOT_PORT: String(port), FLUFFYBOT_WEBHOOK_PORT: String(port + 1),
     FLUFFYBOT_CLOUD_ROLE: "home", FLUFFYBOT_CLOUD_MACHINE_ID: "3f9c2a4e-8b1d-4c6e-9a7f-2d5e8c1b0a93", FLUFFYBOT_CLOUD_ADMIN_URL: "https://cloud.example.test",
-    FLUFFYBOT_PUBLIC_URL: `https://${HOST}`, FLUFFYBOT_CLOUD_SECRETS_FD: "3",
+    FLUFFYBOT_PUBLIC_URL: `https://${HOST}`, FLUFFYBOT_CLOUD_SECRETS_FD: "3", FLUFFYBOT_BOT_BOX: "0",
     // Provider keys in the server's own environment: never the owner's to spend from a bot.
     ANTHROPIC_API_KEY: "anthropic-server-own", OPENAI_API_KEY: "openai-server-own",
   }, { FLUFFYBOT_CLOUD_BOOTSTRAP_SECRET: secret }, undefined, true);
