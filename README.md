@@ -38,9 +38,9 @@ running in that account, starts one when you have none, and signs you in to it. 
 and no container holds anyone else's data. The address changes when a FluffyBot is redeployed; the key does not, so the
 apps find it again by themselves.
 
-## Run it
+## Install and run
 
-You need Node 24 or newer and pnpm.
+You need Node 24 or newer (`.nvmrc` pins it; `nvm use` picks it up) and pnpm.
 
 ```sh
 pnpm install
@@ -77,7 +77,7 @@ your data, backups and hardening. [apps/phone/README.md](apps/phone/README.md) c
 `pnpm package:linux` builds the desktop app as an AppImage into `release/`. `pnpm package:mac` and `pnpm package:win`
 are the macOS and Windows builds.
 
-## Develop
+## Develop and test
 
 ```sh
 pnpm typecheck     # the app and the server
@@ -100,6 +100,16 @@ pnpm control:fluffybot doctor --url http://127.0.0.1:PORT             # from a s
 
 The whole chain also runs locally with no GMI keys, against the fakes in `scripts/fluffybot/`; see "Test without keys" in
 [docs/fluffybot/DEPLOY.md](docs/fluffybot/DEPLOY.md).
+
+## Configuration
+
+- The server keeps its settings in `config.json` in its data folder (`~/.fluffybot`, or `FLUFFYBOT_DATA_DIR`). Most of
+  it is set from the app's Settings.
+- Provider keys and sign-in lists can come from the environment instead; [docs/self-hosting.md](docs/self-hosting.md#keys-from-the-environment)
+  lists every variable that overrides `config.json`.
+- `.env.example` lists what the bundled compose files pass into the container.
+
+## Contributing
 
 [CONTRIBUTING.md](CONTRIBUTING.md) has the rules for a change, and [AGENTS.md](AGENTS.md) the rule for code comments.
 
