@@ -4,8 +4,8 @@ import { join } from "node:path";
 
 import { afterEach, describe, expect, it, vi } from "vitest";
 
+import { RoutineRequestError } from "./routine-request-input.ts";
 import {
-  RoutineRequestError,
   RoutineRequestService,
   consequenceLine,
   routineRequestFingerprint,

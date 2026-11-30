@@ -4,7 +4,8 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { hostname } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { isWorkspaceRunning, runOnboardingCommand, runServe, type CliOptions } from "./cli.ts";
+import type { CliOptions } from "./cli-args.ts";
+import { isWorkspaceRunning, runOnboardingCommand, runServe } from "./cli.ts";
 import { qrToString } from "./cli-pairing.ts";
 
 const mocks = vi.hoisted(() => ({

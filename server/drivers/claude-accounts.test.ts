@@ -6,7 +6,8 @@ import { ensureDirs } from "../config.ts";
 import type { ProviderInstance } from "../contracts.ts";
 import { removeTempDir } from "../testing/cleanup.ts";
 import { recordEvents } from "../testing/events.ts";
-import { CLAUDE_ACCOUNT_ENV_KEYS, ClaudeDriver, resolveClaudeConfigDir } from "./claude.ts";
+import { CLAUDE_ACCOUNT_ENV_KEYS, resolveClaudeConfigDir } from "./claude-account.ts";
+import { ClaudeDriver } from "./claude.ts";
 
 // Reads synthetic account labels and records its spawn contract; never the real CLI, Keychain or network.
 const FAKE_CLI = `#!/usr/bin/env node

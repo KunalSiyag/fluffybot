@@ -4,7 +4,7 @@ import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, unlinkSync, writeFileSync } from "node:fs";
 import { createServer as createNetServer } from "node:net";
 import { homedir, tmpdir } from "node:os";
-import { join, dirname, isAbsolute, normalize } from "node:path";
+import { join, dirname } from "node:path";
 
 import { DATA_DIR, stripWorkspaceCredentialEnv } from "../config.ts";
 import { openStartupModelCatalog, unconfirmedModelCatalog, writeStartupModelCache } from "../startup-model-catalog.ts";
@@ -68,32 +68,7 @@ import {
   questionChoices,
   type AskQuestion,
 } from "../../shared/ask-question.ts";
-
-/** Parent-session credentials/routing a named account must not inherit. */
-export const CLAUDE_ACCOUNT_ENV_KEYS = [
-  "CLAUDE_CODE_OAUTH_TOKEN",
-  "CLAUDE_CODE_OAUTH_REFRESH_TOKEN",
-  "CLAUDE_CODE_OAUTH_SCOPES",
-  "CLAUDE_CODE_OAUTH_TOKEN_FILE_DESCRIPTOR",
-  "CLAUDE_CODE_API_KEY_FILE_DESCRIPTOR",
-  "ANTHROPIC_API_KEY",
-  "ANTHROPIC_AUTH_TOKEN",
-  "ANTHROPIC_BASE_URL",
-  "ANTHROPIC_CUSTOM_HEADERS",
-  "CLAUDE_CODE_USE_BEDROCK",
-  "CLAUDE_CODE_USE_VERTEX",
-  "CLAUDE_CODE_USE_FOUNDRY",
-] as const;
-
-export function resolveClaudeConfigDir(configDir?: string, env: NodeJS.ProcessEnv = process.env): string {
-  const home = env.HOME || env.USERPROFILE || homedir();
-  const configured = configDir?.trim() || env.CLAUDE_CONFIG_DIR?.trim() || join(home, ".claude");
-  const expanded = configured === "~" ? home : configured.startsWith("~/") ? join(home, configured.slice(2)) : configured;
-  if (!isAbsolute(expanded) || /[\p{Cc}\p{Cf}]/u.test(expanded)) {
-    throw new Error("claude: configDir must be an absolute path or start with ~/");
-  }
-  return normalize(expanded);
-}
+import { CLAUDE_ACCOUNT_ENV_KEYS, readClaudeAuthSettings, resolveClaudeConfigDir } from "./claude-account.ts";
 
 /** What an error `result` says failed: its `errors` (2.1.295: "No conversation found with session ID: …"), else its
  * text in plain words, else its kind; never its synthetic message's "stop_sequence", nor the subtype "success". */
@@ -150,31 +125,6 @@ export function claudeInheritWarning(env: NodeJS.ProcessEnv): ProviderSnapshot["
       "your user-scope Claude config, remove the variable and restart; add the server under Settings → MCP servers " +
       "or the bot project's .mcp.json instead.",
   };
-}
-
-/** The selected CLI account's auth settings, without its hooks, permissions, MCP servers or
- * personal instructions. */
-export function readClaudeAuthSettings(
-  env: NodeJS.ProcessEnv,
-  instanceEnvironment: NodeJS.ProcessEnv = {},
-): { env?: Record<string, string>; apiKeyHelper?: string } {
-  if (CLAUDE_ACCOUNT_ENV_KEYS.some((key) => instanceEnvironment[key])) return {};
-  try {
-    const settings = JSON.parse(readFileSync(join(resolveClaudeConfigDir(undefined, env), "settings.json"), "utf8"));
-    const authEnv: Record<string, string> = {};
-    for (const key of CLAUDE_ACCOUNT_ENV_KEYS) {
-      if (!key.endsWith("_FILE_DESCRIPTOR") && typeof settings?.env?.[key] === "string") {
-        authEnv[key] = settings.env[key];
-      }
-    }
-    return {
-      ...(Object.keys(authEnv).length ? { env: authEnv } : {}),
-      ...(typeof settings?.apiKeyHelper === "string" && settings.apiKeyHelper.trim()
-        ? { apiKeyHelper: settings.apiKeyHelper } : {}),
-    };
-  } catch {
-    return {};
-  }
 }
 
 /** FLUFFYBOT_CLAUDE_AUTOCOMPACT: a token count, "auto" (the CLI's own window) or "off". The CLI rejects

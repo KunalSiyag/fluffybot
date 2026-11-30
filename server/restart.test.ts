@@ -1,7 +1,7 @@
 import { EventEmitter } from "node:events";
 import type { ChildProcess } from "node:child_process";
 import { expect, it, vi } from "vitest";
-import type { CliOptions } from "./cli.ts";
+import type { CliOptions } from "./cli-args.ts";
 import { serveUntilStopped } from "./cli.ts";
 import { RESTART_EXIT_CODE, restartPolicy, STABLE_RUN_MS } from "./restart.ts";
 import { superviseServer } from "./server-launcher.ts";

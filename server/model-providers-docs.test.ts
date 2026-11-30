@@ -7,7 +7,8 @@ import { afterEach, describe, expect, it } from "vitest";
 
 import { OPENCODE_PROVIDER_ENV, PROVIDER_CREDENTIAL_ENV, WORKSPACE_CREDENTIAL_ENV, stripWorkspaceCredentialEnv } from "./config.ts";
 import { discoverOpenCodeModels, ensureOpenCodeInjectModel, resetOpenCodeModelCache } from "./drivers/acp/opencode-go.ts";
-import { readClaudeAuthSettings, readClaudeModelCatalog } from "./drivers/claude.ts";
+import { readClaudeAuthSettings } from "./drivers/claude-account.ts";
+import { readClaudeModelCatalog } from "./drivers/claude.ts";
 import { OPENROUTER_FAILURES, freeLabel } from "./drivers/openrouter-free.ts";
 import { removeTempDir } from "./testing/cleanup.ts";
 

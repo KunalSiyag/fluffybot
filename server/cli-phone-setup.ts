@@ -1,5 +1,5 @@
 // Phone onboarding only chooses a route; the caller starts, verifies and stops it, and mints or cancels its pairing code.
-import type { CliOptions } from "./cli.ts";
+import type { CliOptions } from "./cli-args.ts";
 import { SetupCancelled, type SetupIo } from "./cli-prompts.ts";
 
 export type PhoneKind = "ios" | "android";

@@ -21,7 +21,6 @@ import {
   hookTokenFile,
   parseClaudeCliVersion,
   permissionSocketPath,
-  readClaudeAuthSettings,
   claudeCostSnapshot,
   restoredCostBase,
   STEERED_CONTINUATION_GRACE_MS,
@@ -29,6 +28,7 @@ import {
   turnCostFromRunningTotal,
   type ClaudeConfig,
 } from "./claude.ts";
+import { readClaudeAuthSettings } from "./claude-account.ts";
 import { TEAM_TOOLS_FAILED } from "./team-tools.ts";
 import { claudeLimitMessage } from "./claude-limits.ts";
 import { removeTempDir } from "../testing/cleanup.ts";

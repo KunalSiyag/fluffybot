@@ -4,7 +4,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { runLogin, runLogout, runStatus, type CliIo, type CliOptions } from "./cli.ts";
+import type { CliOptions } from "./cli-args.ts";
+import { runLogin, runLogout, runStatus, type CliIo } from "./cli.ts";
 import { removeTempDir } from "./testing/cleanup.ts";
 import { startControlPlaneStub, type ControlPlaneStub } from "./testing/control-plane-stub.ts";
 import { freePortBlock } from "./testing/ports.ts";
