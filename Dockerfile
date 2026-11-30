@@ -24,7 +24,7 @@
 # collect, and Chrome needs shared memory (docs/browser-packaging.md, "Process
 # hygiene"). On Fly Machines (the Cloud home) Fly's own init is PID 1.
 
-FROM caddy:2.10.2 AS edge
+FROM caddy:2.11.9 AS edge
 # Official Caddy carries a privileged-port file capability. The Cloud home's
 # edge uses the unprivileged 8080, and a plain copy to a fresh inode drops the
 # capability (and the build user's ownership).
