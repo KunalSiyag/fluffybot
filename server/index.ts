@@ -33,7 +33,7 @@ import { CLOUD_COMPUTER_BUSY_ERROR } from "../shared/computer-contention.ts";
 import { failedTurnTool } from "../shared/failed-turn.ts";
 import { HOSTED_READINESS_SERVICE, LEGACY_EXTERNAL_CONTEXT_MARKER_PREFIXES } from "../shared/legacy-names.ts";
 import { assistantTranscript, errorTranscript } from "../shared/client-cancel.ts"; import { PersonStops, stoppedTurnRow } from "./person-stops.ts"; import { LiveTurns } from "./live-turns.ts";
-import { phonePairingLink } from "../shared/pairing-link.ts"; import { personTagNames, withoutPersonTags } from "../shared/person-mention.ts";
+import { personTagNames, withoutPersonTags } from "../shared/person-mention.ts";
 import { canWorkOnCloud, type CloudEngine } from "../shared/cloud-computer.ts";
 import {
   approvalModeFor,
@@ -539,7 +539,7 @@ import {
 } from "./request-auth.ts";
 import { adoptLegacyHeaders, withLegacyHeaders } from "../shared/product-headers.ts";
 import { currentWellKnownPath, ENVIRONMENT_PATH, HEALTH_APP } from "../shared/server-identity.ts";
-import { cookieMaxAgeSeconds, formatPairingCode, SessionRegistry, type Scope, type SessionRecord } from "./sessions.ts";
+import { cookieMaxAgeSeconds, formatPairingCode, SessionRegistry, type SessionRecord } from "./sessions.ts";
 import { ThreadStarters } from "./thread-starters.ts";
 import {
   appendAdminAction,
@@ -589,6 +589,7 @@ import { createBotDefaultsRoutes } from "./routes/bot-defaults.ts";
 import { createInternalRecallRoutes } from "./routes/internal-recall.ts";
 import { createInternalSkillsRoutes } from "./routes/internal-skills.ts";
 import { createInternalMemoryRoutes } from "./routes/internal-memory.ts";
+import { createSessionRoutes } from "./routes/sessions.ts";
 import { createBotLifecycleRoutes } from "./routes/bot-lifecycle.ts";
 import { createBotSkillsRoutes } from "./routes/bot-skills.ts";
 import { createSkillShareRoutes } from "./routes/skill-share.ts";
@@ -12454,6 +12455,9 @@ const internalSkillsRoutes = createInternalSkillsRoutes({ cfg, dataDir: DATA_DIR
   appliesDirectly, skillProposalPersistence, applyOwnStagedSkill, appendSkillRequestCard });
 const internalMemoryRoutes = createInternalMemoryRoutes<InternalCapability>({ cloudPersonal: CLOUD_PERSONAL, cloudTeam: CLOUD_TEAM, store, cloudLendingTurn,
   roomFeedsBot, lendingMemory, teamHost, aboutMeFacts, personPreference, connectorThread, teamMemoryRequests, appliesDirectly });
+const sessionRoutes = createSessionRoutes({ sessions, environmentId: ENVIRONMENT_ID, hostedWorkspace: HOSTED_WORKSPACE, cloudHome: CLOUD_HOME,
+  cloudPersonal: CLOUD_PERSONAL, desktopManaged: DESKTOP_MANAGED, teamLabel: TEAM_LABEL, sessionCookie: SESSION_COOKIE, ownHome, teamHost, threadStarters,
+  cloudOwnerSession, actorKey, reactorFor, publicUrl });
 ROUTES.push(createHighLevelRoutes({ service: highlevel }));
 ROUTES.push(phones.routes);
 ROUTES.push(createSkillShareRoutes({ enabled: () => skillsHost.mode() !== "off", botExists: (id) => Boolean(store.bot(id)),
@@ -13077,73 +13081,7 @@ const handleRequest = async (req: IncomingMessage, res: ServerResponse) => {
     // Route modules are tried here, behind the gate; do not add route `if`s below.
     if (await dispatchRoutes(ROUTES, { req, res, url, path, method, auth, json, readBody })) return;
 
-    if (method === "GET" && path === "/api/auth/session") {
-      return json(
-        res,
-        200,
-        auth.kind === "loopback"
-          ? { kind: "loopback", scopes: auth.scopes, environmentId: ENVIRONMENT_ID, ...(auth.trust ? { trust: auth.trust } : {}) }
-          : {
-              kind: "session",
-              id: auth.session.id,
-              label: auth.session.label,
-              scopes: auth.scopes,
-              expiresAt: auth.session.expiresAt,
-              via: auth.via,
-              environmentId: ENVIRONMENT_ID,
-              ...(auth.session.email ? { email: auth.session.email } : {}),
-              ...(auth.session.owner ? { owner: auth.session.owner } : {}),
-              ...(HOSTED_WORKSPACE ? { hosted: true } : {}),
-              ...(CLOUD_HOME ? { cloudHome: true } : {}), ...(ownHome.owner(auth) ? { own: true } : {}), ...(teamHost.sessionInfo(auth.session) ? { team: teamHost.sessionInfo(auth.session), openedThreads: threadStarters.threadsOf(actorKey(auth), 2_000) } : {}),
-              ...(CLOUD_PERSONAL && !cloudOwnerSession(auth) ? { cloudGuest: true, openedThreads: threadStarters.threadsOf(actorKey(auth), 2_000) } : {}),
-              ...(reactorFor(auth).by !== "user" ? { reactor: reactorFor(auth).by } : {}),
-            },
-      );
-    }
-    if (method === "POST" && path === "/api/auth/stream-ticket") {
-      if (auth.kind === "loopback") return json(res, 200, { ticket: null, reason: "loopback needs no ticket" });
-      return json(res, 200, sessions.issueStreamTicket(auth.session.id));
-    }
-    if (method === "POST" && path === "/api/auth/logout") {
-      if (auth.kind === "session") sessions.revoke(auth.session.id);
-      setSessionCookie(clearSessionCookie(SESSION_COOKIE));
-      return json(res, 200, { ok: true });
-    }
-    if (method === "POST" && path === "/api/auth/pairing") {
-      const body = await readBody(req);
-      // A session revoked while a slow client sends the body must not mint a replacement session.
-      if (auth.kind === "session" && !sessions.isLive(auth.session.id)) {
-        return json(res, 401, { error: "Your session ended. Sign in again before creating a pairing code." });
-      }
-      const requested: unknown = body?.scopes;
-      const scopes = Array.isArray(requested) ? requested.filter((v): v is Scope => v === "admin" || v === "client") : undefined;
-      let opened: ReturnType<typeof sessions.openPairing>;
-      try {
-        opened = sessions.openPairing({ label: typeof body?.label === "string" ? body.label : undefined, scopes });
-      } catch (error) {
-        if ((error as { code?: unknown }).code === "cloud_personal") return json(res, 403, { error: (error as Error).message, code: "cloud_personal" });
-        throw error;
-      }
-      const origin = requestOrigin(req);
-      const base = publicUrl() ?? (auth.kind === "session" && origin ? origin : null);
-      const code = formatPairingCode(opened.code);
-      // `inviteUrl` is the custom scheme the native companion scanners accept; they cannot take a typed code.
-      const serverName = environmentDescriptor({ environmentId: ENVIRONMENT_ID, ...TEAM_LABEL, desktopManaged: DESKTOP_MANAGED }).label;
-      const invite = base ? phonePairingLink({ address: base, token: opened.credential, name: serverName }) : null;
-      return json(res, 200, {
-        id: opened.id,
-        code,
-        credential: opened.credential,
-        expiresAt: opened.expiresAt,
-        url: base ? `${base}/pair#code=${code}` : null,
-        inviteUrl: invite,
-        serverName,
-        hint: base
-          ? null
-          : "this server has no public address to put in a link: set FLUFFYBOT_PUBLIC_URL, or open /pair on the address you use and type the code",
-      });
-    }
-    if (method === "GET" && path === "/api/auth/pairing") return json(res, 200, { pairings: sessions.openPairings(), publicUrl: publicUrl() });
+    if (await dispatchRoutes([sessionRoutes({ setSessionCookie })], { req, res, url, path, method, auth, json, readBody })) return;
     // Admin-only by request-auth's default deny; only future pairing links change.
     if (path === "/api/settings/custom-domain") {
       res.setHeader("cache-control", "no-store");
@@ -13173,11 +13111,6 @@ const handleRequest = async (req: IncomingMessage, res: ServerResponse) => {
         return json(res, 200, customDomainStatus());
       }
     }
-    m = path.match(/^\/api\/auth\/pairing\/([\w-]+)$/);
-    if (m && method === "DELETE") {
-      const cancelled = sessions.cancelPairing(m[1]);
-      return json(res, cancelled ? 200 : 404, cancelled ? { ok: true } : { error: "no such pairing code" });
-    }
     // Grants nothing by itself: it only keeps local bot turns and a remote screen action from using the screen at once.
     if (method === "POST" && path === "/api/desktop/shared-computer-control" && (sharedComputersEnabled(cfg) || DESKTOP_MANAGED)) {
       if (auth.kind !== "loopback") return json(res, 403, { error: "Local desktop only" });
@@ -13192,15 +13125,6 @@ const handleRequest = async (req: IncomingMessage, res: ServerResponse) => {
         const busy = sharedComputerControl.acquire(body.id); if (busy) return json(res, 409, { error: busy, code: "bot" });
       }
       return json(res, 200, { ok: true });
-    }
-    if (method === "GET" && path === "/api/auth/sessions") {
-      return json(res, 200, { sessions: sessions.list(), current: auth.kind === "session" ? auth.session.id : null });
-    }
-    m = path.match(/^\/api\/auth\/sessions\/([\w-]+)$/);
-    if (m && method === "DELETE") {
-      const revoked = sessions.revoke(m[1]);
-      if (auth.kind === "session" && auth.session.id === m[1]) setSessionCookie(clearSessionCookie(SESSION_COOKIE));
-      return json(res, revoked ? 200 : 404, revoked ? { ok: true } : { error: "no such session" });
     }
     // Test-only routes exist only when the launcher sets a high-entropy test key, which production builds never set.
     if (method === "POST" && path === "/api/testing/org-library") {
