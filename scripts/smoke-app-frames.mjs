@@ -13,6 +13,9 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { spawn } from "node:child_process";
+import { LEGACY_DESKTOP_BRIDGE_NAMES } from "../electron/legacy-names.generated.mjs";
+
+const BRIDGE_ALIAS = LEGACY_DESKTOP_BRIDGE_NAMES[0];
 
 const ROOT = fileURLToPath(new URL("../", import.meta.url));
 
@@ -47,7 +50,7 @@ const PROBE = `<!DOCTYPE html>
   const timeout = (ms) => new Promise((_, reject) => setTimeout(() => reject(new Error("timeout")), ms));
   // The app's own helper is window.fluffybot too, so the desktop bridge is told apart by its other name and a
   // member only the bridge has.
-  out.preload = [typeof window.ogb, typeof (window.fluffybot && window.fluffybot.getCapabilities)].join(" ");
+  out.preload = [typeof window.BRIDGE_ALIAS, typeof (window.fluffybot && window.fluffybot.getCapabilities)].join(" ");
   out.webkitHandlers = typeof (window.webkit && window.webkit.messageHandlers);
   out.androidAppHost = typeof window.appHost;
   out.helper = typeof (window.fluffybot && window.fluffybot.send);
@@ -144,7 +147,7 @@ if (!process.versions.electron) {
       assert.ok(doc, "the stored page is served as a document");
       return doc;
     };
-    const probeDoc = page(PROBE.replaceAll("WSSINK", sinkOrigin.replace("http:", "ws:")).replaceAll("SINK", sinkOrigin), "Probe");
+    const probeDoc = page(PROBE.replaceAll("BRIDGE_ALIAS", BRIDGE_ALIAS).replaceAll("WSSINK", sinkOrigin.replace("http:", "ws:")).replaceAll("SINK", sinkOrigin), "Probe");
     const pinnedDoc = page(PINNED, "Pinned");
     apps.close();
     assert.ok(probeDoc.srcdoc.startsWith(`${CSP_META_PREFIX}${BOT_HTML_CSP}">`), "rule 2: the CSP meta comes first, with the bot policy");
@@ -277,7 +280,7 @@ async function run() {
   const js = (code) => win.webContents.executeJavaScript(code, true);
 
   // The control: the host page has the preload bridge.
-  assert.equal(await js("[typeof window.ogb, typeof (window.fluffybot && window.fluffybot.getCapabilities)].join(\" \")"), "object function");
+  assert.equal(await js(`[typeof window.${BRIDGE_ALIAS}, typeof (window.fluffybot && window.fluffybot.getCapabilities)].join(" ")`), "object function");
   await js(`window.__mount("probe", ${JSON.stringify(input.probeDoc)})`);
   const attrs = await js(`(() => { const f = document.querySelector("#box-probe iframe"); return { sandbox: f.getAttribute("sandbox"), allow: f.hasAttribute("allow"), srcdoc: f.getAttribute("srcdoc") === ${JSON.stringify(input.probeDoc.srcdoc)} }; })()`);
   assert.deepEqual(attrs, { sandbox: "allow-scripts allow-forms", allow: false, srcdoc: true }, "rule 1: the frame element");
