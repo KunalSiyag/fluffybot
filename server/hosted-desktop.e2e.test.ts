@@ -139,13 +139,13 @@ it("keeps the bot's own engine on the cloud computer, and a failed place never b
     const client = mcpClient(computer);
     try {
       expect((await client.request("initialize", { protocolVersion: "2024-11-05", capabilities: {}, clientInfo: { name: "fixture", version: "1" } })).result.serverInfo.name).toBe("fluffybot-computer");
-      expect((await client.request("tools/list")).result.tools).toHaveLength(18);
+      expect((await client.request("tools/list")).result.tools).toHaveLength(19);
       const shot = await client.request("tools/call", { name: "screenshot", arguments: {} });
       expect(shot.result.content[0]).toMatchObject({ type: "image", mimeType: "image/jpeg" });
       const exec = await client.request("tools/call", { name: "exec", arguments: { command: "printf hosted-desktop" } });
       expect(exec.result.isError).not.toBe(true);
       expect(commands.slice(before).some(command => command.includes(".model.jpg"))).toBe(true);
-      expect(commands.slice(before).some(command => command.includes("printf hosted-desktop"))).toBe(true);
+      expect(commands.slice(before).some(command => command.includes(Buffer.from("printf hosted-desktop").toString("base64")))).toBe(true);
       const bad = await client.request("tools/call", { name: "click", arguments: { x: "1; touch /tmp/owned", y: 2 } });
       expect(bad.result.isError).toBe(true);
       expect(commands.slice(before).some(command => command.includes("touch /tmp/owned"))).toBe(false);
