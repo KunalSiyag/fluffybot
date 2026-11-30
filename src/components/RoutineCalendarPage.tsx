@@ -37,7 +37,8 @@ import { useBotEditor } from "./bot-settings/BotEditorContext";
 import { pathForFile } from "@/components/ComposerAttachments";
 import { ResultsDestination } from "@/components/routines/ResultsDestination";
 import { CronScheduleFields, CronSchedulePreview } from "@/components/routines/CronScheduleFields";
-import { cronChoiceFor, cronDraftFor, cronEditorValue, isCronChoice, type CronChoice } from "@/components/routines/cron-editor";
+import { cronDraftFor, cronEditorValue, isCronChoice } from "@/components/routines/cron-editor";
+import { ALL_DAYS, WEEKDAYS, endOfLocalDate, intervalDayChoice, makeCalendarSchedule, makeRoutineSchedule, nextHour, recurrenceFor, type IntervalDayChoice, type RecurrenceChoice } from "./routines/schedule-choices";
 import { routineRunLabel, routineRunsOn, routineRunTime, routineScheduleState } from "@/lib/routine-display";
 import { useAdvancedMode } from "@/lib/interface-mode";
 import { useShowThreads } from "@/lib/thread-preferences";
@@ -78,8 +79,6 @@ import {
   type RoutineInput,
   type RoutineRunOn,
   type RoutineRun,
-  type RoutineSchedule,
-  type RoutineScheduleInput,
   type RoutineTarget,
 } from "@/lib/routines";
 import { api, openBotThread, openNotificationTarget, useStore, type Bot, type Group } from "@/state/store";
@@ -87,8 +86,6 @@ import { RoutineScheduleNote } from "./RoutineScheduleNote";
 import { CalendarEventCard, HOUR_HEIGHT, statusState } from "./routines/CalendarEventCard";
 
 const DAY_CHIP_LABELS = ["Su", "Mo", "Tu", "We", "Th", "Fr", "Sa"];
-const ALL_DAYS = [0, 1, 2, 3, 4, 5, 6];
-const WEEKDAYS = [1, 2, 3, 4, 5];
 const INTERVAL_PRESETS = [5, 10, 15, 30, 60];
 const EVENT_DURATION_OPTIONS = Array.from({ length: 240 / CALENDAR_SLOT_MINUTES }, (_, index) => (index + 1) * CALENDAR_SLOT_MINUTES);
 import { BOT_DRAG_TYPE, EVENT_DRAG_TYPE, LimitResetMarker, type ResetDrop } from "./routines/LimitResetMarkers";
@@ -96,9 +93,6 @@ import { RUN_ON_BOT } from "../../shared/legacy-names.ts";
 
 export type EventKind = "routine" | "call";
 export type RoutinesLayout = "day" | "week" | "list";
-type CalendarRecurrenceChoice = "none" | "daily" | "weekdays" | "weekly" | "custom";
-type RecurrenceChoice = CalendarRecurrenceChoice | "interval" | "limit_reset" | CronChoice;
-type IntervalDayChoice = "every-day" | "weekdays" | "custom";
 type IntervalWindowChoice = "all-day" | "custom";
 type IntervalEndChoice = "never" | "on-date";
 
@@ -148,65 +142,6 @@ function preferredRoomLead(group: Group | undefined, bots: Bot[], preferredId?: 
     ?? members.find((bot) => bot.id === explicitLeadId)
     ?? members.find((bot) => bot.chiefOfStaff)
     ?? members[0];
-}
-
-export function nextHour(): number {
-  const date = new Date(Date.now() + 60 * 60_000);
-  date.setMinutes(0, 0, 0);
-  return date.getTime();
-}
-
-function sameDays(left: readonly number[] | undefined, right: readonly number[]): boolean {
-  return Boolean(left && left.length === right.length && left.every((day, index) => day === right[index]));
-}
-
-function intervalDayChoice(schedule: RoutineSchedule | CalendarCall["schedule"]): IntervalDayChoice {
-  if (schedule.type !== "interval" || !schedule.weekdays || schedule.weekdays.length === 7) return "every-day";
-  return sameDays(schedule.weekdays, WEEKDAYS) ? "weekdays" : "custom";
-}
-
-function endOfLocalDate(dateInput: string): number {
-  const date = new Date(`${dateInput}T00:00`);
-  date.setHours(23, 59, 59, 999);
-  return date.getTime();
-}
-function recurrenceFor(schedule: RoutineSchedule | CalendarCall["schedule"], at: number): RecurrenceChoice {
-  if (schedule.type === "once") return "none";
-  if (schedule.type === "limit_reset") return "limit_reset";
-  if (schedule.type === "interval") return "interval";
-  if (schedule.type === "cron") return cronChoiceFor(schedule);
-  if (schedule.weekdays.length === 7) return "daily";
-  if (schedule.weekdays.join(",") === "1,2,3,4,5") return "weekdays";
-  if (schedule.weekdays.length === 1 && schedule.weekdays[0] === new Date(at).getDay()) return "weekly";
-  return "custom";
-}
-
-function makeCalendarSchedule(choice: CalendarRecurrenceChoice, at: number, weekdays: number[]): CalendarCall["schedule"] {
-  if (choice === "none") return { type: "once", at };
-  const selected = choice === "daily"
-    ? ALL_DAYS
-    : choice === "weekdays"
-      ? WEEKDAYS
-      : choice === "weekly"
-        ? [new Date(at).getDay()]
-        : weekdays;
-  return { type: "daily", time: toLocalTimeInput(at), weekdays: [...selected].sort() };
-}
-
-function makeRoutineSchedule(
-  choice: Exclude<RecurrenceChoice, CronChoice | "limit_reset">,
-  at: number,
-  weekdays: number[],
-  everyMinutes: number,
-  interval: {
-    anchorAt: number;
-    weekdays: number[] | null;
-    window: { start: string; end: string } | null;
-    endsAt: number | null;
-  },
-): RoutineScheduleInput {
-  if (choice === "interval") return { type: "interval", everyMinutes, ...interval };
-  return makeCalendarSchedule(choice, at, weekdays);
 }
 
 function AttachmentChips({

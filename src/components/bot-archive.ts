@@ -8,6 +8,13 @@ export interface ArchiveNotice {
   restoreBot?: { id: string; name: string };
 }
 
+/** A confirmation may span live fleet updates; never authorize from its snapshot. */
+export function currentArchivableBot(bots: readonly Bot[], id: string): Bot | undefined {
+  const active = bots.filter((candidate) => !candidate.hidden);
+  if (active.length <= 1) return undefined;
+  return active.find((candidate) => candidate.id === id && !candidate.chiefOfStaff && !candidate.defaultBot);
+}
+
 const listeners = new Set<(notice: ArchiveNotice | null) => void>();
 
 /** The sidebar listens here, so an archive started elsewhere (the Simple bot panel) gets its notice and Undo. */

@@ -7,17 +7,15 @@ import {
   AttachedImageGallery,
   MarkdownImagePreview,
   OutsideWorkspaceFile,
-  canonicalDownloadFilename,
-  contentDispositionFilename,
   imageGalleryLayout,
   isExternalImageSource,
   messageImagePreviewUrl,
   previewImage,
   previewKeyAction,
-  safeDownloadFilename,
   saveFailureText,
   wrappedImageIndex,
 } from "./AttachmentPreview";
+import { canonicalDownloadFilename, contentDispositionFilename, safeDownloadFilename } from "@/lib/download-filename";
 
 describe("attachment image navigation", () => {
   it("wraps previous and next navigation", () => {

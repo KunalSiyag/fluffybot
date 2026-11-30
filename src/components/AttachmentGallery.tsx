@@ -5,6 +5,7 @@ import { fromMarkdown } from "mdast-util-from-markdown";
 import { ChevronDown, ChevronUp, Download, Film, LoaderCircle, Music, Play, X } from "lucide-react";
 import { attachmentBasename, FILE_MAX_BYTES, type TranscriptFileAttachment, type TranscriptImageAttachment } from "@/lib/composer-attachments";
 import { cn } from "@/lib/cn";
+import { safeDownloadFilename } from "@/lib/download-filename";
 import { t } from "@/lib/i18n";
 import { windowsPathDestinations } from "../../shared/markdown-windows-paths";
 import { localFilePath } from "./ChatMarkdown";
@@ -14,7 +15,6 @@ import {
   AttachmentThumbnail,
   previewImage,
   requestMessageFile,
-  safeDownloadFilename,
   type MessageAttachmentContext,
   type PreviewImage,
 } from "./AttachmentPreview";
