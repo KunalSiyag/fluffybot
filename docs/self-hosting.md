@@ -349,6 +349,31 @@ workspace, an organisation-managed desktop, or a server whose sign-in list
 lets other people in (users, more than one admin, or a whole domain).
 Providers added with `opencode auth login` work everywhere.
 
+### Keys from the environment
+
+Each of these variables, when set on the server process, wins over the matching
+`config.json` value. Setting one to an empty string clears that key. The server
+does not read a `.env` file: export them in the shell or service unit, or add
+them to the `environment:` block of your compose file. `.env.example` lists
+only the variables the bundled compose files pass through.
+
+| Variable | Overrides |
+|---|---|
+| `FLUFFYBOT_ANTHROPIC_API_KEY`, `FLUFFYBOT_ANTHROPIC_API_URL` | Anthropic workspace key and endpoint |
+| `FLUFFYBOT_OPENAI_API_KEY` | OpenAI key |
+| `FLUFFYBOT_OPENROUTER_API_KEY` | OpenRouter key |
+| `OPENAI_COMPAT_API_KEY`, `OPENAI_COMPAT_URL`, `OPENAI_COMPAT_MODEL`, `OPENAI_COMPAT_PROVIDER` | OpenAI-compatible engine |
+| `XAI_API_KEY`, `MISTRAL_API_KEY`, `CEREBRAS_API_KEY`, `FLUFFYBOT_GROQ_API_KEY`, `FLUFFYBOT_META_API_KEY`, `FLUFFYBOT_DEEPSEEK_API_KEY`, `FLUFFYBOT_GREENFERENCE_API_KEY` | That provider's key |
+| `OPENCODE_API_KEY` | OpenCode Go key |
+| `COMPOSIO_API_KEY` | Composio connected apps |
+| `BOX_TOKEN` | Box token |
+| `FLUFFYBOT_TTS_KEY`, `FLUFFYBOT_FISH_AUDIO_API_KEY` | Voice (ElevenLabs, Fish Audio) |
+| `FLUFFYBOT_OPENAI_LIVE_KEY` | Live voice conversations |
+| `FLUFFYBOT_OPENAI_IMAGE_KEY`, `FLUFFYBOT_CUSTOM_IMAGE_KEY` | Image generation |
+| `FLUFFYBOT_JEV_API_KEY`, `FLUFFYBOT_OPENROUTER_DECIDER_KEY`, `FLUFFYBOT_WORKERS_AI_TOKEN` | The decision model |
+| `FLUFFYBOT_TREG_KEY`, `FLUFFYBOT_AGENTMAIL_KEY`, `FLUFFYBOT_POSTIZ_API_KEY` | treg, AgentMail, Postiz tools |
+| `FLUFFYBOT_SIGNIN_EMAILS`, `FLUFFYBOT_SIGNIN_MEMBER_EMAILS` | Sign-in admins and members (comma or space separated) |
+
 ## Many client workspaces on one server
 
 `fluffybot fleet` runs one workspace per client on a single Linux server,

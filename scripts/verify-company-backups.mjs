@@ -13,7 +13,7 @@ import { fileURLToPath } from "node:url";
 
 const root = fileURLToPath(new URL("..", import.meta.url));
 const flag = "--fluffybot-company-backup-fixture";
-const PASSWORD = "isolated-cloud-backup-password";
+const PASSWORD = `backup-canary-${randomUUID()}`;
 const MARKER = "fluffybot-pending-workspace-restore";
 const pause = ms => new Promise(done => setTimeout(done, ms));
 

@@ -343,7 +343,7 @@ test("the generated page drives a real noVNC handshake through the bridge", asyn
   const pageEvents: Array<Record<string, unknown>> = [];
   let feed: InstanceType<typeof PageFeed> | null = null;
   const sessionId = 4;
-  const password = "secret12";
+  const password = randomBytes(4).toString("hex");
   let server: FakeVncServer | null = null;
 
   const pageWindow = win as unknown as Record<string, unknown>;
