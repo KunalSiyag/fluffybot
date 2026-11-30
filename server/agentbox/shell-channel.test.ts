@@ -9,6 +9,9 @@ import { AGENTD_SOURCE } from "./agentd.ts";
 import type { AgentboxSandbox } from "./client.ts";
 import { ChannelLost, openAgentChannel, type AgentChannel, type ShellConnect } from "./shell-channel.ts";
 
+// The helper runs each command with /bin/bash, as it has in a bot's Linux computer; a Windows host has none.
+const runsBash = it.skipIf(process.platform === "win32");
+
 const dir = mkdtempSync(join(tmpdir(), "agentd-"));
 const helper = join(dir, "agentd.cjs");
 writeFileSync(helper, AGENTD_SOURCE);
@@ -44,7 +47,7 @@ describe("agent channel", () => {
     for (const child of children.splice(0)) child.kill("SIGKILL");
   });
 
-  it("runs commands with their output, exit code and Unicode intact, several at once, through PTY echo", async () => {
+  runsBash("runs commands with their output, exit code and Unicode intact, several at once, through PTY echo", async () => {
     const channel = await open({ echo: true });
     const [first, second, failing] = await Promise.all([
       channel.exec("printf 'héllo 日本'; printf warn >&2", { maxMs: 10_000 }),
@@ -56,7 +59,7 @@ describe("agent channel", () => {
     expect(failing.exitCode).toBe(7);
   });
 
-  it("answers soon after a command exits even when it left a process holding its output", async () => {
+  runsBash("answers soon after a command exits even when it left a process holding its output", async () => {
     const channel = await open();
     const started = Date.now();
     const result = await channel.exec("(sleep 30) & echo held", { maxMs: 10_000 });
@@ -64,7 +67,7 @@ describe("agent channel", () => {
     expect(Date.now() - started).toBeLessThan(3_000);
   });
 
-  it("kills a command on abort and reports a timeout past maxMs", async () => {
+  runsBash("kills a command on abort and reports a timeout past maxMs", async () => {
     const channel = await open();
     const abort = new AbortController();
     const running = channel.exec(`sleep 30; touch ${join(dir, "survived")}`, { maxMs: 60_000, signal: abort.signal });
@@ -84,7 +87,7 @@ describe("agent channel", () => {
     expect(await channel.read(join(dir, "missing"), { maxBytes: 100 })).toMatchObject({ ok: false, code: "not_found" });
   });
 
-  it("fails in-flight requests as possibly run, and later ones as never sent, once the shell drops", async () => {
+  runsBash("fails in-flight requests as possibly run, and later ones as never sent, once the shell drops", async () => {
     let lost = 0;
     const channel = await open({ onLost: () => { lost += 1; } });
     const running = channel.exec("sleep 30", { maxMs: 60_000 });
@@ -163,7 +166,7 @@ describe("adapter over the agent channel", () => {
     return { adapter: started.adapter, call };
   }
 
-  it("opens a channel once a computer reads ready, then runs commands and small reads without per-call Agentbox requests", async () => {
+  runsBash("opens a channel once a computer reads ready, then runs commands and small reads without per-call Agentbox requests", async () => {
     const { adapter, call } = await start();
     expect(JSON.parse((await call("GET", `/sandboxes/${BOX}`)).text).sandbox.state).toBe("ready");
     await adapter.settle();

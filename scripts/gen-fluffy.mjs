@@ -9,7 +9,8 @@ import { fileURLToPath } from "node:url";
 import { FLUFFYBOT_INDIGO, fluffyMarkup, fluffyTones } from "../shared/fluffy.ts";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
-const source = readFileSync(join(root, "shared/fluffy.ts"), "utf8");
+const readWithLf = (path) => readFileSync(path, "utf8").replaceAll("\r\n", "\n");
+const source = readWithLf(join(root, "shared/fluffy.ts"));
 const header = "// Generated from shared/fluffy.ts by scripts/gen-fluffy.mjs. Edit that file, then run the script.\n";
 
 const APP_ICON_RADIUS = (232 / 1024) * 100;
@@ -29,7 +30,7 @@ function mark() {
 
 /** The mark beside the name. The name's outlines are kept from the file as it stands; only the mark is redrawn. */
 function wordmark(path, ground) {
-  const current = readFileSync(join(root, path), "utf8");
+  const current = readWithLf(join(root, path));
   const name = /<path transform="translate\(62 36\.37\)"[^>]*\/>/.exec(current)?.[0];
   if (!name) throw new Error(`${path} has lost the outlines of the name`);
   return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200.39 48" width="200.39" height="48" role="img" aria-label="FluffyBot">\n`
@@ -57,7 +58,7 @@ for (const [path, content] of files) {
   if (process.argv.includes("--check")) {
     let current = "";
     try {
-      current = readFileSync(file, "utf8");
+      current = readWithLf(file);
     } catch {}
     if (current !== content) {
       stale = true;

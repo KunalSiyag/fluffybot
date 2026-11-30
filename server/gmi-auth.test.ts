@@ -115,7 +115,7 @@ describe("the GMI keys a FluffyBot has seen", () => {
     for (const key of ["key-number-1", "key-number-2", "key-number-1", "key-number-3", "key-number-4", "key-number-5", "key-number-6"]) rememberKnownGmiKey(file, key);
     rememberKnownGmiKey(file, "bad key with spaces");
     expect(readKnownGmiKeys(file)).toEqual(["key-number-6", "key-number-5", "key-number-4", "key-number-3", "key-number-1"]);
-    expect(statSync(file).mode & 0o777).toBe(0o600);
+    if (process.platform !== "win32") expect(statSync(file).mode & 0o777).toBe(0o600);
     rmSync(dir, { recursive: true, force: true });
   });
 });

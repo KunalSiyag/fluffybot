@@ -98,6 +98,7 @@ describe("an OpenAI-compatible provider that refuses large requests", () => {
   afterEach(async () => {
     for (const cleanup of cleanups.splice(0).reverse()) await cleanup();
     vi.restoreAllMocks();
+    vi.unstubAllEnvs();
   });
 
   async function provider(refuse: (bytes: number) => { status: number; body: string } | null) {
@@ -207,15 +208,17 @@ describe("an OpenAI-compatible provider that refuses large requests", () => {
   });
 
   it.each([
-    [400, '{"error":{"message":"invalid model"}}', "upstream HTTP 400: invalid model"],
-    [500, "Internal Server Error", "upstream HTTP 500: Internal Server Error"],
-    [429, '{"error":{"message":"Rate limit reached for requests"}}', "upstream HTTP 429: Rate limit reached for requests"],
-  ])("leaves an HTTP %i failure as it was", async (status, body, message) => {
+    [400, '{"error":{"message":"invalid model"}}', "upstream HTTP 400: invalid model", []],
+    [500, "Internal Server Error", "upstream HTTP 500: Internal Server Error", ["server_error", "server_error"]],
+    [429, '{"error":{"message":"Rate limit reached for requests"}}', "upstream HTTP 429: Rate limit reached for requests", ["rate_limited", "rate_limited"]],
+  ])("leaves an HTTP %i failure as it was, retried unchanged only when it is transient", async (status, body, message, retried) => {
+    vi.stubEnv("FAKE_OPENAI_COMPAT_RETRY_SCALE", "0");
     const f = await provider(() => ({ status, body }));
     const done = await f.run({ transcript: transcript(20, 3_000) });
     expect(done).toMatchObject({ ok: false });
-    expect(f.requests).toHaveLength(1);
-    expect(f.retries()).toEqual([]);
+    expect(f.requests).toHaveLength(retried.length + 1);
+    expect(f.requests.map((request) => request.messages)).toEqual(f.requests.map(() => f.requests[0]!.messages));
+    expect(f.retries().map((event) => event.type === "turn.retrying" && event.reason)).toEqual(retried);
     expect(f.errors()).toEqual([message]);
   });
 });

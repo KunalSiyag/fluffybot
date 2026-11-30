@@ -118,7 +118,7 @@ jobs:
         # The server starts an engine it finds on PATH: Boat's Hermes then downloads its own Python, Node and tools
         # into each test's home, about nine seconds for every test that adds a bot. A Team Cloud runs its turns in a
         # bubblewrap box wherever bwrap works: here, once the step below drops the capability bwrap refuses to start
-        # with, and never on a GitHub runner.
+        # with, and on GitHub's ubuntu-26.04 runners, where the box's own tests run against it.
         run: sudo rm -f /usr/bin/bwrap /usr/local/bin/{agent,claude,codex,cua-driver,cursor-agent,hermes,hermes-acp,hermes-agent,kimi,openclaw,opencode,pi,prime-agent,vibe,vibe-acp}
       - name: Prepare Electron test runtime
         if: steps.scope.outputs.linux_lanes

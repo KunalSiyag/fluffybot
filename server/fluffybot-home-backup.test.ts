@@ -9,6 +9,8 @@ import { createFakeAgentboxV2, FAKE_V2_BASE, type FakeAgentboxV2 } from "./agent
 import { createHomeBackup, HOME_BACKUP_FILES, homeFingerprint, loginChangedAt, packHome, unpackHome } from "./fluffybot-home-backup.ts";
 
 const KEY = "gmi-test-key-0123456789";
+// A home is packed with GNU tar inside FluffyBot's Linux container; the tar Windows ships is bsdtar, which has no --warning options.
+const NO_GNU_TAR = process.platform === "win32";
 
 let dirs: string[] = [];
 const temp = (name: string) => {
@@ -37,7 +39,7 @@ beforeEach(() => { dirs = []; });
 afterEach(() => { for (const dir of dirs) rmSync(dir, { recursive: true, force: true }); });
 
 describe("a packed home", () => {
-  it("brings back every file and a database a running server is still writing to", async () => {
+  it.skipIf(NO_GNU_TAR)("brings back every file and a database a running server is still writing to", async () => {
     const source = home();
     const work = temp("work");
     await packHome(source.root, KEY, join(work, "home.bin"), work);
@@ -54,7 +56,7 @@ describe("a packed home", () => {
     restored.close();
   });
 
-  it("cannot be opened with another key, and leaves the home as it was", async () => {
+  it.skipIf(NO_GNU_TAR)("cannot be opened with another key, and leaves the home as it was", async () => {
     const source = home();
     const work = temp("work");
     await packHome(source.root, KEY, join(work, "home.bin"), work);
@@ -77,7 +79,7 @@ describe("a packed home", () => {
   });
 });
 
-describe("home backups in the person's GMI account", () => {
+describe.skipIf(NO_GNU_TAR)("home backups in the person's GMI account", () => {
   let fake: FakeAgentboxV2;
   let clock: number;
   let unreachable = false;

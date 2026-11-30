@@ -10,12 +10,13 @@ import { fileURLToPath } from "node:url";
 import ts from "typescript";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
+const readWithLf = (path) => readFileSync(path, "utf8").replaceAll("\r\n", "\n");
 const SOURCES = ["gmi-fluffybot", "brand", "legacy-names", "product-headers", "server-identity", "credentials"];
 const NODE_PACKAGE_SOURCES = new Set(["brand", "legacy-names", "product-headers", "server-identity"]);
 const IMPORT = /from "\.\/([\w-]+)\.ts"/g;
 
 const copies = SOURCES.flatMap((name) => {
-  const source = readFileSync(join(root, "shared", `${name}.ts`), "utf8");
+  const source = readWithLf(join(root, "shared", `${name}.ts`));
   const header = `// Generated from shared/${name}.ts by scripts/gen-shared-copies.mjs. Edit that file, then run the script.\n`;
   const javascript = ts.transpileModule(source, {
     compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.ESNext, removeComments: false },
@@ -35,7 +36,7 @@ for (const [path, content] of copies) {
   if (process.argv.includes("--check")) {
     let current = "";
     try {
-      current = readFileSync(file, "utf8");
+      current = readWithLf(file);
     } catch {}
     if (current !== content) {
       stale = true;

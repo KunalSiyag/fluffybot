@@ -27,7 +27,8 @@ function computer(commands: string[], folders: string[] = []) {
 const sh = (root: string, script: string) =>
   spawnSync("/bin/sh", ["-c", script], { encoding: "utf8", env: { PATH: `${join(root, "bin")}:/usr/bin:/bin` } }).stdout.trim();
 
-describe("commands on a bot's computer", () => {
+// These lines run in a bot's Linux computer; a Windows host has no /bin/sh to run them on.
+describe.skipIf(process.platform === "win32")("commands on a bot's computer", () => {
   it("runs the current command, and on a computer from a Dotbox image the dotbox- one", () => {
     expect(sh(computer(["fluffybot-exec", "dotbox-exec"]), `${sandboxCommand("exec")} agent-desktop`)).toBe("fluffybot-exec agent-desktop");
     expect(sh(computer(["dotbox-exec"]), `${sandboxCommand("exec")} agent-desktop`)).toBe("dotbox-exec agent-desktop");

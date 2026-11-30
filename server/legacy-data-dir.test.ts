@@ -105,22 +105,22 @@ describe("an earlier version's data folder", () => {
     const changed = rewriteLegacyDataDirPaths(data);
     expect(changed).toEqual(expect.arrayContaining(["bots.json", "routines.json", "config.json", "lent-computers.json", "bots/b1/SOUL.md", "workspaces/b1/MEMORY.md", "messages.db"]));
     const bots = JSON.parse(readFileSync(join(data, "bots.json"), "utf8"));
-    expect(bots[0].cwd).toBe(`${data}/workspaces/b1`);
-    expect(bots[0].tasks[0].cwd).toBe(`${data}/task-workspaces/b1/t1`);
-    expect(bots[0].soul).toBe(`Notes live in ${data}/workspaces/b1.`);
-    expect(JSON.parse(readFileSync(join(data, "config.json"), "utf8")).instances.claude.config.cli).toBe(`${data}/engines/claude/bin/claude`);
+    expect(bots[0].cwd).toBe(join(data, "workspaces", "b1"));
+    expect(bots[0].tasks[0].cwd).toBe(join(data, "task-workspaces", "b1", "t1"));
+    expect(bots[0].soul).toBe(`Notes live in ${join(data, "workspaces", "b1")}.`);
+    expect(JSON.parse(readFileSync(join(data, "config.json"), "utf8")).instances.claude.config.cli).toBe(join(data, "engines", "claude", "bin", "claude"));
     expect(readFileSync(join(data, "config.json"), "utf8")).toMatch(/^\{\n {2}"/);
     const routines = JSON.parse(readFileSync(join(data, "routines.json"), "utf8"));
-    expect(routines.routines[0]).toEqual({ id: "r1", prompt: `Read ${data}/workspaces/b1/MEMORY.md and summarise.`, runOn: "maus" });
-    expect(JSON.parse(readFileSync(join(data, "lent-computers.json"), "utf8")).items[0]).toEqual({ path: `${data}/vm-home`, other: "/elsewhere/.openmausbot-like" });
-    expect(readFileSync(join(data, "bots", "b1", "SOUL.md"), "utf8")).toBe(`You keep files in ${data}/workspaces/b1/files.\n`);
-    expect(readFileSync(join(data, "workspaces", "b1", "MEMORY.md"), "utf8")).toBe(`- report at ${data}/workspaces/b1/report.md\n`);
+    expect(routines.routines[0]).toEqual({ id: "r1", prompt: `Read ${join(data, "workspaces", "b1", "MEMORY.md")} and summarise.`, runOn: "maus" });
+    expect(JSON.parse(readFileSync(join(data, "lent-computers.json"), "utf8")).items[0]).toEqual({ path: join(data, "vm-home"), other: "/elsewhere/.openmausbot-like" });
+    expect(readFileSync(join(data, "bots", "b1", "SOUL.md"), "utf8")).toBe(`You keep files in ${join(data, "workspaces", "b1", "files")}.\n`);
+    expect(readFileSync(join(data, "workspaces", "b1", "MEMORY.md"), "utf8")).toBe(`- report at ${join(data, "workspaces", "b1", "report.md")}\n`);
     expect(readFileSync(join(data, "workspaces", "b1", "notes.md"), "utf8")).toBe(`untouched ${old}/x\n`);
     expect(readlinkSync(join(data, "claude-user-skills", ".claude", "skills"))).toBe(join(data, "skills", "s1"));
     const db = new DatabaseSync(join(data, "messages.db"));
     const rows = db.prepare("SELECT id, json FROM messages ORDER BY id").all().map((row) => JSON.parse(String(row.json)));
     db.close();
-    expect(rows[0].fileAttachments[0].path).toBe(`${data}/attachments/note.txt`);
+    expect(rows[0].fileAttachments[0].path).toBe(join(data, "attachments", "note.txt"));
     expect(rows[1].text).toBe(`I wrote ${old}/workspaces/b1/report.md`);
     expect(readFileSync(`${old}/workspaces/b1/MEMORY.md`, "utf8")).toContain("report at");
     expect(JSON.parse(readFileSync(join(data, "moved-from.json"), "utf8"))).toEqual({ moves: [{ from: old, pathsRewritten: true }] });
@@ -134,7 +134,7 @@ describe("an earlier version's data folder", () => {
     renameSync(old, data);
     symlinkSync(".fluffybot", old);
     expect(rewriteLegacyDataDirPaths(data)).toContain("bots.json");
-    expect(JSON.parse(readFileSync(join(data, "bots.json"), "utf8"))[0].cwd).toBe(`${data}/workspaces/b1`);
+    expect(JSON.parse(readFileSync(join(data, "bots.json"), "utf8"))[0].cwd).toBe(join(data, "workspaces", "b1"));
   });
 
   it("gets its link back and its paths rebased when a start stopped between the move and the link", () => {

@@ -16,13 +16,16 @@ function readText(path: string): string | null {
   } catch { return null; }
 }
 
+/** `path` as it is written inside a JSON string: a Windows path's backslashes doubled. */
+const asJsonText = (path: string): string => JSON.stringify(path).slice(1, -1);
+
 function rewriteFiles(dataDir: string, from: string): string[] {
   const paths = restorePaths(from, dataDir);
   const changed: string[] = [];
   const changeJson = (name: string, change: (value: unknown) => void) => {
     const path = join(dataDir, name);
     const text = readText(path);
-    if (text === null || !text.includes(from)) return;
+    if (text === null || !text.includes(asJsonText(from))) return;
     let value: unknown;
     try { value = JSON.parse(text); } catch { return; }
     const before = JSON.stringify(value);
@@ -98,7 +101,7 @@ function rewriteMessages(dbPath: string, from: string, paths: ReturnType<typeof 
     const tables = new Set(db.prepare("SELECT name FROM sqlite_master WHERE type = 'table'").all().map((row) => String(row.name)));
     if (tables.has("messages")) {
       const update = db.prepare("UPDATE messages SET json = ?, text = ? WHERE thread_id = ? AND id = ?");
-      for (const row of db.prepare("SELECT thread_id, id, json FROM messages WHERE instr(json, ?) > 0").all(from)) {
+      for (const row of db.prepare("SELECT thread_id, id, json FROM messages WHERE instr(json, ?) > 0").all(asJsonText(from))) {
         const message: unknown = JSON.parse(String(row.json));
         paths.message(message);
         const json = JSON.stringify(message);
@@ -109,7 +112,7 @@ function rewriteMessages(dbPath: string, from: string, paths: ReturnType<typeof 
     }
     if (tables.has("chat_followups")) {
       const update = db.prepare("UPDATE chat_followups SET payload = ? WHERE id = ?");
-      for (const row of db.prepare("SELECT id, payload FROM chat_followups WHERE instr(payload, ?) > 0").all(from)) {
+      for (const row of db.prepare("SELECT id, payload FROM chat_followups WHERE instr(payload, ?) > 0").all(asJsonText(from))) {
         const payload: unknown = JSON.parse(String(row.payload));
         paths.message(payload);
         const json = JSON.stringify(payload);

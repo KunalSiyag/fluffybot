@@ -1,9 +1,9 @@
-import { lstatSync, renameSync, symlinkSync } from "node:fs";
-import { basename, dirname, join, relative, resolve } from "node:path";
+import { lstatSync, renameSync } from "node:fs";
+import { dirname, join, relative, resolve } from "node:path";
 
 import { PRODUCT_ID } from "../shared/brand.ts";
 import { LEGACY_STATE_DIR_NAME } from "../shared/legacy-names.ts";
-import { adoptLegacyDataDir, defaultDataDir, legacyDataDirs } from "./legacy-data-dir.ts";
+import { adoptLegacyDataDir, defaultDataDir, legacyDataDirs, linkTo } from "./legacy-data-dir.ts";
 
 /** The folder a box's launcher keeps its own state in, inside the data folder. */
 export const STATE_DIR_NAME = PRODUCT_ID;
@@ -29,7 +29,7 @@ function isFolder(path: string): boolean {
 function moveLeavingLink(from: string, to: string): string | null {
   if (present(to) || !isFolder(from)) return null;
   renameSync(from, to);
-  symlinkSync(basename(to), from);
+  linkTo(to, from);
   return `${from} -> ${to}`;
 }
 

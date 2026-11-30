@@ -1,3 +1,4 @@
+import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 
 import { adoptInstallNames, installedProfiles, LABELS, NAMES } from "../src/settings.ts";
@@ -30,8 +31,8 @@ describe("a server's install names", () => {
 
   it("runs the bot box under the profiles the server has: an older install's until install.sh puts the current ones there", () => {
     const has = (...paths: string[]) => (path: string) => paths.includes(path);
-    expect(installedProfiles("/etc/mausbot", has("/etc/mausbot/seccomp-omb-home.json"))).toEqual({ seccomp: "seccomp-omb-home.json", apparmor: "omb-home-narrow" });
-    expect(installedProfiles("/etc/fluffybot", has("/etc/fluffybot/seccomp-fluffybot-home.json", "/etc/fluffybot/seccomp-omb-home.json")))
+    expect(installedProfiles("/etc/mausbot", has(join("/etc/mausbot", "seccomp-omb-home.json")))).toEqual({ seccomp: "seccomp-omb-home.json", apparmor: "omb-home-narrow" });
+    expect(installedProfiles("/etc/fluffybot", has(join("/etc/fluffybot", "seccomp-fluffybot-home.json"), join("/etc/fluffybot", "seccomp-omb-home.json"))))
       .toEqual({ seccomp: "seccomp-fluffybot-home.json", apparmor: "fluffybot-home-narrow" });
     expect(installedProfiles("/etc/fluffybot", has())).toEqual({ seccomp: "seccomp-fluffybot-home.json", apparmor: "fluffybot-home-narrow" });
   });

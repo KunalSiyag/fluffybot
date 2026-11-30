@@ -1,5 +1,6 @@
 // The real server booted the way the image's launcher boots it (secrets over a pipe, never the environment), synthetic
-// engines. No guest can connect, so what a guest left behind is written into the records while the server is stopped.
+// engines, and no bot box, as on a host without bubblewrap: only there can an engine read the server's own starting
+// environment, which the probe checks holds no secret. No guest can connect, so what a guest left behind is written into the records while the server is stopped.
 import { randomBytes, randomUUID } from "node:crypto";
 import { connect } from "node:net";
 import { spawn, type ChildProcess } from "node:child_process";
@@ -121,7 +122,7 @@ syncBuiltinESMExports();
       HOME: home, USERPROFILE: home, FLUFFYBOT_DATA_DIR: dataDir, FLUFFYBOT_PORT: String(port), FLUFFYBOT_WEBHOOK_PORT: String(port + 1),
       FLUFFYBOT_CLOUD_ROLE: "home", FLUFFYBOT_CLOUD_MACHINE_ID: "3f9c2a4e-8b1d-4c6e-9a7f-2d5e8c1b0a93", FLUFFYBOT_CLOUD_ADMIN_URL: "https://cloud.example.test",
       FLUFFYBOT_PUBLIC_URL: `https://${HOST}`, FLUFFYBOT_CLOUD_BOAT_URL: "https://cloud.example.test/api/cloud/services/boat/api/box/v1",
-      FLUFFYBOT_CLOUD_SECRETS_FD: "3",
+      FLUFFYBOT_CLOUD_SECRETS_FD: "3", FLUFFYBOT_BOT_BOX: "0",
     }, { FLUFFYBOT_CLOUD_BOOTSTRAP_SECRET: secret, FLUFFYBOT_CLOUD_BOAT_TOKEN: relayToken }, undefined, true);
     for (const stream of [child.stdout, child.stderr]) stream?.on("data", (chunk) => { log += chunk; });
     const deadline = Date.now() + 20_000;

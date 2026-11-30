@@ -22,7 +22,7 @@ describe("a page inside an older desktop app", () => {
   });
 
   it.each(["src/main.tsx", "src/rail.tsx"])("%s takes the old bridge and storage keys before any other module runs", (entry) => {
-    const firstImport = readFileSync(entry, "utf8").split("\n").find((line) => line.startsWith("import "));
+    const firstImport = readFileSync(entry, "utf8").split(/\r?\n/).find((line) => line.startsWith("import "));
     expect(firstImport).toBe('import "./lib/earlier-versions";');
   });
 });

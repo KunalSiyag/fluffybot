@@ -92,7 +92,7 @@ export function prepareCloudHomeData(home: string, dataDir: string, machineId: s
     if (copied) rmSync(copied, { force: true });
     throw error;
   }
-  if (posix.resolve(dataDir) === posix.resolve(defaultDataDir(home))) adoptLegacyDataDir(dataDir);
+  if (resolve(dataDir) === resolve(defaultDataDir(home))) adoptLegacyDataDir(dataDir);
   return { volume, cleared: clearRecordsFromOtherMachines(dataDir) };
 }
 

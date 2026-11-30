@@ -1,9 +1,9 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { continueInstructions, createLimitResume, limitResumeEnabled } from "./limit-resume.ts";
 import type { Routine, RoutineInput, RoutineRequestCommit } from "./routines.ts";
 
-function harness(allowed = true) {
+function harness(allowed = true, timeZone = "UTC") {
   const routines: Routine[] = [];
   const said: Array<{ threadId: string; text: string }> = [];
   const resume = createLimitResume({
@@ -25,13 +25,16 @@ function harness(allowed = true) {
     botName: () => "Kai",
     allowed: () => allowed,
     say: (threadId, text) => said.push({ threadId, text }),
-    timeZone: () => "UTC",
+    timeZone: () => timeZone,
   });
   return { resume, routines, said };
 }
 
 describe("continuing after a usage limit", () => {
+  afterEach(() => { vi.useRealTimers(); });
+
   it("arranges one continuation in the conversation, run once the limit resets, and says when", () => {
+    vi.useFakeTimers({ now: Date.parse("2026-11-29T15:00:00Z"), toFake: ["Date"] });
     const { resume, routines, said } = harness();
     const resetsAt = Date.parse("2026-11-29T17:00:00Z");
     const routine = resume.schedule({ botId: "kai", threadId: "t1", engine: "claude", resetsAt, messageId: "m1" });
@@ -43,6 +46,13 @@ describe("continuing after a usage limit", () => {
     expect(resume.schedule({ botId: "kai", threadId: "t1", engine: "claude", resetsAt }), "a second stop waits on the same one").toBe(routine);
     expect(routines).toHaveLength(1);
     expect(said).toHaveLength(1);
+  });
+
+  it("names the day when the limit resets on a later one in the person's time zone", () => {
+    vi.useFakeTimers({ now: Date.parse("2026-11-29T18:00:00Z"), toFake: ["Date"] });
+    const { resume, said } = harness(true, "Asia/Kolkata");
+    resume.schedule({ botId: "kai", threadId: "t1", engine: "claude", resetsAt: Date.parse("2026-11-29T19:00:00Z") });
+    expect(said[0]!.text).toContain("continues here at Mon 12:31 AM.");
   });
 
   it("says it waits for the reset when its time is not known", () => {

@@ -84,7 +84,7 @@ describe("launchPlan", () => {
     const waiting = launchPlan({ FLUFFYBOT_AGENTBOX_AGENT: "fluffybot-desktop" }, "/data/fluffybot", "s");
     expect(waiting.adapter).toBeNull();
     expect(waiting.needsGmiKey).toBe(true);
-    expect(waiting.serverEnv.FLUFFYBOT_GMI_KEY_FILE).toBe("/data/fluffybot/gmi-key");
+    expect(waiting.serverEnv.FLUFFYBOT_GMI_KEY_FILE).toBe(join("/data/fluffybot", "gmi-key"));
     expect(waiting.notes.join(" ")).toMatch(/waiting for a GMI key/);
 
     const signedIn = launchPlan({ FLUFFYBOT_AGENTBOX_AGENT: "fluffybot-desktop" }, "/data/fluffybot", "s", "saved-gmi-key");
@@ -115,8 +115,8 @@ describe("launchPlan", () => {
   it("gives the bridge the local server, a token file and a state file on the data volume", () => {
     const plan = launchPlan({ ...base, DISCORD_BOT_TOKEN: "discord", FLUFFYBOT_PORT: "9000" }, "/data/fluffybot", "s");
     expect(plan.bridge?.env.FLUFFYBOT_URL).toBe("http://127.0.0.1:9000");
-    expect(plan.bridge?.tokenFile).toBe("/data/fluffybot/discord-client-token");
-    expect(plan.bridge?.env.FLUFFYBOT_DISCORD_STATE).toBe("/data/fluffybot/discord-state.json");
+    expect(plan.bridge?.tokenFile).toBe(join("/data/fluffybot", "discord-client-token"));
+    expect(plan.bridge?.env.FLUFFYBOT_DISCORD_STATE).toBe(join("/data/fluffybot", "discord-state.json"));
   });
 });
 
@@ -125,7 +125,7 @@ describe("readOrCreateSecret", () => {
     const path = join(mkdtempSync(join(tmpdir(), "fluffybot-")), "nested", "secret");
     const first = readOrCreateSecret(path);
     expect(first.length).toBeGreaterThanOrEqual(32);
-    expect(statSync(path).mode & 0o777).toBe(0o600);
+    if (process.platform !== "win32") expect(statSync(path).mode & 0o777).toBe(0o600);
     expect(readOrCreateSecret(path)).toBe(first);
     expect(readFileSync(path, "utf8").trim()).toBe(first);
   });
@@ -259,7 +259,8 @@ describe("logPairingCode", () => {
 describe("supervise", () => {
   const slowToStop = () => spawn(process.execPath, ["-e", "process.on('SIGTERM', () => setTimeout(() => process.exit(0), 300)); setInterval(() => {}, 1000); console.log('up')"], { stdio: ["ignore", "pipe", "ignore"] });
 
-  it("resolves stop() only once the child has finished its own shutdown", async () => {
+  // Windows has no SIGTERM: kill() ends the child at once, so it never runs a shutdown of its own.
+  it.skipIf(process.platform === "win32")("resolves stop() only once the child has finished its own shutdown", async () => {
     let child: ReturnType<typeof slowToStop> | undefined;
     const supervised = supervise("slow", () => (child = slowToStop()), () => {});
     await new Promise((resolve) => child!.stdout!.once("data", resolve));

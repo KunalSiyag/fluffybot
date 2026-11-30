@@ -1,6 +1,7 @@
-import { readFileSync } from "node:fs";
+import { readFileSync, rmSync } from "node:fs";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { RuntimeEvent } from "../contracts.ts";
+import { startupModelCachePath } from "../startup-model-catalog.ts";
 import { recordEvents } from "../testing/events.ts";
 import { engineFailureKind } from "./engine-errors.ts";
 import { OpenAICompatDriver } from "./openai-compat.ts";
@@ -78,7 +79,9 @@ function gate() {
 
 afterEach(() => {
   vi.unstubAllGlobals();
+  vi.unstubAllEnvs();
   vi.restoreAllMocks();
+  for (const instanceId of ["openrouter", "other"]) rmSync(startupModelCachePath(instanceId)!, { force: true });
 });
 
 describe("free OpenRouter models", () => {
@@ -270,7 +273,8 @@ describe("OpenRouter failures in plain words", () => {
     expect(engineFailureKind(OPENROUTER_FAILURES.freeLimit)).toBe("rate_limit");
   });
 
-  it("words an OpenRouter turn's refusal and sends a 402 only once", async () => {
+  it("words an OpenRouter turn's refusal, sends a 402 only once and retries a free model's 429", async () => {
+    vi.stubEnv("FAKE_OPENAI_COMPAT_RETRY_SCALE", "0");
     const { bodies } = stubOpenRouter({
       freeTier: false,
       chat: (body) => body.model.endsWith(":free")
@@ -288,7 +292,7 @@ describe("OpenRouter failures in plain words", () => {
       await recorder.until((event) => event.type === "turn.completed" && event.threadId === "free");
       expect(errorFor("paid")).toBe(OPENROUTER_FAILURES.credits);
       expect(errorFor("free")).toBe(OPENROUTER_FAILURES.freeLimit);
-      expect(bodies.map((body) => body.model)).toEqual(["deepseek/deepseek-v4.1-flash-1017", PREFERRED]);
+      expect(bodies.map((body) => body.model)).toEqual(["deepseek/deepseek-v4.1-flash-1017", PREFERRED, PREFERRED, PREFERRED]);
     } finally {
       recorder.stop();
       await instance.dispose();

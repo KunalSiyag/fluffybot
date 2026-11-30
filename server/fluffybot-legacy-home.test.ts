@@ -32,8 +32,8 @@ describe("a box's home from a release named Dotbox", () => {
     ]);
     expect(readFileSync(join(dataDir, "store.json"), "utf8")).toBe("kept");
     expect(readFileSync(join(dataDir, "fluffybot", "gmi-key"), "utf8")).toBe("key\n");
-    expect(readlinkSync(join(root, ".openmausbot"))).toBe(".fluffybot");
-    expect(readlinkSync(join(dataDir, "dotbox"))).toBe("fluffybot");
+    expect(readlinkSync(join(root, ".openmausbot"))).toBe(process.platform === "win32" ? dataDir : ".fluffybot");
+    expect(readlinkSync(join(dataDir, "dotbox"))).toBe(process.platform === "win32" ? join(dataDir, "fluffybot") : "fluffybot");
     expect(readFileSync(join(root, ".openmausbot", "dotbox", "gmi-key"), "utf8")).toBe("key\n");
     expect(adoptLegacyHome(root, dataDir, join(dataDir, "fluffybot"))).toEqual([]);
   });
