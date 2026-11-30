@@ -85,7 +85,8 @@ async function installation(from?: string) {
   const { saveImage } = await import("./attachments.ts");
   const { botAvatarUrlFromStoredPath } = await import("../shared/bot-avatar.ts");
   const { DATA_DIR } = await import("./config.ts");
-  const { OrgLibrary, parseOrgLibraryCatalog } = await import("./org-library.ts");
+  const { OrgLibrary } = await import("./org-library.ts");
+  const { parseOrgLibraryCatalog } = await import("./org-library-catalog.ts");
   const parts = await import("./package-parts.ts");
   const presetStore = (await import("./presets.ts")).createPresetStore(join(DATA_DIR, "org-library", "presets.json"));
   const store = new Store(() => ({ instanceId: "claude", model: "default-model" }));
