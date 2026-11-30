@@ -2,7 +2,7 @@
 # Xvfb :0 + XFCE (no compositing) + D-Bus session + AT-SPI, Google Chrome with
 # CDP on 127.0.0.1:9222, agent-desktop / agent-browser, and a noVNC live view on :6080.
 # Build: docker build -t fluffybot-sandbox:dev sandbox/
-FROM ubuntu:24.04
+FROM ubuntu:26.04
 
 ARG DEBIAN_FRONTEND=noninteractive
 ARG NODE_MAJOR=22
