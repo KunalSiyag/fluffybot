@@ -47,7 +47,9 @@ it("tells a made-up key from one that looks real", () => {
   expect(madeUp("AAAABBBBCCCCDDDDEEEEFFFFGGGGHHHH")).toBe(true);
   expect(madeUp("activity-fixture-secret-0123456789abcdef")).toBe(true);
   expect(madeUp("Zq8vR2nLx4Tp9WcK1mHy7DfB3sJg6NaE")).toBe(false);
-  expect(leaks("x.ts", `const key = "sk-ant-api03-Zq8vR2nLx4Tp9WcK1mHy7DfB3sJg6NaE";`)).toEqual(["x.ts: Anthropic or OpenAI key sk-ant-api03…"]);
+  // Joined at run time, so this file holds no key-shaped literal of its own.
+  const realLooking = ["sk-ant-api03", "Zq8vR2nLx4Tp9WcK1mHy7DfB3sJg6NaE"].join("-");
+  expect(leaks("x.ts", `const key = "${realLooking}";`)).toEqual(["x.ts: Anthropic or OpenAI key sk-ant-api03…"]);
   expect(leaks("x.ts", "-----BEGIN PRIVATE KEY-----\nMIIBVgIBADANBgkqhkiG9w0BAQEFAASCAUAwggE8AgEAAkEA\n-----END PRIVATE KEY-----")).toEqual([]);
 });
 
