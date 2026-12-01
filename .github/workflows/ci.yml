@@ -98,6 +98,8 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - name: Verify CI selection and documentation references
         run: pnpm exec vitest run scripts/ci-scope.test.ts scripts/ci-linux-lanes.test.ts scripts/ci-workflow.test.ts scripts/testing/verification-docs.test.ts scripts/old-names.test.ts
+      - name: Scan for committed credentials
+        run: pnpm exec vitest run scripts/testing/no-secrets.test.ts
       - name: Validate locale catalogs
         run: pnpm i18n:check
       - run: pnpm lint
