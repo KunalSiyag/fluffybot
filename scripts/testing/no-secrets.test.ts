@@ -50,7 +50,9 @@ it("tells a made-up key from one that looks real", () => {
   // Joined at run time, so this file holds no key-shaped literal of its own.
   const realLooking = ["sk-ant-api03", "Zq8vR2nLx4Tp9WcK1mHy7DfB3sJg6NaE"].join("-");
   expect(leaks("x.ts", `const key = "${realLooking}";`)).toEqual(["x.ts: Anthropic or OpenAI key sk-ant-api03…"]);
-  expect(leaks("x.ts", "-----BEGIN PRIVATE KEY-----\nMIIBVgIBADANBgkqhkiG9w0BAQEFAASCAUAwggE8AgEAAkEA\n-----END PRIVATE KEY-----")).toEqual([]);
+  const pem = (body: string) => ["-----BEGIN", " PRIVATE KEY-----\n", body, "\n-----END", " PRIVATE KEY-----"].join("");
+  expect(leaks("x.ts", pem("MIIBVgIBADANBgkqhkiG9w0BAQEFAASCAUAwggE8AgEAAkEA"))).toEqual([]);
+  expect(leaks("x.ts", pem("A".repeat(64).replace(/A/g, (_, index: number) => "Zq8vR2nLx4Tp9WcK"[index % 16]!).repeat(4)))).toEqual(["x.ts: a private key"]);
 });
 
 it("commits no credential that looks real", () => {
