@@ -144,7 +144,14 @@ let port = 0;
 async function boot() {
   const dataDir = join(home, ".fluffybot");
   const offlinePrelude = `data:text/javascript,${encodeURIComponent('const real = globalThis.fetch; globalThis.fetch = async (url, init) => String(url).startsWith("http://127.0.0.1:") ? real(url, init) : new Response("offline fixture", { status: 503 });')}`;
-  child = spawn(process.execPath, ["--import", offlinePrelude, join(SERVER_DIR, "index.ts")], {
+  // A Cloud home starts an engine only while the machine's free memory covers a share held back for each engine started
+  // in the last minute and a half, and this test keeps a dozen running. It shares its machine with other tests, so it
+  // reads a machine of its own with room for them all.
+  const roomyMachine = `data:text/javascript,${encodeURIComponent(`import fs from "node:fs"; import { syncBuiltinESMExports } from "node:module";
+const real = fs.readFileSync;
+fs.readFileSync = (path, ...rest) => path === "/proc/meminfo" ? "MemTotal: 67108864 kB\\nMemAvailable: 62914560 kB\\nSwapFree: 0 kB\\n" : real(path, ...rest);
+syncBuiltinESMExports();`)}`;
+  child = spawn(process.execPath, ["--import", offlinePrelude, "--import", roomyMachine, join(SERVER_DIR, "index.ts")], {
     cwd: join(SERVER_DIR, ".."),
     env: {
       PATH: process.env.PATH, ...(process.env.SystemRoot ? { SystemRoot: process.env.SystemRoot } : {}),
