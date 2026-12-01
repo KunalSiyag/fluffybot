@@ -4,6 +4,7 @@ import { lentScreenResult } from "../lent-screen-guidance.ts";
 import type { ManagedDesktopPolicy } from "../managed-policy.ts";
 import { sharedComputerOperation, type SharedComputers } from "../shared-computers.ts";
 import type { BotRecord, GroupRecord, Store } from "../store.ts";
+import { yourComputerCallFrom } from "../your-computer-consent.ts";
 import { PASS, type RouteHandler } from "./table.ts";
 
 export interface InternalComputerDeps<C extends { threadId: string; botId: string }> {
@@ -25,6 +26,8 @@ export interface InternalComputerDeps<C extends { threadId: string; botId: strin
   botComputerControlSnapshot(botId: string): { held: boolean };
   localVmIdleFor(target: LocalVmTarget): { touch(): void };
   fillLoginForTurn(bot: BotRecord, capability: C, rawUsername: unknown, rawSubmit: unknown): Promise<unknown>;
+  savedSteps: { gateChecked(capability: C): void };
+  computerCallGate(capability: C, signal?: AbortSignal, call?: ReturnType<typeof yourComputerCallFrom>): Promise<unknown>;
 }
 
 export interface InternalComputerCaller<C> {
@@ -34,12 +37,12 @@ export interface InternalComputerCaller<C> {
   requireActiveInternalCapability(): void;
 }
 
-/** The phone claim, computers lent to this turn, a command in the turn's Local VM, and a saved login filled in its browser. */
+/** The phone claim, computers lent to this turn, a command in the turn's Local VM, a saved login filled in its browser, and the computer-control gate a computer call waits on. */
 export function createInternalComputerRoutes<C extends { threadId: string; botId: string }>(deps: InternalComputerDeps<C>) {
   const {
     cloudHome: CLOUD_HOME, cloudTeam: CLOUD_TEAM, cloudHomeLender: CLOUD_HOME_LENDER, store, sharedComputers, managedPolicy, lendingEnabled,
     sharedComputerPrincipal, cloudLendingRefusalNotice, claimTurnResource, internalCapabilityIsActive, connectorThread, attachmentVmForTurn,
-    botComputerControlSnapshot, localVmIdleFor, fillLoginForTurn,
+    botComputerControlSnapshot, localVmIdleFor, fillLoginForTurn, savedSteps, computerCallGate,
   } = deps;
   const devices = ({ internalCapability, readInternalBody, requireActiveInternalCapability }: Omit<InternalComputerCaller<C>, "internalSender">): RouteHandler =>
     async ({ res, path, method, json }) => {
@@ -113,5 +116,20 @@ export function createInternalComputerRoutes<C extends { threadId: string; botId
       }
       return PASS;
     };
-  return { devices, vmExec, fillLogin };
+  const control = ({ internalCapability }: Pick<InternalComputerCaller<C>, "internalCapability">): RouteHandler =>
+    async ({ res, url, path, method, json }) => {
+      if (path === "/api/internal/computer-control") {
+        const botId = url.searchParams.get("botId") ?? "";
+        const bot = store.bot(botId);
+        if (!bot) return json(res, 404, { error: "no such bot" });
+        if (method === "GET") { savedSteps.gateChecked(internalCapability);
+          const abort = new AbortController();
+          res.once("close", () => { if (!res.writableEnded) abort.abort(); });
+          return json(res, 200, await computerCallGate(internalCapability, abort.signal, yourComputerCallFrom(url.searchParams)));
+        }
+        return json(res, 405, { error: "method not allowed" });
+      }
+      return PASS;
+    };
+  return { devices, vmExec, fillLogin, control };
 }
