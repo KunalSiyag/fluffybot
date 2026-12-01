@@ -21,7 +21,8 @@ vi.mock("@/lib/thread-preferences", () => ({ useShowThreads: () => false }));
 
 const { ApprovalCard } = await import("./ApprovalCard");
 
-const now = Date.now();
+// Midday, so a run a minute ago is "today" whenever the suite runs.
+const now = new Date(2026, 5, 15, 12, 0, 0).getTime();
 const bot = { id: "bot-1", name: "Scout", hidden: false };
 const routine = {
   id: "routine-1", name: "Morning brief", prompt: "Summarize the inbox and post the three priorities.", target: "bot", botId: "bot-1", runOn: "maus",
@@ -56,9 +57,10 @@ function click(message: Message, label: string) {
   if (!button) throw new Error(`no ${label} button in ${container.innerHTML}`);
   flushSync(() => button.click());
 }
-afterEach(() => { root?.unmount(); root = null; document.body.innerHTML = ""; });
+afterEach(() => { root?.unmount(); root = null; document.body.innerHTML = ""; vi.useRealTimers(); });
 
 beforeEach(() => {
+  vi.useFakeTimers({ now, toFake: ["Date"] });
   fixture.dispatch.mockReset();
   fixture.api.mockReset();
   fixture.api.mockResolvedValue({});
