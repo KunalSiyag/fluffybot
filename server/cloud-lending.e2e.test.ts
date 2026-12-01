@@ -7,7 +7,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { createInterface } from "node:readline";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { afterAll, beforeAll, expect, it } from "vitest";
+import { afterAll, afterEach, beforeAll, expect, it } from "vitest";
 import { createComputerSharing } from "../electron/computer-sharing.mjs";
 import { cloudPairingSignature } from "./cloud-home.ts";
 import { WATCHER_OPTIONS_CARD_BOT_ID } from "../shared/options-card.ts";
@@ -164,6 +164,11 @@ async function boot() {
     await new Promise((resolve) => setTimeout(resolve, 100));
   }
 }
+
+// A turn that never shows up on CI leaves no trace in the test's own assertions: the server's log tail does.
+afterEach(({ task }) => {
+  if (task.result?.state === "fail") console.error(`Cloud home log, last 120 lines:\n${log.split("\n").slice(-120).join("\n")}`);
+});
 
 afterAll(async () => {
   connector?.close();
