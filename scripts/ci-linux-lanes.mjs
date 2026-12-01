@@ -57,7 +57,7 @@ export async function runLanes(lanes, { dir, timeoutMs, heartbeatMs = 60_000, lo
     const file = join(dir, `${index + 1}.log`);
     const out = openSync(file, "w");
     const child = spawn("bash", ["-eo", "pipefail", "-c", lane.commands.join("\n")], {
-      env: { ...process.env, ...lane.env }, stdio: ["ignore", out, out], detached: true,
+      env: { ...process.env, ...lane.env, FLUFFYBOT_TEST_PORT_SLICE: `${index}/${lanes.length}` }, stdio: ["ignore", out, out], detached: true,
     });
     running.set(lane.name, child);
     // Each lane has its own process group, so a timeout or a cancelled job ends its servers and fake CLIs too.

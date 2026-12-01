@@ -11,9 +11,22 @@ const isFree = (port: number): Promise<boolean> =>
     probe.listen(port, "127.0.0.1", () => probe.close(() => resolve(true)));
   });
 
+/** Test processes that run side by side on one machine (CI's Linux lanes) set FLUFFYBOT_TEST_PORT_SLICE to
+ * "<index>/<count>": each draws its blocks from its own share of the range, so a probe in one cannot lose a port to a
+ * bind in another between probe and bind. Within one process suites run one file at a time. */
+export function laneShare(from: number, span: number, widest: number, slice = process.env.FLUFFYBOT_TEST_PORT_SLICE): { from: number; span: number } {
+  const match = /^(\d+)\/(\d+)$/.exec(slice ?? "");
+  if (!match) return { from, span };
+  const index = Number(match[1]), count = Number(match[2]);
+  if (!(count > 0 && index < count)) return { from, span };
+  const share = Math.floor(span / count);
+  return { from: from + index * share, span: Math.max(1, share - widest) };
+}
+
 /** A base where every `base + offset` is free (the harness also opens a webhook receiver one above
  * itself). A probe, not a reservation: the ports are released before they are returned. */
 export async function freePortBlock(offsets: number[], from = 19_600, span = 3_000): Promise<number> {
+  ({ from, span } = laneShare(from, span, Math.max(0, ...offsets)));
   for (let attempt = 0; attempt < 40; attempt++) {
     const base = from + Math.floor(Math.random() * span);
     const checks = await Promise.all(offsets.map((offset) => isFree(base + offset)));
