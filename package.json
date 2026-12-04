@@ -115,7 +115,7 @@
     "jmespath": "0.16.0",
     "jose": "6.2.10",
     "katex": "^0.16.47",
-    "lucide-react": "^0.539.0",
+    "lucide-react": "^1.82.0",
     "mdast-util-from-markdown": "^2.0.3",
     "mermaid": "^12.1.0",
     "papaparse": "^5.7.0",
