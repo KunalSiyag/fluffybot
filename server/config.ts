@@ -250,7 +250,7 @@ const featureConfigSchema = z.object({
   smartSetupChoices: z.boolean().optional(),
   /** Recall matching passages from the bot's memory into each turn. On unless false. */
   autoRecall: z.boolean().optional(),
-  /** One shared skills store that bots read by assignment. Off unless true. */
+  /** One shared skills store that bots read by assignment. On unless false. */
   skillsLibrary: z.boolean().optional(),
   shareLearnedSkills: z.enum(["off", "ask", "auto"]).optional(),
   /** Memory upkeep also reads a member bot's room turns. Off unless true. */

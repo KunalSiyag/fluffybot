@@ -1065,6 +1065,7 @@ describe("the drill-in pages", () => {
     const off = skill("summarise", false);
     const shared = skill("triage", true, "library");
     fixture.skills.skills = [shared, off];
+    fixture.storeState = { ...fixture.storeState, config: { features: { skillsLibrary: false } } };
     const rendered = body("skills");
     expect(row(rendered, "skill:summarise").props).toMatchObject({ checked: false, label: "Use summarise", hint: "summarise helper", disabled: false });
     (row(rendered, "skill:summarise").props.onChange as () => void)();
