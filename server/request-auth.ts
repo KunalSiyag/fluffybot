@@ -526,6 +526,9 @@ export interface ResolveOptions {
   features?: { sharedComputers?: boolean };
   /** Absent is `owner`; ignored while loopbackMutationToken is in force. */
   loopbackTrust?: LoopbackTrust;
+  /** Whose process a loopback request comes from, where that can be told (bots running as their own user): `other` gets
+   * `service` trust whatever loopbackTrust says; null when it cannot be told. */
+  loopbackPeer?(req: IncomingMessage): "server" | "other" | null;
   /** Under `service`: a per-launch secret from `fluffybot serve` over stdin (never env, which other children read); it opens only pairing codes. */
   cliOwnerToken?: string;
   /** resolveLoopbackTrust's `localBrowsers`: a development server lets this machine's browsers use loopback trust. */
@@ -632,7 +635,8 @@ export function resolveRequestAuth(req: IncomingMessage, options: ResolveOptions
     if (options.loopbackMutationToken !== undefined && mutatingPublicRoute(method, path) && !desktopOwner) {
       return deny(403, "forbidden: this change must come from the desktop app or a paired device");
     }
-    if (options.loopbackMutationToken === undefined && options.loopbackTrust === "service") {
+    const trust = options.loopbackPeer?.(req) === "other" ? "service" : options.loopbackTrust;
+    if (options.loopbackMutationToken === undefined && trust === "service") {
       if (
         options.cliOwnerToken && CLI_OWNER_ROUTE.test(path) && ["GET", "POST"].includes(method.toUpperCase()) &&
         secureTokenMatch(headerValue(req.headers[CLI_OWNER_HEADER]), options.cliOwnerToken)

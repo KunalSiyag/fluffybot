@@ -18,6 +18,7 @@ import { dirname, extname, isAbsolute, join, relative, resolve } from "node:path
 import { stripVTControlCharacters } from "node:util";
 
 import { writeFileAtomic } from "./atomic.ts";
+import { botBox } from "./bot-box/box.ts";
 import { cliProbeEnvironment } from "./cli-probe.ts";
 import { DATA_DIR, stripControlPlaneEnv } from "./config.ts";
 import { standaloneEnginesRoot } from "./engine-roots.ts";
@@ -770,7 +771,10 @@ export function installStandaloneEngine(release: StandaloneRelease, options: Sta
   const key = standaloneEngineDir(release.engine, options.baseDir);
   const existing = running.get(key);
   if (existing) return existing;
-  const run = installOnce(release, options).finally(() => running.delete(key));
+  const run = installOnce(release, options).finally(() => {
+    running.delete(key);
+    botBox.engineCodeChanged(standaloneRoot(options.baseDir));
+  });
   running.set(key, run);
   return run;
 }

@@ -1,0 +1,219 @@
+// Bots as their own user (BoxKind `user`): where bubblewrap is refused, the root helper starts each bot
+// spawn as the bots' user, and this side decides what that user may reach by file ownership alone.
+//
+// Security, the model the root entrypoint sets up:
+//   - the server runs with umask 007 and the bots' user is not in the server's group, so nothing the server writes is
+//     readable by a bot unless it sits in a folder of the bots' group (set-group-ID, so new files join it);
+//   - HOME is such a folder (the engines' sign-ins and settings live there, as the bubblewrap box binds it read-write);
+//   - the data folder is not: the bots' group may pass through it and nothing more, so config.json, messages.db and the
+//     server's sockets stay unreadable; workspaces/ and task-workspaces/ inside it are the bots' group's;
+//   - the engines FluffyBot installs are the bots' group's read-only (sealEngineCode), so a bot cannot change code the
+//     server also runs;
+//   - what one spawn is lent (its permission socket, a file its command line names, its bot's SOUL.md) is given to the
+//     bots' group before the spawn (grantToBots, only what lendable allows), as the bubblewrap plan would bind it, and
+//     stays readable afterwards, until the entrypoint resets the data folder at the next start.
+import { closeSync, constants, fchmodSync, fchownSync, fstatSync, lchownSync, lstatSync, chmodSync, mkdirSync, openSync, readdirSync, rmSync, writeFileSync, type Stats } from "node:fs";
+import { randomBytes } from "node:crypto";
+import { dirname, join, resolve } from "node:path";
+
+import { ENGINE_FOLDERS } from "../engine-homes/layout.ts";
+import { resolveProxy } from "../proxy-paths.ts";
+import { brokerSpawnEnv, type ProcessBroker } from "./broker-env.ts";
+import type { WrappedSpawn } from "./box.ts";
+import { boxEnvironment } from "./env.ts";
+import { planBox, taskWorkspaceIds, under, type BoxPlan, type BoxRequest } from "./plan.ts";
+import { BOX_ORDER_ENV, type ClientOrder } from "./user-client.ts";
+
+export const USER_CLIENT_SCRIPT = resolveProxy("bot-box/user-client");
+
+export interface UserSetup {
+  socket: string;
+  /** The bots' group: what the server gives a path so the bots' user may reach it. */
+  gid: number;
+  /** The server's own uid: only its files are given away. */
+  uid: number;
+  dataDir: string;
+  home: string;
+  codeRoots: readonly string[];
+  engineRoots: readonly string[];
+  denyEnv: ReadonlySet<string>;
+  broker: ProcessBroker | null;
+  /** Where order files are written, readable by the server's user only. */
+  orders: string;
+  node?: string;
+  clientScript?: string;
+}
+
+const SYSTEM = ["/usr", "/etc", "/opt", "/var/lib", "/proc", "/dev", "/sys"];
+
+/** Opens without following a link, so a path swapped for a link while it is changed changes nothing else. */
+function openNoFollow(path: string): number | null {
+  try {
+    return openSync(path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
+  } catch {
+    return null;
+  }
+}
+
+/** Sets group and mode on `path`, the server's own file; a socket (which cannot be opened) by name, never through a link. */
+function setGroupMode(path: string, gid: number, mode: (stats: Stats) => number, uid: number): void {
+  const fd = openNoFollow(path);
+  if (fd !== null) {
+    try {
+      const stats = fstatSync(fd);
+      if (stats.uid !== uid) return;
+      if (stats.gid !== gid) fchownSync(fd, -1, gid);
+      const next = mode(stats);
+      if ((stats.mode & 0o7777) !== next) fchmodSync(fd, next);
+    } finally {
+      closeSync(fd);
+    }
+    return;
+  }
+  let stats: Stats;
+  try { stats = lstatSync(path); } catch { return; }
+  if (!stats.isSocket() || stats.uid !== uid) return;
+  lchownSync(path, -1, gid);
+  chmodSync(path, mode(stats));
+}
+
+/** Lets the bots' group pass through each folder above `path` that the server owns, without listing it. */
+function openAncestors(path: string, gid: number, uid: number): void {
+  for (let dir = dirname(path); dir !== dirname(dir); dir = dirname(dir)) {
+    let stats: Stats;
+    try { stats = lstatSync(dir); } catch { return; }
+    if (!stats.isDirectory() || stats.uid !== uid) return;
+    setGroupMode(dir, gid, (current) => current.gid === gid ? (current.mode & 0o7777) | 0o010 : (current.mode & 0o7707) | 0o010, uid);
+  }
+}
+
+export type Access = "rw" | "ro";
+
+/** Gives the bots' group `access` to the server's own `path` (a folder: to enter it, and with `rw` to add files that
+ * join the group), and lets it pass through the folders above. Links, missing paths and others' files are left alone. */
+export function grantToBots(path: string, access: Access, ids: { uid: number; gid: number }): void {
+  let stats: Stats;
+  try { stats = lstatSync(path); } catch { return; }
+  if (stats.isSymbolicLink() || stats.uid !== ids.uid) return;
+  const bits = (access === "rw" ? 0o060 : 0o040) | (stats.isDirectory() ? 0o010 | (access === "rw" ? 0o2000 : 0) : 0);
+  setGroupMode(path, ids.gid, (current) => (current.mode & 0o7777) | bits, ids.uid);
+  openAncestors(path, ids.gid, ids.uid);
+}
+
+/** Folders of the data folder a turn's files may be lent from. */
+const LENDABLE_IN_DATA = ["workspaces", "task-workspaces", "engine-homes", "tmp", "hook-tokens"];
+
+/** Security: whether `path` may ever be given to the bots' group. Inside the data folder only the turn folders above,
+ * a bot's SOUL.md and the permission sockets qualify, so no command line, setting or lent path can give away
+ * config.json, messages.db, sign-in tokens or the server's own state, which grants would leave readable for good. */
+export function lendable(path: string, dataDir: string): boolean {
+  const full = resolve(path), data = resolve(dataDir);
+  if (under(data, full)) return false;
+  if (!under(full, data)) return true;
+  const parts = full.slice(data.length + 1).split("/");
+  if (parts.length === 1) return /^perm-[\w-]{1,64}\.sock$/.test(parts[0]!);
+  if (parts[0] === "bots") return parts.length === 3 && parts[2] === "SOUL.md";
+  return LENDABLE_IN_DATA.includes(parts[0]!) && parts.length >= 2;
+}
+
+/** What a spawn is lent besides the shared folders: the plan's read-write and read-only lines, less the system, the
+ * code, the engines (sealed at boot and after each install), HOME and the data folder themselves and the folders above
+ * them, which keep their own modes, and anything not lendable. */
+export function lentPaths(plan: BoxPlan, setup: Pick<UserSetup, "dataDir" | "home" | "codeRoots" | "engineRoots">): Array<{ path: string; access: Access }> {
+  const dataDir = resolve(setup.dataDir), home = resolve(setup.home);
+  const fixed = [...SYSTEM, ...setup.codeRoots.map((root) => resolve(root)), ...setup.engineRoots.map((root) => resolve(root))];
+  const keep = (path: string) => !fixed.some((root) => under(path, root)) && !under(home, path) && lendable(path, dataDir);
+  const lent: Array<{ path: string; access: Access }> = [];
+  for (const path of plan.writable) if (keep(path)) lent.push({ path, access: "rw" });
+  for (const mount of plan.mounts) {
+    if (mount.kind === "ro" && keep(mount.source) && !lent.some((known) => known.path === mount.source)) lent.push({ path: mount.source, access: "ro" });
+  }
+  return lent;
+}
+
+/** The engines' sign-in files and folders in `home`, which an engine started as the bots' user reads and refreshes. */
+export function signInPaths(home: string, env: Record<string, string | undefined>): string[] {
+  const paths = [join(home, ".claude.json")];
+  for (const folder of ENGINE_FOLDERS) {
+    const named = folder.env ? env[folder.env] : undefined;
+    const root = named && named.startsWith("/") ? resolve(named) : join(home, folder.home);
+    if (under(root, home) && root !== resolve(home)) paths.push(root);
+    for (const file of folder.shared) {
+      const path = join(root, file);
+      paths.push(path);
+      for (let dir = dirname(path); dir !== root && under(dir, root); dir = dirname(dir)) paths.push(dir);
+    }
+  }
+  return [...new Set(paths)];
+}
+
+/** Makes engine code the server installed readable and runnable by the bots' group and writable by nobody but the server,
+ * and removes anything in it the server does not own (a file a bot slipped in while an install ran). */
+export function sealEngineCode(root: string, ids: { uid: number; gid: number }): { sealed: number; removed: string[] } {
+  const removed: string[] = [];
+  let sealed = 0;
+  const visit = (path: string) => {
+    let stats: Stats;
+    try { stats = lstatSync(path); } catch { return; }
+    if (stats.uid !== ids.uid) {
+      rmSync(path, { recursive: true, force: true });
+      removed.push(path);
+      return;
+    }
+    if (stats.isSymbolicLink()) {
+      if (stats.gid !== ids.gid) lchownSync(path, -1, ids.gid);
+      return;
+    }
+    const runnable = stats.isDirectory() || (stats.mode & 0o100) !== 0;
+    setGroupMode(path, ids.gid, (current) => (current.mode & 0o705) | 0o040 | (runnable ? 0o010 : 0), ids.uid);
+    sealed += 1;
+    if (stats.isDirectory()) for (const name of readdirSync(path)) visit(join(path, name));
+  };
+  let top: Stats;
+  try { top = lstatSync(root); } catch { return { sealed, removed }; }
+  if (!top.isDirectory() || top.uid !== ids.uid) return { sealed, removed };
+  visit(root);
+  openAncestors(root, ids.gid, ids.uid);
+  return { sealed, removed };
+}
+
+/** Wraps bot spawns for the helper: the command becomes the client (user-client.ts) reading an order file. */
+export class UserRunner {
+  private readonly setup: UserSetup;
+  private readonly lent = new Map<string, readonly string[]>();
+
+  constructor(setup: UserSetup) {
+    this.setup = setup;
+    mkdirSync(setup.orders, { recursive: true, mode: 0o700 });
+    for (const name of readdirSync(setup.orders)) rmSync(join(setup.orders, name), { force: true });
+  }
+
+  lend(botId: string, threadId: string, rw: readonly string[]): void {
+    if (rw.length) this.lent.set(`${botId}/${threadId}`, [...rw]); else this.lent.delete(`${botId}/${threadId}`);
+  }
+
+  wrap(given: BoxRequest): WrappedSpawn {
+    const setup = this.setup;
+    const ids = given.cwd ? taskWorkspaceIds(given.cwd, setup.dataDir) : null;
+    const lent = ids ? this.lent.get(`${ids.botId}/${ids.threadId}`) ?? [] : [];
+    const request: BoxRequest = { ...given, net: "shared", ...(lent.length ? { rw: [...(given.rw ?? []), ...lent] } : {}) };
+    const plan = planBox({ dataDir: setup.dataDir, home: setup.home, codeRoots: setup.codeRoots, engineRoots: setup.engineRoots, bridges: [] }, request);
+    const owner = { uid: setup.uid, gid: setup.gid };
+    const home = request.home ?? request.env.HOME ?? setup.home;
+    for (const path of signInPaths(home, request.env)) if (lendable(path, setup.dataDir)) grantToBots(path, "rw", owner);
+    for (const { path, access } of lentPaths(plan, setup)) grantToBots(path, access, owner);
+    const env = boxEnvironment(request.env, setup.denyEnv, new Set(request.allowEnv ?? []));
+    const brokered = setup.broker
+      ? brokerSpawnEnv(setup.broker, env, { botId: plan.botId, threadId: ids?.threadId ?? null })
+      : { env, token: null, release: () => {}, unbrokered: [] };
+    const vouched = (request.allowEnv ?? []).filter((name) => /(?:KEY|TOKEN|SECRET)$/.test(name) && brokered.env[name] !== undefined && brokered.env[name] === request.env[name]);
+    const order: ClientOrder = { socket: setup.socket, argv: [request.command, ...request.args], cwd: request.cwd ?? home, env: brokered.env };
+    const file = join(setup.orders, `${randomBytes(12).toString("hex")}.json`);
+    writeFileSync(file, JSON.stringify(order), { mode: 0o600, flag: "wx" });
+    return {
+      command: setup.node ?? process.execPath, args: [setup.clientScript ?? USER_CLIENT_SCRIPT], env: { [BOX_ORDER_ENV]: file },
+      plan, token: brokered.token, release: brokered.release, unbrokered: [...new Set([...brokered.unbrokered, ...vouched])], extraFds: [],
+    };
+  }
+}
+

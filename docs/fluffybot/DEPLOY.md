@@ -282,6 +282,14 @@ Giving the iPhone app to people at large needs a build of its own through the Ap
   hand. With no inbound port published, loopback is reachable only from inside the container, so leave
   `FLUFFYBOT_LOOPBACK_TRUST` unset there. On a Docker host you control, you can set `FLUFFYBOT_LOOPBACK_TRUST=service` after the
   token file and the bot exist (docs/self-hosting.md); the bridge keeps working on its own client token.
+  A bot's own processes never get that trust: see the next point.
+- **Bots run as their own user.** GMI's Docker refuses bubblewrap, so the image's entrypoint starts as root, sets up
+  `/data`, starts a small root helper (`server/bot-box/user-helper.ts`) and drops to `fluffy`. Every bot engine and
+  shell is started through that helper as `fluffybots`, which cannot read `config.json`, `messages.db`, sign-in tokens
+  or anything else in the data folder except its turn folders (`workspaces/`, `task-workspaces/`). The engines'
+  sign-ins in HOME stay shared, as in the bubblewrap box. A loopback request from a bot's process gets `service`
+  trust, never the owner's. The Admin's bot box report reads `user` with its self-check. `FLUFFYBOT_BOT_BOX=off` turns
+  this off, and bots then run as `fluffy` again.
 - **Ask, always, from Discord.** Every conversation the bridge opens uses approval mode Ask. Owners' taps are the only
   approvals.
 - **The public bot gets no computer.** If you set `FLUFFYBOT_PUBLIC_BOT_ID`, keep that bot's computer off.

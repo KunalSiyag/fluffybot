@@ -3,6 +3,7 @@
 import { mkdirSync } from "node:fs";
 import { delimiter, join } from "node:path";
 import { stripVTControlCharacters } from "node:util";
+import { botBox } from "./bot-box/box.ts";
 import type { EngineInstall, StandaloneRelease } from "./contracts.ts";
 import { DATA_DIR, stripWorkspaceCredentialEnv } from "./config.ts";
 import { npmEnginesPrefix } from "./engine-roots.ts";
@@ -134,6 +135,7 @@ async function installOnce(pkg: string, options: InstallOptions): Promise<void> 
 
 async function runInstall(pkg: string, args: string[], env: NodeJS.ProcessEnv, prefix: string, timeoutMs: number): Promise<void> {
   const result = await runNpm(args, env, prefix, timeoutMs);
+  botBox.engineCodeChanged(prefix);
   if (result.code !== 0) {
     throw new Error(`npm could not install ${pkg} on this server.${tail(result.output)}`);
   }

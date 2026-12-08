@@ -1,21 +1,26 @@
 // The bot box runtime: one per server. Decides once at boot whether turns are boxed (detect.ts), opens the two gates the
 // boxes reach through unix sockets (egress-gate.ts, harness-gate.ts), and wraps each bot spawn (server/procs.ts spawnCli
-// with owner "bot") in bubblewrap by the plan (plan.ts). Nothing here changes a spawn when the box is off: the command,
-// its arguments and its environment go through untouched, so every host that is not a Cloud home behaves as before.
+// with owner "bot") in bubblewrap by the plan (plan.ts), or, where bubblewrap is refused and the root helper runs, hands
+// it to that helper to start as the bots' own user (user-box.ts). Nothing here changes a spawn when the box is off: the
+// command, its arguments and its environment go through untouched, so every host that is not a Cloud home behaves as before.
 import { existsSync, mkdirSync, openSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import type { IncomingMessage } from "node:http";
+import { createServer as createTcpServer, connect, type Server as TcpServer } from "node:net";
 import { dirname, join, resolve } from "node:path";
 
 import { engineInstallRoots } from "../engine-roots.ts";
 import { SERVER_ROOT, resolveProxy } from "../proxy-paths.ts";
 import { bridgedCommand, type BridgeTools } from "./bridge.ts";
-import { brokerRewrite } from "./broker-env.ts";
-import { openCredentialBroker, type BrokerGrant, type CredentialBroker } from "./broker.ts";
-import { detectBox, type BoxDetection, type BoxKind } from "./detect.ts";
+import { brokerSpawnEnv, type BrokeredSpawn, type ProcessBroker } from "./broker-env.ts";
+import { openCredentialBroker, type CredentialBroker } from "./broker.ts";
+import { detectBox, type BoxDetection, type BoxHelper, type BoxKind } from "./detect.ts";
 import { openBoxEgressGate, type BoxEgressGate } from "./egress-gate.ts";
 import { boxEnvironment } from "./env.ts";
 import { openHarnessGate, type HarnessGate } from "./harness-gate.ts";
+import { loopbackPeer } from "./loopback-peer.ts";
 import { DENIED_SYSCALLS, seccompBytes, seccompSupported } from "./seccomp.ts";
 import { bwrapArgs, planBox, taskWorkspaceIds, type BoxBridge, type BoxPlan, type BoxRequest, type BoxSetup } from "./plan.ts";
+import { sealEngineCode, UserRunner } from "./user-box.ts";
 
 /** The loopback port inside a box that reaches the egress gate. The harness gate sits at the server's own port. */
 export const BOX_EGRESS_PORT = 3128;
@@ -59,7 +64,7 @@ export interface RunnerOptions {
   /** The seccomp filter file to hand each box on BOX_SECCOMP_FD; none loads no filter. */
   seccompFile?: string | null;
   /** The broker to mint per-process tokens with; none leaves keys in the environment. */
-  broker?: { port: number; mintForProcess(input: { botId?: string | null; threadId?: string | null; grants: Record<string, BrokerGrant> }): { token: string }; revoke(token: string): void } | null;
+  broker?: ProcessBroker | null;
 }
 
 /** Wraps spawns for one setup (the server's, or a self-check fixture's). */
@@ -108,18 +113,11 @@ export class BoxRunner {
   }
 
   /** Keys become a per-process token when the broker is on and the box has its own network (the bridge to the broker). */
-  private broker(env: Record<string, string>, plan: BoxPlan, request: BoxRequest): { env: Record<string, string>; token: string | null; release(): void; unbrokered: string[] } {
+  private broker(env: Record<string, string>, plan: BoxPlan, request: BoxRequest): BrokeredSpawn {
     const broker = this.options.broker;
     if (!broker || plan.net !== "isolated") return { env, token: null, release: () => {}, unbrokered: [] };
     const ids = request.cwd ? taskWorkspaceIds(request.cwd, this.options.setup.dataDir) : null;
-    // The token is minted first (its value goes in the environment), then granted exactly what the rewrite took out.
-    const minted = broker.mintForProcess({ botId: plan.botId, threadId: ids?.threadId ?? null, grants: {} });
-    const rewrite = brokerRewrite(env, minted.token, broker.port);
-    broker.revoke(minted.token);
-    if (!Object.keys(rewrite.grants).length) return { env, token: null, release: () => {}, unbrokered: rewrite.unbrokered };
-    const granted = broker.mintForProcess({ botId: plan.botId, threadId: ids?.threadId ?? null, grants: rewrite.grants });
-    const again = brokerRewrite(env, granted.token, broker.port);
-    return { env: again.env, token: granted.token, release: () => broker.revoke(granted.token), unbrokered: again.unbrokered };
+    return brokerSpawnEnv(broker, env, { botId: plan.botId, threadId: ids?.threadId ?? null });
   }
 }
 
@@ -179,9 +177,28 @@ export function defaultCodeRoots(): string[] {
   return roots;
 }
 
+/** Listens on a loopback port and pipes each connection to the broker's unix socket: a bot running as its own user has
+ * the host's network, and the broker's tokens are what it checks. */
+function openBrokerPort(socketPath: string): Promise<TcpServer> {
+  return new Promise((resolvePort, reject) => {
+    const server = createTcpServer((client) => {
+      const upstream = connect(socketPath);
+      client.on("error", () => upstream.destroy());
+      upstream.on("error", () => client.destroy());
+      client.pipe(upstream);
+      upstream.pipe(client);
+    });
+    server.once("error", reject);
+    server.listen(0, "127.0.0.1", () => { server.off("error", reject); resolvePort(server); });
+  });
+}
+
 export class BotBox {
   private detection: BoxDetection = { box: "off", reason: "not-cloud", tools: null };
   private runner: BoxRunner | null = null;
+  private userRunner: UserRunner | null = null;
+  private brokerPort: TcpServer | null = null;
+  private engineIds: { uid: number; gid: number } | null = null;
   private egress: BoxEgressGate | null = null;
   private harness: HarnessGate | null = null;
   private credentials: CredentialBroker | null = null;
@@ -197,6 +214,7 @@ export class BotBox {
     const env = options.env ?? process.env;
     this.detection = (options.detect ?? ((e) => detectBox({ env: e })))(env);
     const log = options.log ?? ((line: string) => console.log(line));
+    if (this.detection.box === "user" && this.detection.helper) return this.startUser(options, this.detection.helper, log);
     if (this.detection.box !== "bwrap" || !this.detection.tools) {
       log(`bot box: off (${this.detection.reason})`);
       return this.detection;
@@ -225,10 +243,50 @@ export class BotBox {
     return this.detection;
   }
 
+  private async startUser(options: StartOptions, helper: BoxHelper, log: (line: string) => void): Promise<BoxDetection> {
+    const dir = join(options.dataDir, "box");
+    mkdirSync(dir, { recursive: true, mode: 0o700 });
+    const brokerSocket = join(dir, "broker.sock");
+    rmSync(brokerSocket, { force: true });
+    this.credentials = await openCredentialBroker({ socketPath: brokerSocket });
+    this.brokerPort = await openBrokerPort(brokerSocket);
+    const port = this.userBrokerPort();
+    const uid = process.getuid?.() ?? -1;
+    const engineRoots = options.engineRoots ?? engineInstallRoots(options.dataDir);
+    this.engineIds = { uid, gid: helper.gid };
+    for (const root of engineRoots) this.engineCodeChanged(root, log);
+    this.userRunner = new UserRunner({
+      socket: helper.socket, gid: helper.gid, uid, dataDir: options.dataDir, home: options.home,
+      codeRoots: options.codeRoots ?? defaultCodeRoots(), engineRoots, denyEnv: options.denyEnv, orders: join(dir, "orders"),
+      broker: { port, mintForProcess: this.credentials.mintForProcess, revoke: this.credentials.revoke },
+    });
+    log(`bot box: on (engines run as the bots' own user through the root helper, credential broker on port ${port})`);
+    return this.detection;
+  }
+
+  private userBrokerPort(): number {
+    const address = this.brokerPort?.address();
+    return address && typeof address === "object" ? address.port : BOX_BROKER_PORT;
+  }
+
+  /** Engine code at `root` was installed or updated: when bots run as their own user, they may run it and never change it. */
+  engineCodeChanged(root: string, log: (line: string) => void = (line) => console.log(line)): void {
+    if (!this.engineIds) return;
+    try {
+      const sealed = sealEngineCode(root, this.engineIds);
+      if (sealed.removed.length) log(`bot box: removed ${sealed.removed.length} file(s) in ${root} the server did not install`);
+    } catch (error) {
+      log(`bot box: could not seal ${root}: ${error instanceof Error ? error.message : String(error)}`);
+    }
+  }
+
+  /** Whose process a loopback request comes from, told only when bots run as their own user. */
+  readonly loopbackPeer = (req: IncomingMessage): "server" | "other" | null => this.userRunner ? loopbackPeer(req.socket) : null;
+
   /** The broker for callers that mint conversation-bound grants, or null when the box (and so the broker) is off. */
   broker(): BoxBroker | null {
     const credentials = this.credentials;
-    return credentials ? { port: BOX_BROKER_PORT, mintForThread: credentials.mintForThread, touchThread: credentials.touchThread, revokeThread: credentials.revokeThread, lookup: credentials.lookup } : null;
+    return credentials ? { port: this.brokerPort ? this.userBrokerPort() : BOX_BROKER_PORT, mintForThread: credentials.mintForThread, touchThread: credentials.touchThread, revokeThread: credentials.revokeThread, lookup: credentials.lookup } : null;
   }
 
   /** The broker's socket, for a self-check that bridges it. */
@@ -239,14 +297,15 @@ export class BotBox {
 
   /** The box for one spawn, or null when turns are not boxed here. */
   wrap(request: BoxRequest): WrappedSpawn | null {
-    if (!this.runner) return null;
-    const wrapped = this.runner.wrap(request);
+    const runner = this.runner ?? this.userRunner;
+    if (!runner) return null;
+    const wrapped = runner.wrap(request);
     this.boxed += 1;
     for (const name of wrapped.unbrokered) this.unbrokered.add(name);
     return wrapped;
   }
 
-  enabled(): boolean { return this.runner !== null; }
+  enabled(): boolean { return this.runner !== null || this.userRunner !== null; }
 
   /** The box a bot's Chrome runs in: the system read-only, private /tmp and /run, the host's network (the browser's own
    * gate filters it), `ro` paths, and nothing of HOME or the data folder; the launcher binds the one profile it starts
@@ -262,7 +321,7 @@ export class BotBox {
   }
 
   /** More read-write folders for one conversation's boxes (a memory layer); nothing without a runner. */
-  lend(botId: string, threadId: string, rw: readonly string[]): void { this.runner?.lend(botId, threadId, rw); }
+  lend(botId: string, threadId: string, rw: readonly string[]): void { (this.runner ?? this.userRunner)?.lend(botId, threadId, rw); }
 
   tools(): { bwrap: string; socat: string | null } | null { return this.detection.tools; }
 
@@ -287,7 +346,11 @@ export class BotBox {
   startOptions(): StartOptions | null { return this.started; }
 
   async stop(): Promise<void> {
-    await Promise.all([this.egress?.close(), this.harness?.close(), this.credentials?.close()]);
+    const port = this.brokerPort;
+    await Promise.all([this.egress?.close(), this.harness?.close(), this.credentials?.close(), port ? new Promise<void>((done) => port.close(() => done())) : undefined]);
+    this.brokerPort = null;
+    this.userRunner = null;
+    this.engineIds = null;
     this.egress = null;
     this.harness = null;
     this.credentials = null;

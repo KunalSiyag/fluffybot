@@ -660,6 +660,25 @@ describe("loopback trust: owner on one person's machine, service on a shared wor
     expect(check("PUT", "/api/config", { trust: "service", headers: { authorization: `Bearer ${member.token}` } }).status).toBe(403);
   });
 
+  it("gives a loopback request from a bot running as its own user service trust, even where loopback is the owner", () => {
+    const as = (peer: "server" | "other" | null, method: string, path: string, trust?: "owner" | "service") =>
+      resolveRequestAuth(request(local, method), {
+        sessions, cookieName, streamPath: "/api/events", url: new URL(path, "http://x"), loopbackPeer: () => peer,
+        ...(trust ? { loopbackTrust: trust } : {}),
+      });
+    for (const trust of [undefined, "owner"] as const) {
+      for (const [method, path] of ADMIN_CALLS) {
+        expect(as("other", method, path, trust).auth, `${method} ${path}`).toBeNull();
+        expect(as("server", method, path, trust).auth, `${method} ${path}`).toEqual({ kind: "loopback", scopes: ["admin", "client"] });
+        expect(as(null, method, path, trust).auth, `${method} ${path}`).toEqual({ kind: "loopback", scopes: ["admin", "client"] });
+      }
+      for (const [method, path] of SERVICE_CALLS) {
+        expect(as("other", method, path, trust).auth, `${method} ${path}`).toEqual({ kind: "loopback", scopes: ["client"], trust: "service" });
+      }
+    }
+    expect(as("server", "PUT", "/api/config", "service").auth).toBeNull();
+  });
+
   it("ignores service trust while the desktop capability is in force", () => {
     expect(check("PUT", "/api/config", { trust: "service", desktopToken: "owner-token", headers: { "x-fluffybot-desktop-owner": "owner-token" } }).auth)
       .toEqual({ kind: "loopback", scopes: ["admin", "client"] });

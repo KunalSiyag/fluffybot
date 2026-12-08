@@ -6,6 +6,7 @@ import { join } from "node:path";
 import { CONTROL_PLANE_ENV, WORKSPACE_CREDENTIAL_ENV } from "../config.ts";
 import { BOX_BRIDGE_SCRIPT, botBox, type BotBox } from "./box.ts";
 import { runBoxSelfCheck } from "./self-check.ts";
+import { runUserSelfCheck } from "./user-self-check.ts";
 
 export { botBox };
 
@@ -27,8 +28,22 @@ export async function startBotBoxAtBoot(options: {
 }): Promise<void> {
   const box = options.box ?? botBox;
   const log = options.log ?? ((line: string) => console.log(line));
-  const detection = await box.start({ dataDir: options.dataDir, home: options.home ?? homedir(), port: options.port, denyEnv: BOX_DENY_ENV, log });
-  if (detection.box !== "bwrap" || !detection.tools || options.selfCheck === false) return;
+  const home = options.home ?? homedir();
+  const detection = await box.start({ dataDir: options.dataDir, home, port: options.port, denyEnv: BOX_DENY_ENV, log });
+  if (options.selfCheck === false) return;
+  if (detection.box === "user" && detection.helper && box.enabled()) {
+    const gid = detection.helper.gid;
+    const timer = setTimeout(() => {
+      runUserSelfCheck({ wrap: (request) => box.wrap(request), dataDir: options.dataDir, home, serverUid: process.getuid?.() ?? -1, gid }).then((result) => {
+        box.noteChecks({ passed: result.passed, total: result.total, failed: result.failed, at: result.at });
+        if (result.error) log(`bot box: self-check could not run (${result.error})`);
+        else log(`bot box: self-check ${result.passed}/${result.total}${result.failed.length ? ` (failed: ${result.failed.join(", ")})` : ""}`);
+      }, (error) => log(`bot box: self-check failed to run: ${error instanceof Error ? error.message : String(error)}`));
+    }, options.delayMs ?? BOX_SELF_CHECK_DELAY_MS);
+    timer.unref();
+    return;
+  }
+  if (detection.box !== "bwrap" || !detection.tools) return;
   const tools = detection.tools;
   const timer = setTimeout(() => {
     runBoxSelfCheck({

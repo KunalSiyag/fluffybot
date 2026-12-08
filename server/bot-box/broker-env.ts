@@ -76,3 +76,23 @@ export function brokerRewrite(env: Record<string, string>, token: string, port: 
   const unbrokered = UNBROKERED_KEY_ENV.filter((name) => out[name] && !isToken(out[name]!));
   return { env: out, grants, unbrokered };
 }
+
+export interface ProcessBroker {
+  port: number;
+  mintForProcess(input: { botId?: string | null; threadId?: string | null; grants: Record<string, BrokerGrant> }): { token: string };
+  revoke(token: string): void;
+}
+
+export interface BrokeredSpawn { env: Record<string, string>; token: string | null; release(): void; unbrokered: string[] }
+
+/** A spawn's keys as one per-process token the broker at `broker.port` swaps back: minted first (its value goes in the
+ * environment), then granted exactly what the rewrite took out. No key, no token. */
+export function brokerSpawnEnv(broker: ProcessBroker, env: Record<string, string>, owner: { botId: string | null; threadId: string | null }): BrokeredSpawn {
+  const minted = broker.mintForProcess({ ...owner, grants: {} });
+  const rewrite = brokerRewrite(env, minted.token, broker.port);
+  broker.revoke(minted.token);
+  if (!Object.keys(rewrite.grants).length) return { env, token: null, release: () => {}, unbrokered: rewrite.unbrokered };
+  const granted = broker.mintForProcess({ ...owner, grants: rewrite.grants });
+  const again = brokerRewrite(env, granted.token, broker.port);
+  return { env: again.env, token: granted.token, release: () => broker.revoke(granted.token), unbrokered: again.unbrokered };
+}

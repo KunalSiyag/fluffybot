@@ -61,6 +61,9 @@ const ENTRY_POINTS = [
   "bot-box/box-bridge.ts",
   "bot-box/box-probe.ts",
   "bot-box/box-check.ts",
+  // bots as their own user: the root helper (copied root's alone into the fluffybot image) and the client run for each spawn
+  "bot-box/user-helper.ts",
+  "bot-box/user-client.ts",
   // FluffyBot: the Discord bridge and the GMI Agentbox and instabox adapters, each its own process
   "discord-bridge/main.ts",
   "agentbox/main.ts",

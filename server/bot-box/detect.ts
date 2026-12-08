@@ -1,19 +1,38 @@
 // Whether this machine can run the bot box, decided once at boot: on by default on a Cloud home, off everywhere else
 // unless FLUFFYBOT_BOT_BOX=1, and never on without a working unprivileged bubblewrap (a kernel that refuses user namespaces,
 // or an image without bwrap, reports `off` with its reason rather than running turns unboxed by surprise: the report
-// says so, and the Admin shows it).
+// says so, and the Admin shows it). An image whose root entrypoint started the box helper (user-helper.ts) names it in
+// BOX_HELPER_ENV: then engines run as the bots' own user (`user`), and stay that way if the helper later fails (their
+// spawns fail rather than run as the server).
 import { spawnSync } from "node:child_process";
 import { existsSync } from "node:fs";
-import { delimiter, join } from "node:path";
+import { delimiter, isAbsolute, join } from "node:path";
 
 export type BoxKind = "bwrap" | "gvisor" | "user" | "off";
 
 export interface BoxDetection {
   box: BoxKind;
   /** Why the box is off, as a fixed code; never free text from a tool. */
-  reason: "switched-off" | "not-linux" | "no-bwrap" | "userns-refused" | "not-cloud" | null;
+  reason: "switched-off" | "not-linux" | "no-bwrap" | "userns-refused" | "not-cloud" | "helper-misconfigured" | null;
   /** The found tools, when the box is on. */
   tools: { bwrap: string; socat: string | null } | null;
+  /** `user`: the root helper's socket and the group the bots' files share. */
+  helper?: BoxHelper;
+}
+
+export interface BoxHelper { socket: string; gid: number }
+
+/** Set by the root entrypoint that started the helper. */
+export const BOX_HELPER_ENV = "FLUFFYBOT_BOX_HELPER";
+export const BOX_GID_ENV = "FLUFFYBOT_BOX_GID";
+
+/** The helper named in the environment, `null` when none is, or `invalid` when one is named badly. */
+export function boxHelper(env: Record<string, string | undefined>): BoxHelper | null | "invalid" {
+  const socket = env[BOX_HELPER_ENV]?.trim();
+  if (!socket) return null;
+  const gid = env[BOX_GID_ENV]?.trim() ?? "";
+  if (!isAbsolute(socket) || !/^[1-9]\d{0,9}$/.test(gid)) return "invalid";
+  return { socket, gid: Number(gid) };
 }
 
 export interface DetectInput {
@@ -63,6 +82,9 @@ export function probeBwrap(bwrap: string): boolean {
 export function detectBox(input: DetectInput): BoxDetection {
   const wanted = boxWanted(input.env);
   if (wanted === "off") return { box: "off", reason: "switched-off", tools: null };
+  const helper = boxHelper(input.env);
+  if (helper === "invalid") return { box: "off", reason: "helper-misconfigured", tools: null };
+  if (helper && (input.platform ?? process.platform) === "linux") return { box: "user", reason: null, tools: null, helper };
   if (wanted === "default" && !cloudRole(input.env)) return { box: "off", reason: "not-cloud", tools: null };
   if ((input.platform ?? process.platform) !== "linux") return { box: "off", reason: "not-linux", tools: null };
   const which = input.which ?? ((name) => whichOnPath(name, input.env));
