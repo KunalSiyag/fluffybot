@@ -2354,7 +2354,7 @@
   "settings.threadCleanup.retention.help": "Domyślnie wyłączone. Po włączeniu codzienne czyszczenie usuwa pliki dziennika zdarzeń wątków zamkniętych lub zarchiwizowanych ponad wskazaną liczbę dni temu. Usuwa tylko pliki dzienników zdarzeń — nigdy wątki ani zapisy rozmów.",
   "settings.threadCleanup.cap.enable": "Przytnij każdy dziennik zdarzeń do",
   "settings.threadCleanup.cap.unit": "MiB",
-  "settings.threadCleanup.cap.help": "Domyślnie wyłączone. Po włączeniu dziennik zdarzeń każdego wątku jest utrzymywany na tym poziomie lub poniżej. Czyszczenie usuwa tylko pliki dzienników zdarzeń — nigdy wątki ani zapisy rozmów.",
+  "settings.threadCleanup.cap.help": "Domyślnie włączone, 50 MiB. Dziennik zdarzeń każdego wątku jest utrzymywany w tym rozmiarze lub mniejszym przez usuwanie najstarszych wierszy. Czyszczenie usuwa tylko pliki dziennika zdarzeń, nigdy wątki ani transkrypcje.",
   "settings.threadCleanup.invalidRetention": "Podaj liczbę dni od 1 do 3650.",
   "settings.threadCleanup.invalidCap": "Podaj rozmiar od 0,25 do 4096 MiB.",
   "settings.threadCleanup.saving": "Zapisywanie…",

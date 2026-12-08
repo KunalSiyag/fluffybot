@@ -2324,7 +2324,7 @@
   "settings.threadCleanup.retention.unit": "giorni",
   "settings.threadCleanup.retention.help": "Disattivato per impostazione predefinita. Se attivo, una pulizia giornaliera elimina i file di registro eventi delle discussioni chiuse o archiviate da più di questo numero di giorni. Rimuove solo i file di registro eventi — mai le discussioni o le trascrizioni.",
   "settings.threadCleanup.cap.enable": "Accorcia ogni registro eventi a",
-  "settings.threadCleanup.cap.help": "Disattivato per impostazione predefinita. Se attivo, il registro eventi di ogni discussione resta entro questa dimensione. La pulizia rimuove solo i file di registro eventi — mai le discussioni o le trascrizioni.",
+  "settings.threadCleanup.cap.help": "Attivo per impostazione predefinita a 50 MiB. Il registro eventi di ogni thread viene mantenuto entro questa dimensione eliminando le righe più vecchie. La pulizia rimuove solo i file del registro eventi, mai thread o trascrizioni.",
   "settings.threadCleanup.invalidRetention": "Inserisci un numero di giorni compreso tra 1 e 3650.",
   "settings.threadCleanup.invalidCap": "Inserisci una dimensione compresa tra 0.25 e 4096 MiB.",
   "settings.threadCleanup.saving": "Salvataggio…",

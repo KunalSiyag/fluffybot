@@ -2560,7 +2560,7 @@
   "settings.threadCleanup.retention.help": "기본값은 꺼짐이에요. 켜면 매일 한 번, 닫히거나 보관된 지 이 기간이 지난 스레드의 이벤트 로그 파일을 지워요. 이벤트 로그 파일만 지우고, 스레드나 대화 기록은 절대 지우지 않아요.",
   "settings.threadCleanup.cap.enable": "이벤트 로그 최대 크기",
   "settings.threadCleanup.cap.unit": "MiB",
-  "settings.threadCleanup.cap.help": "기본값은 꺼짐이에요. 켜면 각 스레드의 이벤트 로그를 이 크기 이하로 유지해요. 정리는 이벤트 로그 파일만 지우고, 스레드나 대화 기록은 절대 지우지 않아요.",
+  "settings.threadCleanup.cap.help": "기본적으로 50 MiB로 켜져 있습니다. 각 스레드의 이벤트 로그는 가장 오래된 줄부터 지워 이 크기 이하로 유지됩니다. 정리는 이벤트 로그 파일만 지우며 스레드나 대화 기록은 지우지 않습니다.",
   "settings.threadCleanup.invalidRetention": "1에서 3650 사이의 일수를 입력하세요.",
   "settings.threadCleanup.invalidCap": "0.25에서 4096 MiB 사이의 크기를 입력하세요.",
   "settings.threadCleanup.saving": "저장 중…",
