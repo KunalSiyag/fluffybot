@@ -26,6 +26,40 @@ describe("context replay", () => {
     expect(result.dropped).toBe(0);
   });
 
+  it("keeps the replayed prefix byte-identical across turns while the anchored window fits", () => {
+    const thread = entries(Array.from({ length: 70 }, (_, i) => `message ${i}`));
+    const first = selectReplay(thread.slice(0, 41), { maxMessages: 40 });
+    expect(first.dropped).toBe(1);
+    expect(first.anchorId).toBe("1");
+    const jumped = selectReplay(thread.slice(0, 42), { maxMessages: 40, anchorId: first.anchorId });
+    expect(jumped.dropped).toBe(2 + 10);
+    let previous = jumped;
+    for (let length = 43; length <= 52; length++) {
+      const next = selectReplay(thread.slice(0, length), { maxMessages: 40, anchorId: previous.anchorId });
+      expect(next.anchorId).toBe(jumped.anchorId);
+      expect(next.transcript.slice(0, previous.transcript.length)).toEqual(previous.transcript);
+      previous = next;
+    }
+    const overflow = selectReplay(thread.slice(0, 53), { maxMessages: 40, anchorId: previous.anchorId });
+    expect(overflow.anchorId).not.toBe(jumped.anchorId);
+    expect(overflow.transcript.length - 1).toBeLessThanOrEqual(30);
+  });
+
+  it("drops nothing and needs no anchor while the whole history fits", () => {
+    const history = entries(["one", "reply", "two"]);
+    expect(selectReplay(history, { anchorId: "1" }).transcript).toEqual(history);
+    expect(selectReplay(history).anchorId).toBeUndefined();
+  });
+
+  it("fills the window past a missing anchor and jumps a quarter past one that no longer fits", () => {
+    const history = entries(Array.from({ length: 50 }, (_, i) => `message ${i}`));
+    const fresh = selectReplay(history, { maxMessages: 40 });
+    expect(selectReplay(history, { maxMessages: 40, anchorId: "missing" }).transcript).toEqual(fresh.transcript);
+    const jumped = selectReplay(history, { maxMessages: 40, anchorId: "0" });
+    expect(jumped.dropped).toBe(10 + 10);
+    expect(jumped.anchorId).toBe("20");
+  });
+
   it("uses byte and message bounds without falsely crediting dropped messages", () => {
     const history = entries(Array.from({ length: 80 }, (_, i) => `${i} ${"long 🐭 text ".repeat(50)}`));
     const result = selectReplay(history, { budgetBytes: 2_048, maxMessages: 40 });

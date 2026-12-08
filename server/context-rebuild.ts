@@ -182,12 +182,17 @@ export function selectReplay(
     budgetBytes?: number; maxMessages?: number; excludedIds?: ReadonlySet<string>; compaction?: CompactionRecord & { id: string };
     /** Reach `inline` only. */
     tools?: readonly ReplayToolCall[];
+    /** The previous selection's `anchorId`. */
+    anchorId?: string;
   } = {},
 ): {
   transcript: ReplayEntry[];
   /** `transcript` plus the tool lines that fit. */
   inline: ReplayEntry[];
   representedIds: string[]; dropped: number; compacted: number; shortened: string[];
+  /** The first kept message when older ones were dropped; pass it back so the replayed prefix stays byte-identical
+   * across turns while it fits, which is what provider prompt caches key on. */
+  anchorId?: string;
 } {
   const budget = options.budgetBytes ?? DEFAULT_REBUILD_BYTES;
   const maxMessages = options.maxMessages ?? 40;
@@ -213,19 +218,32 @@ export function selectReplay(
     representedIds.push(record.id);
     available -= Buffer.byteLength(bounded) + 16;
   }
-  const kept: ReplayEntry[] = [];
-  const shortened: string[] = [];
-  for (let i = entries.length - 1; i >= 0 && kept.length < maxMessages; i--) {
-    const entry = entries[i]!;
-    if (available <= 16) break;
-    const size = Buffer.byteLength(entry.text) + 16;
-    if (size > available && kept.length) break;
-    const text = size > available ? boundedContextText(entry.text, available - 16) : entry.text;
-    if (text !== entry.text) shortened.push(entry.id);
-    kept.unshift({ ...entry, text });
-    representedIds.push(entry.id);
-    available -= Buffer.byteLength(text) + 16;
+  const walk = (from: number) => {
+    const kept: ReplayEntry[] = [];
+    const shortened: string[] = [];
+    let left = available;
+    for (let i = entries.length - 1; i >= from && kept.length < maxMessages; i--) {
+      const entry = entries[i]!;
+      if (left <= 16) break;
+      const size = Buffer.byteLength(entry.text) + 16;
+      if (size > left && kept.length) break;
+      const text = size > left ? boundedContextText(entry.text, left - 16) : entry.text;
+      if (text !== entry.text) shortened.push(entry.id);
+      kept.unshift({ ...entry, text });
+      left -= Buffer.byteLength(text) + 16;
+    }
+    return { kept, shortened, left };
+  };
+  let pass = walk(0);
+  const fitsFrom = entries.length - pass.kept.length;
+  if (fitsFrom > 0) {
+    const anchor = options.anchorId ? entries.findIndex((entry) => entry.id === options.anchorId) : -1;
+    const from = anchor >= fitsFrom ? anchor : anchor >= 0 ? fitsFrom + Math.floor(pass.kept.length / 4) : fitsFrom;
+    if (from > fitsFrom) pass = walk(from);
   }
+  const { kept, shortened } = pass;
+  available = pass.left;
+  representedIds.push(...kept.map((entry) => entry.id));
   const dropped = entries.length - kept.length;
   if (dropped) transcript.push({ id: "", role: "assistant", text: `[${dropped} earlier messages omitted from this context; full history remains in the app.]` });
   const lead = transcript.length;
@@ -233,5 +251,6 @@ export function selectReplay(
   const lines = withToolLines(history, kept, options.tools, available);
   const inline = lines === kept ? transcript : [...transcript.slice(0, lead), ...lines];
   const represented = new Set(representedIds);
-  return { transcript, inline, representedIds: history.filter(entry => represented.has(entry.id)).map(entry => entry.id), dropped, compacted: applies ? cut : 0, shortened };
+  return { transcript, inline, representedIds: history.filter(entry => represented.has(entry.id)).map(entry => entry.id), dropped, compacted: applies ? cut : 0, shortened,
+    ...(dropped && kept[0] ? { anchorId: kept[0].id } : {}) };
 }
