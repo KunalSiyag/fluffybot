@@ -18,6 +18,8 @@ export interface OpenAIChatMessage {
 export interface Usage {
   input: number;
   output: number;
+  /** Prompt tokens the provider served from its prefix cache (prompt_tokens_details.cached_tokens). */
+  cachedInput?: number;
 }
 
 export interface Completion {
@@ -90,9 +92,14 @@ export interface RuntimeOptions<Config> {
   localModel?: boolean;
 }
 
-export const usageFrom = (usage: CompletionJson["usage"]): Usage | null =>
-  usage
-    ? { input: usage.prompt_tokens ?? 0, output: usage.completion_tokens ?? 0 }
-    : null;
+export const usageFrom = (usage: CompletionJson["usage"]): Usage | null => {
+  if (!usage) return null;
+  const cached = usage.prompt_tokens_details?.cached_tokens;
+  return {
+    input: usage.prompt_tokens ?? 0,
+    output: usage.completion_tokens ?? 0,
+    ...(typeof cached === "number" && Number.isFinite(cached) && cached >= 0 ? { cachedInput: cached } : {}),
+  };
+};
 
 export const completionUsage = (json: CompletionJson) => json.usage ?? json.x_groq?.usage;
