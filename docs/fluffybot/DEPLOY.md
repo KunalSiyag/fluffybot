@@ -14,6 +14,9 @@ Phone (Discord) ─► fluffybot container ─► GMI inference (api.gmi-serving
                      └ Discord bridge ─► discord.com (outbound only)
 ```
 
+Bots' computers can run on instabox instead of GMI Agentbox, and FluffyBot itself can run on an instabox box: see
+[instabox.md](instabox.md).
+
 ## Keys you need
 
 | Key | Where to get it | Goes in |

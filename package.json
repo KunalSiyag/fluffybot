@@ -28,6 +28,7 @@
     "companion": "node --experimental-strip-types companion/src/index.ts",
     "fluffybot": "node --experimental-strip-types server/fluffybot.ts",
     "agentbox-adapter": "node --experimental-strip-types server/agentbox/main.ts",
+    "instabox-adapter": "node --experimental-strip-types server/instabox/main.ts",
     "pair": "node --experimental-strip-types server/fluffybot.ts pair",
     "discord": "node --experimental-strip-types server/discord-bridge/main.ts",
     "dev:server": "node --experimental-strip-types server/dev-server.ts",

@@ -9,7 +9,7 @@
 // before its lifetime ends, and once GMI has reclaimed the sandbox the computer reads as asleep and wakes by launching
 // its newest snapshot under the same Boat id. Snapshots carry the same metadata, so this too survives a restart.
 import { randomBytes } from "node:crypto";
-import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
+import type { IncomingMessage, Server, ServerResponse } from "node:http";
 
 import {
   AgentboxError,
@@ -26,13 +26,13 @@ import { AGENTD_SOURCE, AGENTD_VERSION } from "./agentd.ts";
 import { ChannelLost, openAgentChannel, webSocketShell, type AgentChannel } from "./shell-channel.ts";
 import { withLegacySandboxCommand } from "../sandbox-commands.ts";
 import { LEGACY_SANDBOX_TEMPLATES } from "../../shared/legacy-names.ts";
-import { HttpError, tokenMatches, send, sendError, translate, readJson } from "./adapter-http.ts";
+import { HttpError, send, sendError, translate, readJson } from "./adapter-http.ts";
+import { boatHandler, listenBoat } from "./adapter-serve.ts";
 import type { SnapshotCalls, AdapterOptions, Pending, Known, DeletionOperation } from "./adapter-options.ts";
-import { BOAT_ID, OPERATION_ID, MARK, MARKS, isMarked, newBoatId, boatStateFor, metadataOf, validName } from "./adapter-boat.ts";
+import { BOAT_ID, MARK, MARKS, isMarked, newBoatId, boatStateFor, metadataOf, validName, remember, completedDeletion } from "./adapter-boat.ts";
 
 const MAX_UPLOAD_JSON_BYTES = 96 * 1024 * 1024;
 const MAX_COMMAND_LENGTH = 64 * 1024;
-const MAX_REMEMBERED = 4_096;
 const SYNC_WAIT_SECONDS = 25;
 const SNAPSHOT_LIST_TTL_MS = 30_000;
 const SNAPSHOT_DELETE_RETRY_MS = 30_000;
@@ -43,12 +43,6 @@ const STOPGAP_AGENT_MS = 5 * 60_000;
 const CHANNEL_READ_MAX_BYTES = 1024 * 1024;
 const AGENTD_PATH = `/tmp/fluffybot-agentd-${AGENTD_VERSION}.cjs`;
 const message = (error: unknown) => (error instanceof Error ? error.message : String(error));
-
-function remember<K, V>(map: Map<K, V>, key: K, value: V): void {
-  map.delete(key);
-  map.set(key, value);
-  while (map.size > MAX_REMEMBERED) map.delete(map.keys().next().value as K);
-}
 
 export function createAdapter(options: AdapterOptions) {
   const client = options.client;
@@ -741,14 +735,7 @@ export function createAdapter(options: AdapterOptions) {
       throw new HttpError(400, "confirmation_required", "X-Ascii-Confirm-Delete must repeat the sandbox id");
     }
     const finish = () => {
-      const operation: DeletionOperation = {
-        id: `bdop_${randomBytes(16).toString("hex")}`,
-        kind: "sandbox",
-        targetId: boxId,
-        status: "completed",
-        stage: "completed",
-        createdAt: new Date(now()).toISOString(),
-      };
+      const operation = completedDeletion(boxId, now());
       remember(operations, operation.id, operation);
       remember(deleted, boxId, true);
       known.delete(boxId);
@@ -819,7 +806,8 @@ export function createAdapter(options: AdapterOptions) {
       const { entry } = await runningTask(boxId);
       warmChannel(boxId, entry.taskId);
       execution = await runToCompletion(entry.taskId, command, { maxMs: commandMaxMs, signal: hangup.signal });
-    }    const stderr = typeof execution.stderr === "string" ? execution.stderr : "";
+    }
+    const stderr = typeof execution.stderr === "string" ? execution.stderr : "";
     send(res, 200, {
       ok: true,
       type: "command.result",
@@ -891,75 +879,27 @@ export function createAdapter(options: AdapterOptions) {
     send(res, 200, { ok: true, path, size: bytes.length });
   }
 
-  async function route(req: IncomingMessage, res: ServerResponse, url: URL): Promise<void> {
-    const method = req.method ?? "GET";
-    // The server's tests and Boat itself use a base ending in /api/v1; accept both.
-    const path = url.pathname.replace(/^\/api\/v1(?=\/)/, "").replace(/\/+$/, "") || "/";
-
-    if (path === "/sandboxes") {
-      if (method === "GET") return listRoute(url, res);
-      if (method === "POST") return createRoute(req, res);
-      throw new HttpError(405, "method_not_allowed", "method not allowed");
-    }
-    const operation = /^\/deletion-operations\/([^/]+)$/.exec(path);
-    if (operation) {
-      if (method !== "GET") throw new HttpError(405, "method_not_allowed", "method not allowed");
-      if (!OPERATION_ID.test(operation[1])) throw new HttpError(404, "not_found", "deletion operation not found");
-      return operationRoute(operation[1], res);
-    }
-    const match = /^\/sandboxes\/([^/]+)(?:\/([a-z]+))?$/.exec(path);
-    if (!match) throw new HttpError(404, "not_found", "not found");
-    const [, boxId, action] = match;
-    if (!BOAT_ID.test(boxId)) throw new HttpError(404, "not_found", "sandbox not found");
-    const key = `${method} ${action ?? ""}`;
-    switch (key) {
-      case "GET ":
-        return getRoute(boxId, res);
-      case "PATCH ":
-        return renameRoute(boxId, req, res);
-      case "DELETE ":
-        return deleteRoute(boxId, req, res);
-      case "POST stop":
-        return stopRoute(boxId, res);
-      case "POST resume":
-        return resumeRoute(boxId, res);
-      case "POST commands":
-        return commandRoute(boxId, req, res);
-      case "POST desktop":
-        return desktopRoute(boxId, res);
-      case "GET artifacts":
-        return artifactRoute(boxId, url, res);
-      case "GET files":
-        return readFileRoute(boxId, url, res);
-      case "PUT files":
-        return writeFileRoute(boxId, url, req, res);
-      default:
-        throw new HttpError(action && ["stop", "resume", "commands", "desktop", "artifacts", "files"].includes(action) ? 405 : 404,
-          "not_found", "not found");
-    }
-  }
-
-  async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> {
-    const started = now();
-    const url = new URL(req.url ?? "/", "http://adapter.local");
-    res.on("finish", () => log(`${req.method} ${url.pathname} -> ${res.statusCode} ${now() - started}ms`));
-    if (!tokenMatches(options.token, req.headers.authorization)) {
-      req.resume();
-      return sendError(res, 401, "unauthorized", "invalid or missing adapter token");
-    }
-    try {
-      await route(req, res, url);
-    } catch (error) {
-      const failure = translate(error);
-      if (failure.status === 500) log(`internal error on ${req.method} ${url.pathname}: ${error instanceof Error ? error.stack ?? error.message : String(error)}`);
-      if (res.headersSent || res.destroyed) {
-        res.destroy();
-        return;
-      }
-      req.resume();
-      sendError(res, failure.status, failure.code, failure.message);
-    }
-  }
+  const handle = boatHandler({
+    token: options.token,
+    log,
+    now,
+    translate,
+    routes: {
+      list: listRoute,
+      create: createRoute,
+      operation: operationRoute,
+      get: getRoute,
+      rename: renameRoute,
+      remove: deleteRoute,
+      stop: stopRoute,
+      resume: resumeRoute,
+      command: commandRoute,
+      desktop: desktopRoute,
+      artifact: artifactRoute,
+      readFile: readFileRoute,
+      writeFile: writeFileRoute,
+    },
+  });
 
   return {
     handle,
@@ -984,9 +924,7 @@ export function createAdapter(options: AdapterOptions) {
 
 export async function startAdapter(options: AdapterOptions & { host?: string; port?: number }): Promise<{ server: Server; url: string; adapter: ReturnType<typeof createAdapter> }> {
   const adapter = createAdapter(options);
-  const server = createServer((req, res) => {
-    void adapter.handle(req, res);
-  });
+  const { server, url } = await listenBoat(adapter.handle, options);
   const sweeper = adapter.snapshotsOn
     ? setInterval(() => {
       adapter.sweep().catch((error) => options.log?.(`snapshot sweep failed: ${message(error)}`));
@@ -997,20 +935,5 @@ export async function startAdapter(options: AdapterOptions & { host?: string; po
     if (sweeper) clearInterval(sweeper);
     adapter.close();
   });
-  // Commands can outlive Node's default request timeout. Idle keep-alive sockets stay open longer than a client keeps
-  // them, so the client always closes first and never writes to a socket the adapter is closing (ECONNRESET).
-  server.requestTimeout = 0;
-  server.headersTimeout = 30_000;
-  server.keepAliveTimeout = 65_000;
-  await new Promise<void>((resolveListen, reject) => {
-    server.once("error", reject);
-    server.listen(options.port ?? 8790, options.host ?? "127.0.0.1", () => {
-      server.off("error", reject);
-      resolveListen();
-    });
-  });
-  const address = server.address();
-  const port = typeof address === "object" && address ? address.port : options.port;
-  const host = (options.host ?? "127.0.0.1").includes(":") ? `[${options.host}]` : (options.host ?? "127.0.0.1");
-  return { server, url: `http://${host}:${port}`, adapter };
+  return { server, url, adapter };
 }

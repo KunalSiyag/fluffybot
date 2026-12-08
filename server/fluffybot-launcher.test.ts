@@ -49,6 +49,27 @@ describe("launchPlan", () => {
     expect(plan.bridge?.env.BOX_TOKEN).toBeUndefined();
   });
 
+  it("runs the instabox adapter when an instabox key is set, and keeps that key out of every other process", () => {
+    const plan = launchPlan({
+      ...base, INSTABOX_API_KEY: "instabox-key", FLUFFYBOT_INSTABOX_SNAPSHOT: "s1", GMI_AGENTBOX_API_KEY: "compute", FLUFFYBOT_AGENTBOX_AGENT: "a",
+      DISCORD_BOT_TOKEN: "discord",
+    }, "/d", "adapter-secret");
+    expect(plan.adapter).toMatchObject({ name: "instabox adapter", script: "instabox/main.js" });
+    expect(plan.adapter?.env).toMatchObject({
+      INSTABOX_API_KEY: "instabox-key", FLUFFYBOT_INSTABOX_SNAPSHOT: "s1", FLUFFYBOT_ADAPTER_TOKEN: "adapter-secret", FLUFFYBOT_ADAPTER_HOST: "127.0.0.1",
+    });
+    expect(plan.adapter?.env.GMI_AGENTBOX_API_KEY).toBeUndefined();
+    expect(plan.adapter?.env.DISCORD_BOT_TOKEN).toBeUndefined();
+    expect(plan.serverEnv).toMatchObject({ FLUFFYBOT_BOAT_API: "http://127.0.0.1:8790", BOX_TOKEN: "adapter-secret" });
+    expect(plan.serverEnv.INSTABOX_API_KEY).toBeUndefined();
+    expect(plan.bridge?.env.INSTABOX_API_KEY).toBeUndefined();
+    expect(plan.notes).toContain("Cloud computers: instabox through the local adapter (INSTABOX_API_KEY is set, so GMI Agentbox is not used).");
+
+    const agentbox = launchPlan({ ...base, GMI_AGENTBOX_API_KEY: "compute", FLUFFYBOT_AGENTBOX_AGENT: "a", INSTABOX_API_URL: "http://x" }, "/d", "s");
+    expect(agentbox.adapter).toMatchObject({ name: "agentbox adapter", script: "agentbox/main.js" });
+    expect(agentbox.adapter?.env.INSTABOX_API_URL).toBeUndefined();
+  });
+
   it("passes children an allowlist, so other secrets and a stray admin token never reach them", () => {
     const plan = launchPlan({ ...base, PATH: "/usr/bin", ANTHROPIC_API_KEY: "a", FLUFFYBOT_TOKEN: "admin", GMI_AGENTBOX_API_KEY: "c", FLUFFYBOT_AGENTBOX_AGENT: "x", DISCORD_BOT_TOKEN: "d", DISCORD_OWNER_IDS: "1" }, "/d", "s");
     for (const env of [plan.bridge!.env, plan.adapter!.env]) {

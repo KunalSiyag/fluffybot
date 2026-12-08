@@ -15,7 +15,7 @@ const NOT_PROGRAMS = new Set([
   // reads no setting
   "bot-box/box-bridge.ts",
   // the container image's programs, which adopt the old names themselves
-  "cloud-home-start.ts", "fluffybot-launcher.ts", "agentbox/main.ts",
+  "cloud-home-start.ts", "fluffybot-launcher.ts", "agentbox/main.ts", "instabox/main.ts",
 ]);
 
 function serverEntryPoints(): string[] {

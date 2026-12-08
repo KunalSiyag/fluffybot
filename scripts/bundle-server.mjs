@@ -61,9 +61,10 @@ const ENTRY_POINTS = [
   "bot-box/box-bridge.ts",
   "bot-box/box-probe.ts",
   "bot-box/box-check.ts",
-  // FluffyBot: the Discord bridge and the GMI Agentbox adapter, each its own process
+  // FluffyBot: the Discord bridge and the GMI Agentbox and instabox adapters, each its own process
   "discord-bridge/main.ts",
   "agentbox/main.ts",
+  "instabox/main.ts",
   "fluffybot-launcher.ts",
 ];
 

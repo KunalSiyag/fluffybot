@@ -1,7 +1,8 @@
 # Boat API subset the server uses
 
 Source of truth: `server/boat.ts`, `server/boat-deletion.ts`, `server/boat-relay.ts`, `server/included-services.ts` and the
-`server/boat*.test.ts` fakes. This is what `server/agentbox/adapter.ts` must answer. Nothing else in `server/` talks to Boat
+`server/boat*.test.ts` fakes. This is what `server/agentbox/adapter.ts` and `server/instabox/adapter.ts` must answer (routing
+and the token check are shared in `server/agentbox/adapter-serve.ts`). Nothing else in `server/` talks to Boat
 directly: `routes/computer-usage.ts`, `computer-frames.ts`, `cloud-computer-tools.ts` and `index.ts` only call the exported
 functions of `boat.ts`.
 

@@ -1,7 +1,8 @@
 import { PRODUCT_ID } from "../../shared/brand.ts";
 import { LEGACY_SANDBOX_MARKS } from "../../shared/legacy-names.ts";
-import type { AgentboxSandbox } from "./client.ts";
-import { randomInt } from "node:crypto";
+import { randomBytes, randomInt } from "node:crypto";
+
+import type { DeletionOperation } from "./adapter-options.ts";
 
 const BOAT_ID_ALPHABET = "23456789abcdefghjkmnpqrstuvwxyz";
 
@@ -45,7 +46,7 @@ export function boatStateFor(status: string): string | null {
   }
 }
 
-export function metadataOf(sandbox: AgentboxSandbox): Record<string, string> {
+export function metadataOf(sandbox: { metadata?: unknown }): Record<string, string> {
   const raw = sandbox.metadata;
   if (!raw || typeof raw !== "object") return {};
   return Object.fromEntries(Object.entries(raw).filter((entry): entry is [string, string] => typeof entry[1] === "string"));
@@ -53,4 +54,24 @@ export function metadataOf(sandbox: AgentboxSandbox): Record<string, string> {
 
 export function validName(name: unknown): name is string {
   return typeof name === "string" && name.length > 0 && name.length <= 100 && !/[\r\n]/.test(name);
+}
+
+const MAX_REMEMBERED = 4_096;
+
+/** Map.set that keeps the map to its newest MAX_REMEMBERED keys. */
+export function remember<K, V>(map: Map<K, V>, key: K, value: V): void {
+  map.delete(key);
+  map.set(key, value);
+  while (map.size > MAX_REMEMBERED) map.delete(map.keys().next().value as K);
+}
+
+export function completedDeletion(boxId: string, at: number): DeletionOperation {
+  return {
+    id: `bdop_${randomBytes(16).toString("hex")}`,
+    kind: "sandbox",
+    targetId: boxId,
+    status: "completed",
+    stage: "completed",
+    createdAt: new Date(at).toISOString(),
+  };
 }

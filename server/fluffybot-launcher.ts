@@ -1,8 +1,9 @@
-// FluffyBot container entry: the server, plus the GMI Agentbox adapter and the Discord bridge when they are configured,
-// in one image so a single GMI container instance runs all of FluffyBot. Each child restarts on its own with backoff.
+// FluffyBot container entry: the server, plus a cloud computer adapter (GMI Agentbox or instabox) and the Discord bridge
+// when they are configured, in one image so a single container runs all of FluffyBot. Each child restarts on its own with
+// backoff.
 //
 // The adapter's token is generated once and kept on the data volume; the server gets it as BOX_TOKEN with FLUFFYBOT_BOAT_API
-// pointing at the adapter, so bots' cloud computers become Agentbox sandboxes. The bridge gets a client-scope token
+// pointing at the adapter, so bots' cloud computers become Agentbox sandboxes or instabox machines. The bridge gets a client-scope token
 // minted from this server on first boot, so it can chat and answer cards but never change settings.
 import { spawn, spawnSync, type ChildProcess } from "node:child_process";
 import { randomBytes } from "node:crypto";
@@ -23,7 +24,7 @@ import { lockVolume, type VolumeLockResult } from "./volume-lock.ts";
 
 export interface LaunchPlan {
   serverEnv: NodeJS.ProcessEnv;
-  adapter: { env: NodeJS.ProcessEnv } | null;
+  adapter: { env: NodeJS.ProcessEnv; name: "agentbox adapter" | "instabox adapter"; script: "agentbox/main.js" | "instabox/main.js" } | null;
   bridge: { env: NodeJS.ProcessEnv; tokenFile: string } | null;
   /** The Caddy edge: the only listener the network may reach (deploy/fluffybot/Caddyfile). */
   edge: {
@@ -69,6 +70,7 @@ export function only(env: NodeJS.ProcessEnv, keep: RegExp): NodeJS.ProcessEnv {
 }
 
 const ADAPTER_ENV = /^(GMI_AGENTBOX_[A-Z_]+|FLUFFYBOT_AGENTBOX_[A-Z_]+|FLUFFYBOT_ADAPTER_[A-Z_]+)$/;
+const INSTABOX_ENV = /^(INSTABOX_API_KEY|INSTABOX_API_URL|FLUFFYBOT_INSTABOX_[A-Z_]+|FLUFFYBOT_ADAPTER_[A-Z_]+)$/;
 const BRIDGE_ENV = /^(DISCORD_[A-Z_]+|FLUFFYBOT_DISCORD_BOT_ID|FLUFFYBOT_PUBLIC_BOT_ID|FLUFFYBOT_PUBLIC_APP_URL|FLUFFYBOT_DISCORD_[A-Z_]+)$/;
 
 /** What to run, from the environment and the GMI key saved at the first sign-in; `adapterToken` is the adapter secret. */
@@ -83,18 +85,25 @@ export function launchPlan(env: NodeJS.ProcessEnv, stateDir: string, adapterToke
   const agentboxKey = env.GMI_AGENTBOX_API_KEY?.trim() || savedGmiKey;
   const wantsAgentbox = Boolean(agentboxKey);
   if (agentboxKey) serverEnv.FLUFFYBOT_GMI_KEY_SHA256 = gmiKeyHash(agentboxKey);
-  if (wantsAgentbox && !env.FLUFFYBOT_AGENTBOX_AGENT?.trim()) {
+  const instaboxKey = env.INSTABOX_API_KEY?.trim() ?? "";
+  const port = env.FLUFFYBOT_ADAPTER_PORT?.trim() || ADAPTER_PORT;
+  const local = { FLUFFYBOT_ADAPTER_HOST: "127.0.0.1", FLUFFYBOT_ADAPTER_PORT: port, FLUFFYBOT_ADAPTER_TOKEN: adapterToken };
+  if (instaboxKey) {
+    adapter = { name: "instabox adapter", script: "instabox/main.js", env: { ...only(env, INSTABOX_ENV), INSTABOX_API_KEY: instaboxKey, ...local } };
+    serverEnv.FLUFFYBOT_BOAT_API = `http://127.0.0.1:${port}`;
+    serverEnv.BOX_TOKEN = adapterToken;
+    notes.push(`Cloud computers: instabox through the local adapter${wantsAgentbox && env.FLUFFYBOT_AGENTBOX_AGENT?.trim() ? " (INSTABOX_API_KEY is set, so GMI Agentbox is not used)" : ""}.`);
+  } else if (wantsAgentbox && !env.FLUFFYBOT_AGENTBOX_AGENT?.trim()) {
     notes.push("GMI_AGENTBOX_API_KEY is set but FLUFFYBOT_AGENTBOX_AGENT is not: cloud computers stay off (see sandbox/README.md).");
   } else if (wantsAgentbox) {
-    const port = env.FLUFFYBOT_ADAPTER_PORT?.trim() || ADAPTER_PORT;
-    adapter = { env: { ...only(env, ADAPTER_ENV), GMI_AGENTBOX_API_KEY: agentboxKey, FLUFFYBOT_ADAPTER_HOST: "127.0.0.1", FLUFFYBOT_ADAPTER_PORT: port, FLUFFYBOT_ADAPTER_TOKEN: adapterToken } };
+    adapter = { name: "agentbox adapter", script: "agentbox/main.js", env: { ...only(env, ADAPTER_ENV), GMI_AGENTBOX_API_KEY: agentboxKey, ...local } };
     serverEnv.FLUFFYBOT_BOAT_API = `http://127.0.0.1:${port}`;
     serverEnv.BOX_TOKEN = adapterToken;
     notes.push("Cloud computers: GMI Agentbox through the local adapter.");
   } else if (env.FLUFFYBOT_AGENTBOX_AGENT?.trim()) {
     notes.push("Cloud computers: waiting for a GMI key (sign in once with yours in the phone or desktop app).");
   } else {
-    notes.push("Cloud computers: off (set GMI_AGENTBOX_API_KEY and FLUFFYBOT_AGENTBOX_AGENT to turn them on).");
+    notes.push("Cloud computers: off (set INSTABOX_API_KEY, or GMI_AGENTBOX_API_KEY and FLUFFYBOT_AGENTBOX_AGENT, to turn them on).");
   }
   // GMI injects the inference key into every container task; the server speaks OPENAI_COMPAT_*.
   if (!env.OPENAI_COMPAT_API_KEY?.trim() && env.GMI_MAAS_API_KEY?.trim()) {
@@ -112,9 +121,9 @@ export function launchPlan(env: NodeJS.ProcessEnv, stateDir: string, adapterToke
   const inferenceWaits = !serverEnv.OPENAI_COMPAT_API_KEY?.trim();
   if (inferenceWaits) notes.push("Inference: waiting for a GMI key (sign in once with yours in the phone or desktop app).");
 
-  // The server never needs the Agentbox key, the Discord token, or the injected key under its GMI name; keep each
-  // secret in the one process that uses it.
-  for (const name of ["GMI_AGENTBOX_API_KEY", "DISCORD_BOT_TOKEN", "GMI_MAAS_API_KEY"]) delete serverEnv[name];
+  // The server never needs the Agentbox or instabox key, the Discord token, or the injected key under its GMI name; keep
+  // each secret in the one process that uses it.
+  for (const name of ["GMI_AGENTBOX_API_KEY", "INSTABOX_API_KEY", "DISCORD_BOT_TOKEN", "GMI_MAAS_API_KEY"]) delete serverEnv[name];
 
   let bridge: LaunchPlan["bridge"] = null;
   if (env.DISCORD_BOT_TOKEN?.trim()) {
@@ -438,7 +447,7 @@ async function main() {
     homeBackup?.start();
     const plan = launchPlan(env, stateDir, readOrCreateSecret(join(stateDir, "adapter-token")), readSavedGmiKey(keyFile));
     for (const note of plan.notes) log(note);
-    if (plan.adapter) writers.push(supervise("agentbox adapter", node("agentbox/main.js", plan.adapter.env), log));
+    if (plan.adapter) writers.push(supervise(plan.adapter.name, node(plan.adapter.script, plan.adapter.env), log));
     writers.push(supervise("server", node("server-launcher.js", plan.serverEnv), log));
     if (plan.needsGmiKey) {
       // The platform restarts this container, which then starts inference and cloud computers with the saved key; the

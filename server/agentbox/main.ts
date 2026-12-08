@@ -8,8 +8,8 @@ import { startAdapter } from "./adapter.ts";
 import type { AdapterOptions } from "./adapter-options.ts";
 import { sandboxCommand } from "../sandbox-commands.ts";
 import { adoptLegacyEnv } from "../../shared/brand.ts";
+import { adapterToken, LOOPBACK, optionalBool, optionalInt } from "./adapter-env.ts";
 
-const LOOPBACK = new Set(["127.0.0.1", "::1", "localhost"]);
 /** Chrome takes about 20 s to start on a 2 vCPU sandbox, so it starts as soon as a computer is reachable. */
 export const DEFAULT_WARM_COMMAND = `b=${sandboxCommand("browser")}; if [ -n "$b" ]; then pgrep -x chrome >/dev/null || "$b" about:blank; fi`;
 
@@ -24,32 +24,14 @@ export interface AdapterEnvConfig {
   template?: TemplateSpec;
 }
 
-function optionalInt(env: NodeJS.ProcessEnv, name: string, min: number, max: number): number | undefined {
-  const raw = env[name]?.trim();
-  if (!raw) return undefined;
-  const value = Number(raw);
-  if (!Number.isInteger(value) || value < min || value > max) throw new Error(`${name} must be an integer from ${min} to ${max}`);
-  return value;
-}
-
-function optionalBool(env: NodeJS.ProcessEnv, name: string): boolean | undefined {
-  const raw = env[name]?.trim().toLowerCase();
-  if (!raw) return undefined;
-  if (["1", "true", "yes", "on"].includes(raw)) return true;
-  if (["0", "false", "no", "off"].includes(raw)) return false;
-  throw new Error(`${name} must be true or false`);
-}
-
 /** Throws one message naming every missing or invalid variable; never echoes a secret's value. */
 export function configFromEnv(env: NodeJS.ProcessEnv = process.env): AdapterEnvConfig {
   const problems: string[] = [];
   const apiKey = env.GMI_AGENTBOX_API_KEY?.trim() ?? "";
   const agent = env.FLUFFYBOT_AGENTBOX_AGENT?.trim() ?? "";
-  const token = env.FLUFFYBOT_ADAPTER_TOKEN?.trim() ?? "";
   if (!apiKey) problems.push("GMI_AGENTBOX_API_KEY is not set (your GMI Agentbox API key)");
   if (!agent) problems.push("FLUFFYBOT_AGENTBOX_AGENT is not set (the Agentbox agent or v2 template sandboxes launch from)");
-  if (!token) problems.push("FLUFFYBOT_ADAPTER_TOKEN is not set (the shared secret the server uses as its Boat API key)");
-  else if (token.length < 16) problems.push("FLUFFYBOT_ADAPTER_TOKEN must be at least 16 characters");
+  const token = adapterToken(env, problems);
 
   const rawVersion = (env.GMI_AGENTBOX_API_VERSION?.trim() || "v2").toLowerCase();
   if (rawVersion !== "v1" && rawVersion !== "v2") problems.push("GMI_AGENTBOX_API_VERSION must be v1 or v2");
