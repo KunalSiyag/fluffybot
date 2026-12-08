@@ -47,6 +47,13 @@ export function uploadableFiles(files: unknown, roots: readonly string[]): { fil
   return { files: resolved };
 }
 
+/** Security: whether every upload is staged as a private copy (namedUploadPaths `everyFile`) rather than handed to Chrome
+ * by its path. Always where a bot's process may change that path before Chrome reads it: a boxed engine, the new engine,
+ * and anywhere bots run as their own user, whose workspace files they can swap for a link to the server's. */
+export function stagesEveryUpload(where: { boxed: boolean; chrome: boolean; botsAsOwnUser: boolean }): boolean {
+  return where.boxed || where.chrome || where.botsAsOwnUser;
+}
+
 /** Chrome names an uploaded file after its file on disk and reads it only when the form is sent, so an attachment stored
  * under a random id gets a copy with the person's own name that outlives the call. `everyFile`: stage every file in
  * `folder`, outside the bot's writable workspace. */

@@ -693,8 +693,9 @@ export function showToolCallsEnabled(cfg: AppConfig): boolean {
   return cfg.features?.showToolCalls === true;
 }
 
-export function builtInBrowserEnabled(cfg: AppConfig, _env: NodeJS.ProcessEnv = process.env): boolean {
-  return cfg.features?.browser !== false;
+/** Security: off where bots run as their own user (a box helper is set), who could drive the server's Chrome on loopback. */
+export function builtInBrowserEnabled(cfg: AppConfig, env: NodeJS.ProcessEnv = process.env): boolean {
+  return cfg.features?.browser !== false && !env.FLUFFYBOT_BOX_HELPER?.trim();
 }
 
 /** Security: off unless true because a read-only folder grant can still be escalated to a shell. */

@@ -85,7 +85,7 @@ describe.skipIf(process.platform !== "linux" || others.length === 0)("giving pat
     grantToBots(turn, "rw", ids);
     const folder = statSync(turn);
     expect(folder.gid).toBe(ids.gid);
-    expect(folder.mode & 0o7777).toBe(0o2770);
+    expect(folder.mode & 0o7777).toBe(0o3770);
     for (const above of [join(dataDir, "task-workspaces", "bot-1"), join(dataDir, "task-workspaces"), dataDir]) {
       const stats = statSync(above);
       expect(stats.gid, above).toBe(ids.gid);

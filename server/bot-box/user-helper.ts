@@ -10,9 +10,9 @@
 // loader's hooks.
 //   node user-helper.mjs --socket=/run/fluffybot-box/helper.sock --server-uid=1001 --bot-uid=1002 --bot-gid=1002 --root=/data
 import { spawn, type ChildProcess } from "node:child_process";
-import { chmodSync, chownSync, realpathSync, rmSync, statSync } from "node:fs";
+import { chmodSync, chownSync, readdirSync, readFileSync, realpathSync, rmSync, statSync } from "node:fs";
 import { createServer, type Server, type Socket } from "node:net";
-import { isAbsolute, relative } from "node:path";
+import { isAbsolute, join, relative } from "node:path";
 
 /** Frame types on the wire: one byte of type, four of big-endian length, then the payload. */
 export const FRAME = { order: 1, stdin: 2, stdinEnd: 3, signal: 4, stdout: 18, stderr: 19, exit: 20, refused: 21 } as const;
@@ -121,10 +121,86 @@ function signalGroup(child: ChildProcess, alive: boolean, signal: NodeJS.Signals
   try { process.kill(-child.pid, signal); } catch {}
 }
 
+/** One running process, from Linux's /proc/<pid>/stat (`pid (comm) state ppid ... starttime`, the 22nd field). */
+export interface ProcEntry { pid: number; ppid: number; uid: number; start: string; zombie: boolean }
+
+export function listProcesses(proc = "/proc"): ProcEntry[] {
+  const entries: ProcEntry[] = [];
+  for (const name of readdirSync(proc)) {
+    if (!/^\d+$/.test(name)) continue;
+    try {
+      const stat = readFileSync(join(proc, name, "stat"), "utf8");
+      const fields = stat.slice(stat.lastIndexOf(")") + 2).split(" ");
+      entries.push({ pid: Number(name), ppid: Number(fields[1]), uid: statSync(join(proc, name)).uid, start: fields[19] ?? "", zombie: fields[0] === "Z" });
+    } catch {}
+  }
+  return entries;
+}
+
+/** Security: every process of the bots' user belongs to an engine the helper started. A process is an engine's while it
+ * descends from that engine's leader, and stays its once seen so, after `setsid` or after its parent exits (Linux then
+ * gives it to PID 1). Once an engine's leader exits, `sweep` kills what is still its; a process never seen under a live
+ * leader (one that left within a single look) is killed at the next sweep, whichever engine ends. */
+export class BotProcesses {
+  private readonly leaders = new Set<number>();
+  private readonly owner = new Map<string, number>();
+  private readonly botUid: number;
+  private readonly list: () => ProcEntry[];
+  constructor(botUid: number, list: () => ProcEntry[] = listProcesses) {
+    this.botUid = botUid;
+    this.list = list;
+  }
+
+  started(leader: number): void {
+    this.leaders.add(leader);
+  }
+
+  /** Records which engine each of the bots' processes belongs to. */
+  look(): ProcEntry[] {
+    const processes = this.list();
+    const byPid = new Map(processes.map((entry) => [entry.pid, entry]));
+    const key = (entry: ProcEntry) => `${entry.pid}:${entry.start}`;
+    const ownerOf = (entry: ProcEntry): number | null => {
+      for (let at: ProcEntry | undefined = entry, hops = 0; at && hops < 4096; at = byPid.get(at.ppid), hops += 1) {
+        if (this.leaders.has(at.pid) && at.uid === this.botUid) return at.pid;
+        const known = this.owner.get(key(at));
+        if (known !== undefined) return known;
+      }
+      return null;
+    };
+    const present = new Set<string>();
+    for (const entry of processes) {
+      if (entry.uid !== this.botUid) continue;
+      present.add(key(entry));
+      const leader = ownerOf(entry);
+      if (leader !== null) this.owner.set(key(entry), leader);
+    }
+    for (const seen of this.owner.keys()) if (!present.has(seen)) this.owner.delete(seen);
+    return processes;
+  }
+
+  /** The leader `leader` exited: kills what was its, and every process of the bots' user no live engine owns. */
+  ended(leader: number, kill: (pid: number) => void = (pid) => { try { process.kill(pid, "SIGKILL"); } catch {} }): void {
+    this.leaders.delete(leader);
+    for (let round = 0; round < 10; round += 1) {
+      const strays = this.look().filter((entry) => {
+        if (entry.uid !== this.botUid || entry.zombie) return false;
+        const owner = this.owner.get(`${entry.pid}:${entry.start}`);
+        return owner === undefined || !this.leaders.has(owner);
+      });
+      if (!strays.length) return;
+      for (const entry of strays) kill(entry.pid);
+    }
+  }
+}
+
+/** How often the helper looks at the bots' processes while an engine runs. */
+const LOOK_MS = 1_000;
+
 /** A process the engine left behind may hold its output open; the exit is reported this long after at most. */
 const DRAIN_MS = 2_000;
 
-function serve(socket: Socket, policy: HelperPolicy, log: (line: string) => void): void {
+function serve(socket: Socket, policy: HelperPolicy, log: (line: string) => void, processes: BotProcesses | null): void {
   let child: ChildProcess | null = null;
   let alive = false;
   let refused = false;
@@ -150,6 +226,8 @@ function serve(socket: Socket, policy: HelperPolicy, log: (line: string) => void
     }
     child = spawned;
     alive = true;
+    const leader = spawned.pid;
+    if (leader) processes?.started(leader);
     let outputs = 2;
     let exit: { code: number | null; signal: NodeJS.Signals | null } | null = null;
     let timer: NodeJS.Timeout | null = null;
@@ -182,6 +260,7 @@ function serve(socket: Socket, policy: HelperPolicy, log: (line: string) => void
     });
     spawned.once("exit", (code, signal) => {
       alive = false;
+      if (leader) processes?.ended(leader);
       exit = { code, signal };
       if (outputs === 0) report();
       else timer = setTimeout(report, DRAIN_MS);
@@ -218,7 +297,12 @@ export function startHelper(options: HelperOptions, chown: (path: string, uid: n
   const log = options.log ?? ((line: string) => process.stderr.write(`[fluffybot box helper] ${line}\n`));
   const policy: HelperPolicy = { botUid: options.botUid, botGid: options.botGid, roots: options.roots.map((root) => realpathSync(root)) };
   rmSync(options.socketPath, { force: true });
-  const server = createServer((socket) => serve(socket, policy, log));
+  // Security: only a root helper sweeps; one that is not root runs engines as its own user, whose every process it would kill.
+  const processes = process.getuid?.() === 0 ? new BotProcesses(options.botUid) : null;
+  const looking = processes ? setInterval(() => { try { processes.look(); } catch {} }, LOOK_MS) : null;
+  looking?.unref();
+  const server = createServer((socket) => serve(socket, policy, log, processes));
+  server.once("close", () => { if (looking) clearInterval(looking); });
   return new Promise((resolve, reject) => {
     server.once("error", reject);
     // Security: the socket is born 0600 and root's, so nobody but root can connect before it is handed to the server.

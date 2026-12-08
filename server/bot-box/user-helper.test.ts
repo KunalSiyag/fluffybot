@@ -6,7 +6,7 @@ import { PassThrough } from "node:stream";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { runClient, type ClientIo } from "./user-client.ts";
-import { checkHelperOptions, checkOrder, FRAME, frame, FrameReader, MAX_FRAME, parseHelperArgs, startHelper, type HelperPolicy } from "./user-helper.ts";
+import { BotProcesses, checkHelperOptions, checkOrder, FRAME, frame, FrameReader, MAX_FRAME, parseHelperArgs, startHelper, type HelperPolicy, type ProcEntry } from "./user-helper.ts";
 
 const scratch = mkdtempSync(join(tmpdir(), "fluffybot-user-helper-"));
 const root = realpathSync(join(scratch));
@@ -150,5 +150,34 @@ describe.skipIf(process.getuid?.() === 0)("a command started through the helper 
     const pipes = io();
     expect(await runClient({ socket: join(scratch, "absent.sock"), argv: ["/bin/true"], cwd: inside, env: {} }, pipes.value)).toEqual({ code: 126, signal: null });
     expect(pipes.err()).toContain("cannot reach the helper");
+  });
+});
+
+describe("what an engine leaves behind", () => {
+  const BOT = 1002;
+  const proc = (pid: number, ppid: number, uid = BOT, zombie = false): ProcEntry => ({ pid, ppid, uid, start: `t${pid}`, zombie });
+
+  it("kills an ended engine's processes, a setsid or orphaned one included, and leaves a live engine's alone", () => {
+    let table: ProcEntry[] = [proc(1, 0, 0), proc(10, 1, 0), proc(100, 10), proc(101, 100), proc(102, 101), proc(200, 10), proc(201, 200), proc(300, 1, 1001)];
+    const processes = new BotProcesses(BOT, () => table);
+    processes.started(100);
+    processes.started(200);
+    processes.look();
+    table = table.filter((entry) => entry.pid !== 101).map((entry) => (entry.pid === 102 ? { ...entry, ppid: 1 } : entry));
+    table = table.filter((entry) => entry.pid !== 100);
+    const killed: number[] = [];
+    processes.ended(100, (pid) => { killed.push(pid); table = table.filter((entry) => entry.pid !== pid); });
+    expect(killed).toEqual([102]);
+    expect(table.map((entry) => entry.pid)).toEqual([1, 10, 200, 201, 300]);
+  });
+
+  it("kills a process of the bots' user no live engine was seen to own, and never another user's or a zombie", () => {
+    let table: ProcEntry[] = [proc(1, 0, 0), proc(200, 1), proc(400, 1), proc(401, 1, BOT, true), proc(500, 1, 0)];
+    const processes = new BotProcesses(BOT, () => table);
+    processes.started(200);
+    processes.started(300);
+    const killed: number[] = [];
+    processes.ended(300, (pid) => { killed.push(pid); table = table.filter((entry) => entry.pid !== pid); });
+    expect(killed).toEqual([400]);
   });
 });

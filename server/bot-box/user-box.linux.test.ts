@@ -2,13 +2,13 @@
 // helper and own files as other users), so it runs in a container, as the fluffybot image's entrypoint does; elsewhere it
 // says so and skips.
 import { spawn, spawnSync } from "node:child_process";
-import { chmodSync, chownSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
+import { chmodSync, chownSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
 import type { Server } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
-import { UserRunner, botHomeFor, sealEngineCode } from "./user-box.ts";
+import { UserRunner, botHomeFor, grantToBots, sealEngineCode } from "./user-box.ts";
 import { startHelper } from "./user-helper.ts";
 
 const isRoot = process.platform === "linux" && process.getuid?.() === 0;
@@ -129,13 +129,26 @@ describe.skipIf(!isRoot)(`engines as the bots' own user (${isRoot ? "root here" 
     file(signIn, SERVER, SERVER, 0o600, '{"token":"signed-in"}');
   });
 
+  const botProcesses = () => readdirSync("/proc").filter((pid) => /^\d+$/.test(pid)).filter((pid) => {
+    try {
+      const status = readFileSync(`/proc/${pid}/status`, "utf8");
+      return new RegExp(`^Uid:\\s+${BOT}\\s`, "m").test(status) && !/^State:\s+Z/m.test(status);
+    } catch { return false; }
+  });
+
+  it("stops what a finished engine left running in a new session, whether or not it was seen before its parent exited", async () => {
+    for (const wait of ["1.5", "0"]) {
+      const wrapped = runner.wrap({ command: "/bin/sh", args: ["-c", `setsid /bin/sh -c 'sleep 300' </dev/null >/dev/null 2>&1 & sleep ${wait}; echo started`], cwd: turn, env: { PATH: "/usr/bin:/bin", HOME: home } });
+      const child = spawn(wrapped.command, wrapped.args, { env: wrapped.env, stdio: ["ignore", "pipe", "pipe"] });
+      const out: string[] = [];
+      child.stdout.on("data", (chunk) => out.push(String(chunk)));
+      expect(await new Promise<number | null>((done) => child.once("exit", (code) => done(code))), wait).toBe(0);
+      expect(out.join("")).toContain("started");
+      await expect.poll(botProcesses, { timeout: 5_000 }).toEqual([]);
+    }
+  });
+
   it("stops the bot's whole process group when the server kills the client, gently or not", async () => {
-    const botProcesses = () => readdirSync("/proc").filter((pid) => /^\d+$/.test(pid)).filter((pid) => {
-      try {
-        const status = readFileSync(`/proc/${pid}/status`, "utf8");
-        return new RegExp(`^Uid:\\s+${BOT}\\s`, "m").test(status) && !/^State:\s+Z/m.test(status);
-      } catch { return false; }
-    });
     for (const signal of ["SIGTERM", "SIGKILL"] as const) {
       const wrapped = runner.wrap({ command: "/bin/sh", args: ["-c", "sleep 300 & echo started; wait"], cwd: turn, env: { PATH: "/usr/bin:/bin", HOME: home } });
       const child = spawn(wrapped.command, wrapped.args, { env: wrapped.env, stdio: ["ignore", "pipe", "pipe"] });
@@ -146,6 +159,40 @@ describe.skipIf(!isRoot)(`engines as the bots' own user (${isRoot ? "root here" 
       expect(await exited).toBe(signal);
       await expect.poll(botProcesses, { timeout: 5_000 }).toEqual([]);
     }
+  });
+
+  it("lets the bot read the hook token the server rewrites each turn", async () => {
+    const tokens = join(data, "hook-tokens", "thread-1");
+    dir(tokens, SERVER, SERVER, 0o700);
+    const token = join(tokens, "token");
+    file(token, SERVER, SERVER, 0o600, "turn-1");
+    runner.shareReadOnly(tokens);
+    runner.shareReadOnly(token);
+    expect((await asBot("/bin/cat", [token])).stdout).toBe("turn-1");
+    file(`${token}.next`, SERVER, SERVER, 0o600, "turn-2");
+    renameSync(`${token}.next`, token);
+    runner.shareReadOnly(token);
+    expect((await asBot("/bin/cat", [token])).stdout).toBe("turn-2");
+    const denied = await asBot("/bin/sh", ["-c", `echo x > ${token}; cat ${join(data, "config.json")}`]);
+    expect(denied.stderr.match(/Permission denied/g)?.length).toBe(2);
+  });
+
+  it("never lets a bot move a folder the server made where it may write, to swap in a link", async () => {
+    const bot1 = join(data, "task-workspaces", "bot-1");
+    const result = await asBot("/bin/sh", ["-c", `mv ${turn} ${turn}-moved; mv ${bot1} ${bot1}-moved; ls -d ${turn}`]);
+    expect(result.stderr.match(/Operation not permitted|Permission denied/g)?.length, result.stderr).toBe(2);
+    expect(result.stdout.trim()).toBe(turn);
+  });
+
+  it("never grants a file through a link a bot planted in a folder it may write", () => {
+    const via = join(turn, "via");
+    symlinkSync(data, via);
+    const before = statSync(join(data, "config.json"));
+    grantToBots(join(via, "config.json"), "rw", { uid: SERVER, gid: BOTS });
+    runner.shareReadOnly(join(via, "config.json"));
+    const after = statSync(join(data, "config.json"));
+    expect([after.gid, after.mode]).toEqual([before.gid, before.mode]);
+    rmSync(via);
   });
 
   it("refuses a working folder that leaves the roots through a link", async () => {

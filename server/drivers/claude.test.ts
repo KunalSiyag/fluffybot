@@ -1,6 +1,6 @@
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync, unlinkSync, writeFileSync } from "node:fs";
 import { createServer as createHttpServer, type IncomingHttpHeaders } from "node:http";
-import { connect, createServer as createNetServer, type AddressInfo, type Socket } from "node:net";
+import { connect as netConnect, createServer as createNetServer, type AddressInfo, type Socket } from "node:net";
 import { homedir, tmpdir } from "node:os";
 import { dirname, join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -20,6 +20,7 @@ import {
   createPermissionBroker,
   hookTokenFile,
   parseClaudeCliVersion,
+  permissionBrokerToken,
   permissionSocketPath,
   claudeCostSnapshot,
   restoredCostBase,
@@ -43,6 +44,24 @@ const dumpedPid = (dump: string): number => JSON.parse(readFileSync(dump, "utf8"
 
 /** Each must truncate to a unique 8-char tag so no two tests share a broker socket. */
 const COLLISION_THREAD_IDS = ["t-dup-1", "t-dup-2", "t-dup-3", "t-dup-4"];
+
+/** Connects as the turn's permission proxy would: each ask carries the token of the broker bound at `path`. */
+function connect(path: string): Socket {
+  const conn = netConnect(path);
+  const write = conn.write.bind(conn) as (chunk: unknown, ...rest: unknown[]) => boolean;
+  conn.write = ((chunk: unknown, ...rest: unknown[]) => {
+    const token = permissionBrokerToken(path);
+    if (typeof chunk !== "string" || !token) return write(chunk, ...rest);
+    const lines = chunk.split("\n").map((line) => {
+      try {
+        const message = JSON.parse(line);
+        return message?.t === "ask" && message.token === undefined ? JSON.stringify({ ...message, token }) : line;
+      } catch { return line; }
+    });
+    return write(lines.join("\n"), ...rest);
+  }) as Socket["write"];
+  return conn;
+}
 
 function connectSocket(path: string): Promise<Socket> {
   return new Promise((resolve, reject) => {
@@ -309,6 +328,34 @@ describe("ClaudeDriver.decodeConfig", () => {
       expect(candidates[1]).not.toBe(candidates[0]);
     }
   });
+
+  it.skipIf(process.platform === "win32")(
+    "ends a connection whose ask lacks this turn's token, before any card opens",
+    async () => {
+      const dir = mkdtempSync(join(tmpdir(), "fluffybot-broker-token-"));
+      const socketPath = join(dir, "broker.sock");
+      const asks: Array<{ id: string }> = [];
+      const broker = await createPermissionBroker({ socketPaths: [socketPath], token: "a".repeat(48), onAsk: (ask) => asks.push(ask), onResolve: () => {} });
+      try {
+        const ask = async (token: string | undefined) => {
+          const conn = netConnect(socketPath);
+          await new Promise<void>((resolve, reject) => { conn.on("connect", resolve); conn.on("error", reject); });
+          const closed = new Promise<void>((resolve) => conn.on("close", () => resolve()));
+          conn.write(JSON.stringify({ t: "ask", id: `ask-${token ?? "none"}`, tool: "Bash", input: { command: "id" }, ...(token ? { token } : {}) }) + "\n");
+          return { conn, closed };
+        };
+        for (const token of [undefined, "b".repeat(48), "a"]) await (await ask(token)).closed;
+        expect(asks).toEqual([]);
+        const good = await ask("a".repeat(48));
+        await expect.poll(() => asks.length).toBe(1);
+        expect(broker.answer(asks[0]!.id, "deny")).toBe(true);
+        good.conn.end();
+      } finally {
+        broker.close();
+        rmSync(dir, { recursive: true, force: true });
+      }
+    },
+  );
 
   // Windows cannot listen on filesystem socket paths (EACCES); the fake-CLI e2e covers its pipe fallback.
   it.skipIf(process.platform === "win32")(

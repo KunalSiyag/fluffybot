@@ -290,10 +290,17 @@ Giving the iPhone app to people at large needs a build of its own through the Ap
   nothing in `fluffy`'s HOME, where the server runs engines, npm and git. Bots get their own HOME
   (`bot-homes/` in the data folder); the engines' sign-ins are lent to them read-only and copied in by the bots' user,
   never back, so a token a bot's engine refreshes stays the bots' and signing in again on the server replaces it.
-  Background calls, keep-warm pings and MCP app servers run as `fluffybots` too; the browser engine still runs as
-  `fluffy`. tini is PID 1 and reaps what bots leave behind. A loopback request from a bot's process gets `service`
-  trust, never the owner's. The Admin's bot box report reads `user` with its self-check. `FLUFFYBOT_BOT_BOX=off` turns
-  this off, and bots then run as `fluffy` again.
+  Background calls and keep-warm pings run as `fluffybots` too; MCP app servers stay `fluffy`, since a bot could
+  read the environment of any `fluffybots` process. The built-in browser is off here: its engine and Chrome would run
+  as `fluffy` with a debugging port on loopback that a bot could drive to open the server's files. When an engine
+  ends, the helper kills every `fluffybots` process it left, including any that moved to a new session; tini is PID 1
+  and reaps the rest. A loopback request from a bot's process gets `service` trust, never the owner's, and the Claude
+  approval socket answers only the proxy holding that turn's token. The Admin's bot box report reads `user` with its
+  self-check.
+  `FLUFFYBOT_BOT_BOX=off` turns this off: bots then run as `fluffy` again and the browser comes back.
+  Known risk: all bots share the one `fluffybots` user, so one bot's process can read another's turn folders, its
+  HOME and the environment of its running processes (a conversation's brokered token, for one); keep bots of people
+  who must not see each other's work on separate FluffyBots.
 - **Ask, always, from Discord.** Every conversation the bridge opens uses approval mode Ask. Owners' taps are the only
   approvals.
 - **The public bot gets no computer.** If you set `FLUFFYBOT_PUBLIC_BOT_ID`, keep that bot's computer off.

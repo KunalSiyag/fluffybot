@@ -31,7 +31,8 @@ import {
 import { BrowserSweep, browserIdleMs, type BrowserCleanupWireRequest } from "../browser-lifecycle-cleanup.ts";
 import { AudienceBrowsers, audienceBrowserSuffix } from "../browser/audience.ts";
 import type { BrowserSitesTarget } from "../browser-sites.ts";
-import { namedUploadPaths } from "../browser-upload.ts";
+import { namedUploadPaths, stagesEveryUpload } from "../browser-upload.ts";
+import { botBox } from "../bot-box/box.ts";
 import type { BrowserSitesRef } from "../routes/browser-sites.ts";
 import { chromeLauncher } from "../browser/chrome/launcher.ts";
 import { LAUNCHER_SECCOMP_FD, type LauncherBox } from "../browser/chrome/wrapper.ts";
@@ -517,7 +518,7 @@ export function createBrowserHost(deps: BrowserHostDeps) {
   function uploadPaths(files: ReadonlyArray<{ file: string; name: string | null }>, session: string, spec: Spec): Promise<string[]> {
     const chrome = chromeTarget(session, spec);
     const folder = boxed && !chrome ? join(browserProfileDirectory(session), "fluffybot-uploads") : join(DATA_DIR, "browser-uploads");
-    return namedUploadPaths(files, folder, Date.now(), { everyFile: boxed || Boolean(chrome) });
+    return namedUploadPaths(files, folder, Date.now(), { everyFile: stagesEveryUpload({ boxed, chrome: Boolean(chrome), botsAsOwnUser: botBox.runsBotWork() }) });
   }
   /** The saved sign-ins of a bot's or a shared profile's browser, for one audience. */
   async function signedInSitesTarget(which: BrowserSitesRef, audience: Audience = "team"): Promise<BrowserSitesTarget | { status: number; error: string }> {

@@ -590,6 +590,8 @@ describe("configuration boundaries", () => {
     const cloudHome = { FLUFFYBOT_CLOUD_ROLE: "home", FLUFFYBOT_CLOUD_MACHINE_ID: "3f9c2a4e-8b1d-4c6e-9a7f-2d5e8c1b0a93" };
     expect(builtInBrowserEnabled({}, { FLUFFYBOT_PUBLIC_URL: "https://selfhosted.example.test" })).toBe(true);
     expect(builtInBrowserEnabled({}, cloudHome)).toBe(true);
+    expect(builtInBrowserEnabled({}, { FLUFFYBOT_BOX_HELPER: "/run/fluffybot-box/helper.sock", FLUFFYBOT_BOX_GID: "1002" })).toBe(false);
+    expect(builtInBrowserEnabled({ features: { browser: true } }, { FLUFFYBOT_BOX_HELPER: "/run/fluffybot-box/helper.sock", FLUFFYBOT_BOX_GID: "x" })).toBe(false);
     expect(builtInBrowserEnabled({ features: { browser: false } }, cloudHome)).toBe(false);
     expect(parseConfigPatch({ browserProfiles: [{ id: "work", name: " Work " }] })).toEqual({
       browserProfiles: [{ id: "work", name: "Work" }],

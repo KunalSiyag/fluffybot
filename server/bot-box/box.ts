@@ -307,6 +307,9 @@ export class BotBox {
 
   enabled(): boolean { return this.runner !== null || this.userRunner !== null; }
 
+  /** Lets the bots' user read a file a running engine was lent the folder of, after the server rewrote it. */
+  shareReadOnly(path: string): void { this.userRunner?.shareReadOnly(path); }
+
   /** Whether a bot's other work (a background call, a keep-warm ping) runs as the bots' user too, as its engine does. */
   runsBotWork(): boolean { return this.userRunner !== null; }
 

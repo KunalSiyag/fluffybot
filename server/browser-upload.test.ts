@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { basename, dirname, join, sep } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 
-import { namedUploadPaths, uploadableFiles } from "./browser-upload.ts";
+import { namedUploadPaths, stagesEveryUpload, uploadableFiles } from "./browser-upload.ts";
 import { removeTempDir } from "./testing/cleanup.ts";
 
 const dirs: string[] = [];
@@ -107,6 +107,27 @@ describe("the files a boxed browser is given", () => {
     expect(readFileSync(linked[0]!, "utf8")).toBe("report");
     // Unboxed, a file already under its own name is given as it is.
     expect(await namedUploadPaths([{ file: source, name: null }], folder)).toEqual([source]);
+    rmSync(root, { recursive: true, force: true });
+  });
+});
+
+describe("where bots run as their own user", () => {
+  it("stages every file, so a link a bot swaps in after the check never reaches Chrome", async () => {
+    expect(stagesEveryUpload({ boxed: false, chrome: false, botsAsOwnUser: true })).toBe(true);
+    expect(stagesEveryUpload({ boxed: false, chrome: false, botsAsOwnUser: false })).toBe(false);
+    const root = realpathSync.native(mkdtempSync(join(tmpdir(), "fluffybot-own-user-upload-")));
+    const workspace = join(root, "task-workspaces", "bot-1", "thread-1"), secret = join(root, "config.json");
+    mkdirSync(workspace, { recursive: true });
+    writeFileSync(secret, '{"key":"server only"}');
+    const file = join(workspace, "report.txt");
+    writeFileSync(file, "report");
+    const checked = uploadableFiles([file], [workspace]);
+    if ("error" in checked) throw new Error(checked.error);
+    const [staged] = await namedUploadPaths(checked.files.map((path) => ({ file: path, name: null })), join(root, "browser-uploads"), Date.now(), { everyFile: stagesEveryUpload({ boxed: false, chrome: false, botsAsOwnUser: true }) });
+    rmSync(file);
+    symlinkSync(secret, file);
+    expect(staged).not.toBe(file);
+    expect(readFileSync(staged!, "utf8")).toBe("report");
     rmSync(root, { recursive: true, force: true });
   });
 });

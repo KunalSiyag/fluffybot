@@ -14,6 +14,7 @@ if (!selection.ok) throw new Error(selection.error);
 const allowQuestion = allowsTool(selection.scope, { kind: "mcp", server: "fluffybot", name: "ask_user" });
 
 const socketPath = process.argv[2] ?? "";
+const token = process.env.FLUFFYBOT_PERMISSION_TOKEN;
 
 interface BrokerAnswer {
   behavior?: string;
@@ -109,7 +110,7 @@ async function askBroker(ask: Record<string, unknown> & { id: string }, kind: As
   if (!conn || conn.destroyed) return unreachable(kind);
   return new Promise((resolve) => {
     waiting.set(ask.id, { conn, kind, resolve });
-    conn.write(JSON.stringify(ask) + "\n", (error) => {
+    conn.write(JSON.stringify(token ? { ...ask, token } : ask) + "\n", (error) => {
       if (!error || waiting.get(ask.id)?.conn !== conn) return;
       waiting.delete(ask.id);
       resolve(unreachable(kind));

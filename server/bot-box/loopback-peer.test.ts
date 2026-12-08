@@ -1,7 +1,10 @@
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { connect, createServer, type Socket } from "node:net";
 import { describe, expect, it } from "vitest";
 
-import { loopbackPeer, procAddress, socketOwner } from "./loopback-peer.ts";
+import { loopbackPeer, procAddress, readTable, socketOwner } from "./loopback-peer.ts";
 
 const TABLE = `  sl  local_address rem_address   st tx_queue rx_queue tr tm->when retrnsmt   uid  timeout inode
    0: 0100007F:225F 00000000:0000 0A 00000000:00000000 00:00000000 00000000  1001        0 1 1 0000000000000000 100 0 0 10 0
@@ -35,6 +38,20 @@ describe("telling whose process is on the other end of a loopback connection", (
     expect(loopbackPeer(ends(0xd499), read, 1001)).toBe("other");
     expect(loopbackPeer({}, read, 1001)).toBe("other");
     expect(loopbackPeer(ends(0xd433), () => { throw new Error("no /proc"); }, 1001)).toBe("other");
+    expect(loopbackPeer(ends(0xd433), () => null, 1001)).toBe("other");
+  });
+
+  it("reads the tables once per connection, and refuses one past its size bound", () => {
+    let reads = 0;
+    const socket = { remoteAddress: "127.0.0.1", remotePort: 0xd433, localAddress: "127.0.0.1", localPort: 0x225f };
+    const read = (path: string) => { reads += 1; return path === "/proc/net/tcp" ? TABLE : "header\n"; };
+    for (let index = 0; index < 5; index += 1) expect(loopbackPeer(socket, read, 1001)).toBe("server");
+    expect(reads).toBe(1);
+    const dir = mkdtempSync(join(tmpdir(), "fluffybot-peer-table-")), path = join(dir, "tcp");
+    writeFileSync(path, TABLE);
+    expect(readTable(path)).toBe(TABLE);
+    expect(readTable(path, TABLE.length - 1)).toBeNull();
+    rmSync(dir, { recursive: true, force: true });
   });
 
   it.skipIf(process.platform !== "linux")("knows a connection from this very process is its own user's", async () => {
@@ -47,7 +64,8 @@ describe("telling whose process is on the other end of a loopback connection", (
     });
     const socket = await accepted;
     expect(loopbackPeer(socket)).toBe("server");
-    expect(loopbackPeer(socket, undefined, (process.getuid?.() ?? 0) + 1)).toBe("other");
+    const { remoteAddress, remotePort, localAddress, localPort } = socket;
+    expect(loopbackPeer({ remoteAddress, remotePort, localAddress, localPort }, undefined, (process.getuid?.() ?? 0) + 1)).toBe("other");
     socket.destroy();
   });
 });

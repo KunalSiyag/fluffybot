@@ -1,6 +1,6 @@
 // Claude Code over stream-json both ways: prompt on stdin, one retained CLI process per thread,
 // each turn settled by the CLI's own `result` frame.
-import { createHash, randomBytes, randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, unlinkSync, writeFileSync } from "node:fs";
 import { createServer as createNetServer } from "node:net";
 import { homedir, tmpdir } from "node:os";
@@ -10,7 +10,10 @@ import { DATA_DIR, stripWorkspaceCredentialEnv } from "../config.ts";
 import { openStartupModelCatalog, unconfirmedModelCatalog, writeStartupModelCache } from "../startup-model-catalog.ts";
 import { writeFileAtomic, writeFileAtomicIfChanged } from "../atomic.ts";
 import { augmentedPath } from "../env-path.ts";
-import { brokerSocketPath, cliVersionProbe, describeSpawnFailure, execCli, killCliTree, spawnCli } from "../procs.ts";
+import { cliVersionProbe, describeSpawnFailure, execCli, killCliTree, spawnCli } from "../procs.ts";
+import { botBox } from "../bot-box/box.ts";
+import { brokerSocketCandidates, holdBrokerToken, hookTokenFile, permissionSocketPath, permissionTokenFor, sameToken } from "./claude-sockets.ts";
+export { brokerSocketCandidates, hookTokenFile, permissionBrokerToken, permissionSocketPath } from "./claude-sockets.ts";
 import { claudeAuthStatus } from "./claude-auth-status.ts";
 import { projectMcpServers } from "./claude-project-mcp.ts";
 import { botSettingsFor, withBotSettings } from "./claude-bot-settings.ts";
@@ -362,13 +365,6 @@ const fakeTimerScale = (name: string) => Number(process.env[name] ?? "1") || 1;
 const steerGraceScale = () => fakeTimerScale("FAKE_CLAUDE_STEER_GRACE_SCALE");
 const steerSilenceScale = () => fakeTimerScale("FAKE_CLAUDE_STEER_SILENCE_SCALE");
 
-/** In a folder of its own, which the bot box puts back read-only: a bind of the file alone would keep showing the box the
- * copy it was started with after a turn renames a new token over it. */
-export function hookTokenFile(threadId: string, botId?: string): string {
-  const digest = createHash("sha256").update(`${botId ?? ""}\0${threadId}`).digest("hex").slice(0, 24);
-  return join(DATA_DIR, "hook-tokens", digest, "token");
-}
-
 /** Hooks for the private --settings file. Claude Code runs each command as a shell line with the
  * event JSON on stdin and applies any hookSpecificOutput it prints. */
 export function claudeHookSettings(helperPath: string): Record<string, unknown> {
@@ -381,35 +377,10 @@ export function claudeHookSettings(helperPath: string): Record<string, unknown> 
   return { PostToolUse: entry, PostToolUseFailure: entry, PreCompact: entry, SessionStart: entry, Stop: entry };
 }
 
-export function permissionSocketPath(threadId: string, botId?: string) {
-  // Half the tag digests the full bot+thread key: Windows named pipes share one global namespace
-  // and are never unlinked, and 8 chars keeps POSIX paths under the 104-byte sun_path limit.
-  const key = botId ? `${botId}\0${threadId}` : threadId;
-  const prefix = threadId.replace(/[^\w-]/g, "").slice(0, 4);
-  const digest = createHash("sha256").update(key).digest("hex").slice(0, 4);
-  return brokerSocketPath(DATA_DIR, `${prefix}${digest}`);
-}
-
-/** Broker bind paths, in order. Windows pipe names are never unlinkable (a hung child can hold one
- * for minutes), and macOS rejects socket paths past `sun_path`, hence the short temp fallback. */
-export function brokerSocketCandidates(threadId: string, botId?: string): string[] {
-  const base = permissionSocketPath(threadId, botId);
-  if (process.platform !== "win32") {
-    const scope = createHash("sha256")
-      .update(`${DATA_DIR}\0${process.pid}\0${botId ?? ""}\0${threadId}`)
-      .digest("hex")
-      .slice(0, 16);
-    return [base, join(tmpdir(), `fluffybot-perm-${scope}.sock`)];
-  }
-  return [
-    base,
-    `${base}-${randomBytes(3).toString("hex")}`,
-    `${base}-${randomBytes(3).toString("hex")}`,
-  ];
-}
-
 export async function createPermissionBroker(opts: {
   socketPaths: string[];
+  /** Security: when set, an ask without it ends its connection, so only the proxy this turn started may ask. */
+  token?: string;
   onAsk: (ask: Ask) => void;
   onResolve: (resolved: Ask & { behavior: AskBehavior; source: AskResolutionSource }) => void;
   isActive?: () => boolean;
@@ -455,6 +426,10 @@ export async function createPermissionBroker(opts: {
             conn.write(JSON.stringify({ t: "answer", id: askId, ...systemEndedReply(kind) }) + "\n");
           } catch {}
           continue;
+        }
+        if (opts.token !== undefined && !sameToken(msg.token, opts.token)) {
+          conn.destroy();
+          return;
         }
         // `pending` is server-scoped: a duplicate id would orphan the first ask.
         if (pending.has(askId)) {
@@ -531,6 +506,7 @@ export async function createPermissionBroker(opts: {
   }
   // Fail closed: an unbound candidate could connect the proxy to a stale or unrelated listener.
   if (!server) throw new Error("claude: permission broker could not bind a local socket");
+  holdBrokerToken(boundPath, opts.token);
   const drain = () => {
     for (const p of Array.from(pending.values())) {
       const { behavior, message } = systemEndedReply(p.ask.kind);
@@ -550,6 +526,7 @@ export async function createPermissionBroker(opts: {
     },
     close() {
       closed = true;
+      holdBrokerToken(boundPath, undefined);
       drain();
       try {
         server?.close();
@@ -1116,7 +1093,8 @@ export const ClaudeDriver: ProviderDriver<ClaudeConfig> = {
       if (permissionMode !== "bypassPermissions") {
         args.push("--permission-prompt-tool", "mcp__fluffybot__approve");
       }
-      const permissionEnv = { ...NODE_ENV_FLAG, ...(turn.toolScope !== undefined ? { FLUFFYBOT_PERMISSION_TOOL_SCOPE: JSON.stringify(turn.toolScope) } : {}) };
+      const permissionToken = permissionTokenFor(threadId, botId);
+      const permissionEnv = { ...NODE_ENV_FLAG, FLUFFYBOT_PERMISSION_TOKEN: permissionToken, ...(turn.toolScope !== undefined ? { FLUFFYBOT_PERMISSION_TOOL_SCOPE: JSON.stringify(turn.toolScope) } : {}) };
       mcpServers.fluffybot = { command: process.execPath, args: [PERM_PROXY_PATH, socketPath], env: permissionEnv, alwaysLoad: true };
       allowed.push("mcp__fluffybot", ...gateQueryTools(mcpServers));
       // A guest pre-allows only harness tools; anything else (the browser can open file:) asks.
@@ -1139,6 +1117,7 @@ export const ClaudeDriver: ProviderDriver<ClaudeConfig> = {
       if (hooks && hookTokenPath) {
         mkdirSync(dirname(hookTokenPath), { recursive: true, mode: 0o700 });
         writeFileAtomicIfChanged(hookTokenPath, hooks.token, { mode: 0o600, durable: false });
+        botBox.shareReadOnly(hookTokenPath);
         env.FLUFFYBOT_HOOK_URL = hooks.url;
         env.FLUFFYBOT_HOOK_TOKEN_FILE = hookTokenPath;
         env.FLUFFYBOT_HOOK_NODE = process.execPath;
@@ -1242,6 +1221,7 @@ export const ClaudeDriver: ProviderDriver<ClaudeConfig> = {
           const askTools = new Map<string, string | undefined>();
           broker = await createPermissionBroker({
             socketPaths: brokerSocketCandidates(threadId, botId),
+            token: permissionToken,
             isActive: () => Boolean(sessions.get(threadId)?.turn),
             onAsk: (ask) => {
               const eventTurnId = sessions.get(threadId)?.turn?.turnId ?? turnId;

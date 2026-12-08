@@ -154,9 +154,8 @@ class BrowserClient {
     this.maxPending = maxPending;
     this.onClose = onClose;
     this.onRequestTimeout = onRequestTimeout;
-    // Known risk: the browser engine stays the server's user where bots run as their own (procs.ts botWork), since its
-    // daemon, profiles and Chrome's debugging pipe are the server's; a bot reaches it only through dispatch.ts's checked
-    // calls (http(s), about:blank and data: addresses), so what it can do there is what a page it opens can do.
+    // Security: never the bots' user (procs.ts botWork): the engine's daemon, profiles and Chrome are the server's, so
+    // where bots run as their own user the browser is off instead (config.ts builtInBrowserEnabled).
     this.child = spawnCli(spec.command, spec.args, {
       env: browserRuntimeEnv(spec.env), stdio: ["pipe", "pipe", "pipe"], shell: false, botWork: true, box: false,
     });

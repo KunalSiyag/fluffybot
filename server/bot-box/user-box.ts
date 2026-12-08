@@ -15,7 +15,7 @@
 //   - what one spawn is lent (its permission socket, a file its command line names, its bot's SOUL.md) is given to the
 //     bots' group before the spawn (grantToBots, only what lendable allows), as the bubblewrap plan would bind it, and
 //     stays readable afterwards, until the entrypoint resets the data folder at the next start.
-import { closeSync, constants, fchmodSync, fchownSync, fstatSync, lchownSync, lstatSync, chmodSync, mkdirSync, openSync, readdirSync, rmSync, writeFileSync, type Stats } from "node:fs";
+import { closeSync, constants, fchmodSync, fchownSync, fstatSync, lchownSync, lstatSync, chmodSync, mkdirSync, openSync, readdirSync, readlinkSync, realpathSync, rmSync, writeFileSync, type Stats } from "node:fs";
 import { randomBytes } from "node:crypto";
 import { basename, dirname, join, resolve } from "node:path";
 
@@ -49,6 +49,11 @@ export interface UserSetup {
 
 const SYSTEM = ["/usr", "/etc", "/opt", "/var/lib", "/proc", "/dev", "/sys"];
 
+/** Whether `path` names itself, with no link in any part of it: what a bot could swap in for a folder it may write. */
+function linkFree(path: string): boolean {
+  try { return realpathSync.native(path) === resolve(path); } catch { return false; }
+}
+
 /** Opens without following a link, so a path swapped for a link while it is changed changes nothing else. */
 function openNoFollow(path: string): number | null {
   try {
@@ -58,11 +63,17 @@ function openNoFollow(path: string): number | null {
   }
 }
 
+/** Security: what the descriptor really opened is `path` itself, not a file a link in a folder above led to. */
+function opened(fd: number, path: string): boolean {
+  try { return readlinkSync(`/proc/self/fd/${fd}`) === resolve(path); } catch { return false; }
+}
+
 /** Sets group and mode on `path`, the server's own file; a socket (which cannot be opened) by name, never through a link. */
 function setGroupMode(path: string, gid: number, mode: (stats: Stats) => number, uid: number): void {
   const fd = openNoFollow(path);
   if (fd !== null) {
     try {
+      if (!opened(fd, path)) return;
       const stats = fstatSync(fd);
       if (stats.uid !== uid) return;
       if (stats.gid !== gid) fchownSync(fd, -1, gid);
@@ -75,9 +86,15 @@ function setGroupMode(path: string, gid: number, mode: (stats: Stats) => number,
   }
   let stats: Stats;
   try { stats = lstatSync(path); } catch { return; }
-  if (!stats.isSocket() || stats.uid !== uid) return;
+  if (!stats.isSocket() || stats.uid !== uid || !linkFree(dirname(path))) return;
   lchownSync(path, -1, gid);
   chmodSync(path, mode(stats));
+}
+
+/** Security: a folder the bots' group may write is sticky, so a bot cannot rename or remove what the server made in it
+ * (and swap in a link the server would then write through). */
+function sticky(mode: number): number {
+  return mode & 0o020 ? mode | 0o1000 : mode;
 }
 
 /** Lets the bots' group pass through each folder above `path` that the server owns, without listing it. */
@@ -86,22 +103,23 @@ function openAncestors(path: string, gid: number, uid: number): void {
     let stats: Stats;
     try { stats = lstatSync(dir); } catch { return; }
     if (!stats.isDirectory() || stats.uid !== uid) return;
-    setGroupMode(dir, gid, (current) => current.gid === gid ? (current.mode & 0o7777) | 0o010 : (current.mode & 0o7707) | 0o010, uid);
+    setGroupMode(dir, gid, (current) => sticky((current.gid === gid ? current.mode & 0o7777 : current.mode & 0o7707) | 0o010), uid);
   }
 }
 
 export type Access = "rw" | "ro";
 
 /** Gives the bots' group `access` to the server's own `path` (a folder: to enter it, and with `rw` to add files that
- * join the group; `ro` takes the group's write away), and lets it pass through the folders above. Links, missing paths
- * and others' files are left alone. */
+ * join the group; `ro` takes the group's write away), and lets it pass through the folders above. Security: a path with
+ * a link anywhere in it is left alone, so a lendable name cannot lead to a file that is not, and so are missing paths
+ * and others' files. */
 export function grantToBots(path: string, access: Access, ids: { uid: number; gid: number }): void {
   let stats: Stats;
   try { stats = lstatSync(path); } catch { return; }
-  if (stats.isSymbolicLink() || stats.uid !== ids.uid) return;
+  if (stats.isSymbolicLink() || stats.uid !== ids.uid || !linkFree(path)) return;
   const bits = (access === "rw" ? 0o060 : 0o040) | (stats.isDirectory() ? 0o010 | (access === "rw" ? 0o2000 : 0) : 0);
   const kept = access === "rw" ? 0o7777 : 0o5757;
-  setGroupMode(path, ids.gid, (current) => (current.mode & kept) | bits, ids.uid);
+  setGroupMode(path, ids.gid, (current) => current.isDirectory() ? sticky((current.mode & kept) | bits) : (current.mode & kept) | bits, ids.uid);
   openAncestors(path, ids.gid, ids.uid);
 }
 
@@ -220,7 +238,7 @@ export class UserRunner {
   private botHome(audienceHome?: string): string {
     const home = botHomeFor(this.setup.dataDir, audienceHome);
     mkdirSync(home, { recursive: true, mode: 0o700 });
-    setGroupMode(home, this.setup.gid, () => 0o2770, this.setup.uid);
+    setGroupMode(home, this.setup.gid, () => 0o3770, this.setup.uid);
     return home;
   }
 
@@ -231,6 +249,11 @@ export class UserRunner {
     if (cwd === serverHome || (under(cwd, serverHome) && !under(cwd, dataDir))) return home;
     if ([...SYSTEM, ...this.setup.codeRoots.map((root) => resolve(root))].some((root) => under(cwd, root))) return home;
     return cwd;
+  }
+
+  /** Lets the bots read `path`, a file the server rewrites while an engine runs, when it may be lent at all. */
+  shareReadOnly(path: string): void {
+    if (lendable(path, this.setup.dataDir)) grantToBots(path, "ro", { uid: this.setup.uid, gid: this.setup.gid });
   }
 
   wrap(given: BoxRequest): WrappedSpawn {

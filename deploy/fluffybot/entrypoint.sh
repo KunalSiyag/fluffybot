@@ -69,6 +69,7 @@ set_up_bot_box() {
     mkdir -p "$data/$shared"
     chown fluffy "$data/$shared"
     share_with_bots "$data/$shared"
+    find "$data/$shared" -xdev -maxdepth 1 -type d -exec chmod +t {} +
   done
   # Engine code: the server seals what it installs for the bots to run and never change (sealEngineCode).
   mkdir -p "$data/tools"
