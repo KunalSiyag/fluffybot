@@ -1,19 +1,24 @@
+import { COMPUTER_OFF_REFUSAL, computerPickRefusal, type TurnKind } from "../agents-turn.ts";
+import type { AutoVmClaimTable } from "../auto-vm-claims.ts";
+import { cloudHomePlaceRefusal } from "../cloud-home.ts";
+import { pickComputer, type ComputerOption } from "../computer-selection.ts";
 import { containerExec, containerRuntimeStatus, type LocalVmTarget } from "../container-computer.ts";
 import type { readBody } from "../harness/http.ts";
 import { lentScreenResult } from "../lent-screen-guidance.ts";
 import type { ManagedDesktopPolicy } from "../managed-policy.ts";
 import { sharedComputerOperation, type SharedComputers } from "../shared-computers.ts";
 import type { BotRecord, GroupRecord, Store } from "../store.ts";
+import { parseSurface, type Surface } from "../surface.ts";
 import { yourComputerCallFrom } from "../your-computer-consent.ts";
 import { PASS, type RouteHandler } from "./table.ts";
 
-export interface InternalComputerDeps<C extends { threadId: string; botId: string }> {
+export interface InternalComputerDeps<C extends { threadId: string; botId: string; generation: string }> {
   /** The Cloud home's configuration when set; null elsewhere. */
   cloudHome: unknown;
   /** Cloud team when set; null elsewhere. */
   cloudTeam: unknown;
   cloudHomeLender: string;
-  store: Pick<Store, "bot">;
+  store: Pick<Store, "bot" | "projectBotForTask">;
   sharedComputers: Pick<SharedComputers, "status" | "list" | "away" | "screenNotLent" | "request">;
   managedPolicy: Pick<ManagedDesktopPolicy, "computerRefusal">;
   lendingEnabled(): boolean;
@@ -28,6 +33,12 @@ export interface InternalComputerDeps<C extends { threadId: string; botId: strin
   fillLoginForTurn(bot: BotRecord, capability: C, rawUsername: unknown, rawSubmit: unknown): Promise<unknown>;
   savedSteps: { gateChecked(capability: C): void };
   computerCallGate(capability: C, signal?: AbortSignal, call?: ReturnType<typeof yourComputerCallFrom>): Promise<unknown>;
+  computerSelectionTurns: Pick<Map<string, { generation: string; mounted?: Surface; selected?: Surface }>, "get">;
+  directRequestOwners: Pick<Map<string, { generation: string; kind?: TurnKind }>, "get">;
+  autoVmClaims: Pick<AutoVmClaimTable, "get">;
+  selectableComputers(bot: BotRecord): Promise<Array<ComputerOption & { label: string; reason?: string }>>;
+  computerPreviewSurface(bot: BotRecord, threadId?: string): Promise<string>;
+  selectTurnPlace(turn: C, surface: Surface): boolean;
 }
 
 export interface InternalComputerCaller<C> {
@@ -37,13 +48,51 @@ export interface InternalComputerCaller<C> {
   requireActiveInternalCapability(): void;
 }
 
-/** The phone claim, computers lent to this turn, a command in the turn's Local VM, a saved login filled in its browser, and the computer-control gate a computer call waits on. */
-export function createInternalComputerRoutes<C extends { threadId: string; botId: string }>(deps: InternalComputerDeps<C>) {
+/** select_computer, the phone claim, computers lent to this turn, a command in the turn's Local VM, a saved login filled in its browser, and the computer-control gate a computer call waits on. */
+export function createInternalComputerRoutes<C extends { threadId: string; botId: string; generation: string }>(deps: InternalComputerDeps<C>) {
   const {
     cloudHome: CLOUD_HOME, cloudTeam: CLOUD_TEAM, cloudHomeLender: CLOUD_HOME_LENDER, store, sharedComputers, managedPolicy, lendingEnabled,
     sharedComputerPrincipal, cloudLendingRefusalNotice, claimTurnResource, internalCapabilityIsActive, connectorThread, attachmentVmForTurn,
-    botComputerControlSnapshot, localVmIdleFor, fillLoginForTurn, savedSteps, computerCallGate,
+    botComputerControlSnapshot, localVmIdleFor, fillLoginForTurn, savedSteps, computerCallGate, computerSelectionTurns, directRequestOwners,
+    autoVmClaims, selectableComputers, computerPreviewSurface, selectTurnPlace,
   } = deps;
+  const select = ({ internalCapability, internalSender, readInternalBody, requireActiveInternalCapability }: InternalComputerCaller<C>): RouteHandler =>
+    async ({ res, path, method, json }) => {
+      if (path === "/api/internal/computer/select" && (method === "GET" || method === "POST")) {
+        const source = computerSelectionTurns.get(internalCapability.threadId);
+        const bot = store.projectBotForTask(internalSender.id, internalCapability.threadId);
+        const canSelect = Boolean(source && source.generation === internalCapability.generation && bot && bot.computer !== "off");
+        if (!bot) return json(res, 403, { error: "Computer selection belongs to a direct bot conversation." });
+        const requested = method === "POST" ? (await readInternalBody()).surface : undefined;
+        const request = directRequestOwners.get(internalCapability.threadId);
+        const refusal = canSelect ? undefined : bot.computer === "off" ? COMPUTER_OFF_REFUSAL : computerPickRefusal(request?.generation === internalCapability.generation ? request.kind : undefined);
+        if (method === "POST" && refusal) return json(res, 403, { error: refusal });
+        if (method === "POST" && requested !== "auto" && !parseSurface(requested)) {
+          return json(res, 400, { error: "surface must be auto, cloud, vm, local, or browser" });
+        }
+        const unoffered = CLOUD_HOME && method === "POST" && requested !== "auto" ? cloudHomePlaceRefusal(parseSurface(requested)!) : undefined;
+        const options = await selectableComputers(bot);
+        const current = source ? source.mounted ?? "off" : await computerPreviewSurface(bot, bot.threadId);
+        requireActiveInternalCapability();
+        if (method === "GET") return json(res, 200, { current, canSelect, ...(refusal ? { why: refusal } : {}), options });
+        if (computerSelectionTurns.get(internalCapability.threadId) !== source) return json(res, 409, { error: "The user request ended before its computer was selected." });
+        if (unoffered) return json(res, 409, { error: unoffered, options });
+        const claim = autoVmClaims.get(internalCapability.threadId);
+        const startsOnFirstCall = claim?.owner.generation === internalCapability.generation && claim.startsComputer === true && !claim.failed;
+        const picked = pickComputer(options, requested, current, startsOnFirstCall);
+        const option = picked.option;
+        if (!option?.available) return json(res, 409, { error: option?.reason ?? "No configured computer or browser is available. Open the Screen panel to set one up.", options });
+        if (!source!.selected && picked.current) {
+          return json(res, 200, { status: "ready", surface: current, message: option.ready
+            ? "This computer is already selected. Use its mounted tools."
+            : "This computer is already selected. It starts on its first call; use its mounted tools." });
+        }
+        if (!selectTurnPlace(internalCapability, option.surface)) return json(res, 409, { error: "A computer switch is already pending. End this turn to continue there." });
+        return json(res, 200, { status: "pending", surface: option.surface,
+          message: `End this turn now without using the previous computer tools. FluffyBot will continue the original request on ${option.label} with a fresh tool connection.` });
+      }
+      return PASS;
+    };
   const devices = ({ internalCapability, readInternalBody, requireActiveInternalCapability }: Omit<InternalComputerCaller<C>, "internalSender">): RouteHandler =>
     async ({ res, path, method, json }) => {
       if (method === "POST" && path === "/api/internal/phone/claim") {
@@ -131,5 +180,5 @@ export function createInternalComputerRoutes<C extends { threadId: string; botId
       }
       return PASS;
     };
-  return { devices, vmExec, fillLogin, control };
+  return { select, devices, vmExec, fillLogin, control };
 }
