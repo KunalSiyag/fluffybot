@@ -51,7 +51,7 @@ describe("per-bot thread capacity through an isolated HTTP fixture", () => {
   const limit = async (maxConcurrentPerBot: number) => {
     const result = await api("PATCH", "/api/config", { threads: { maxConcurrentPerBot } });
     expect(result.status).toBe(200);
-    expect(result.body.threads).toEqual({ maxConcurrentPerBot });
+    expect(result.body.threads).toEqual({ maxConcurrentPerBot, eventLogMaxBytes: 50 * 1024 * 1024 });
     return result;
   };
   const botWithThreads = async (count: number) => {
@@ -119,7 +119,7 @@ describe("per-bot thread capacity through an isolated HTTP fixture", () => {
   });
 
   it("defaults to three, runs ten real turns after raising the limit, and safely queues and cancels overflow", async () => {
-    expect((await api("GET", "/api/config")).body.threads).toEqual({ maxConcurrentPerBot: 3 });
+    expect((await api("GET", "/api/config")).body.threads).toEqual({ maxConcurrentPerBot: 3, eventLogMaxBytes: 50 * 1024 * 1024 });
     for (const maxConcurrentPerBot of [0, 17, 1.5, "2", null]) {
       expect((await api("PATCH", "/api/config", { threads: { maxConcurrentPerBot } })).status).toBe(400);
     }
