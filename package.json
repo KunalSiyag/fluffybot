@@ -110,7 +110,7 @@
     "ajv-formats": "3.0.1",
     "clsx": "^2.1.1",
     "codemirror": "6.0.2",
-    "croner": "10.0.1",
+    "croner": "11.0.1",
     "discord.js": "14.27.0",
     "jmespath": "0.16.0",
     "jose": "6.2.10",
