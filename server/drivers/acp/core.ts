@@ -57,7 +57,7 @@ import { acpToolEndEvents } from "./tool-items.ts";
 import { AcpHost } from "./host.ts";
 import type { AccountErrorCode, AcpConfig, AcpSupport } from "./support.ts";
 import { endTurn, trackRunningTool, type AcpAskFinish, type AcpSession, type AcpTurn } from "./turn-state.ts";
-import { recoveryPromptFor } from "../../resume-recovery.ts";
+import { engineCompactedNotice, recoveryPromptFor } from "../../resume-recovery.ts";
 import { armIdleClose, engineIdleMs, sessionIdlePolicy, stopIdleClose } from "../session-idle.ts";
 import { classifyError } from "../retry.ts";
 import { engineFailureKind, engineFailureMessage, stopCause } from "../engine-errors.ts";
@@ -552,10 +552,7 @@ export function createAcpDriver(support: AcpSupport): ProviderDriver<AcpConfig> 
 
         const handleServerRequest = (msg: any, current: AcpTurn) => {
           current.state.startupActivity = true;
-          if (msg.method === "fs/read_text_file" || msg.method === "fs/write_text_file") {
-            void handleClientFileRequest(msg);
-            return;
-          }
+          if (msg.method === "fs/read_text_file" || msg.method === "fs/write_text_file") return void handleClientFileRequest(msg);
           const question = questionRequestFor(support.questionRequests, msg.method);
           if (question) return openQuestionRequest(msg, question, current, send, emit, () => base(threadId, current.turnId));
           if (msg.method !== "session/request_permission") {
@@ -768,6 +765,7 @@ export function createAcpDriver(support: AcpSupport): ProviderDriver<AcpConfig> 
             case "plan": {
               const report = readSessionReport(u, p._meta, current.state, session);
               if (report.context) emit({ ...base(threadId, current.turnId), type: "thread.token-usage.updated", input: 0, output: 0, ...report.context });
+              if (report.compacted) emit({ ...base(threadId, current.turnId), type: "runtime.notice", message: engineCompactedNotice(support.displayName) });
               if (!report.step) break;
               current.flushAssistantText();
               const itemId = `plan-${newId()}`;

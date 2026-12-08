@@ -41,6 +41,10 @@ export function recoveryPromptFor(input: RecoveryPromptInput): RecoveryPrompt {
   return { text: replay, replayed: true };
 }
 
+export function engineCompactedNotice(engine: string): string {
+  return `${engine} compacted this conversation to make room: earlier turns are now a summary in its context, and the full history stays in the chat.`;
+}
+
 export function rebuiltSessionNotice(engine: string): string {
   return `${engine} could not reopen this conversation's session, so it went on in a new one started from the chat; results of earlier tool calls did not carry over.`;
 }

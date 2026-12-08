@@ -35,8 +35,10 @@ describe("readSessionReport: usage_update", () => {
     // an ordinary dip stays above 60% of the peak
     readSessionReport(usage({ used: 100_000 }), undefined, state, live());
     expect(state).toEqual({ usagePeak: 120_000, usageLast: 100_000, usageCompacted: false });
-    readSessionReport(usage({ used: 45_000 }), undefined, state, live());
+    expect(readSessionReport(usage({ used: 45_000 }), undefined, state, live())).toEqual({ context: { contextTokens: 45_000 }, compacted: true });
     expect(state).toEqual({ usagePeak: 120_000, usageLast: 45_000, usageCompacted: true });
+    // the turn reports one compaction, however far the usage keeps falling
+    expect(readSessionReport(usage({ used: 20_000 }), undefined, state, live())).toEqual({ context: { contextTokens: 20_000 } });
   });
 
   it("says nothing about updates it does not read", () => {
@@ -92,8 +94,9 @@ describe("readSessionReport: session_info_update", () => {
 
   it("marks the turn compacted from the update's meta or the notification's", () => {
     const inside = turn();
-    expect(readSessionReport(info({ reason: "compression" }), undefined, inside, live())).toEqual({});
+    expect(readSessionReport(info({ reason: "compression" }), undefined, inside, live())).toEqual({ compacted: true });
     expect(inside.usageCompacted).toBe(true);
+    expect(readSessionReport(info({ reason: "compression" }), undefined, inside, live())).toEqual({});
     const beside = turn();
     readSessionReport(info(), meta({ reason: "compression" }), beside, live());
     expect(beside.usageCompacted).toBe(true);

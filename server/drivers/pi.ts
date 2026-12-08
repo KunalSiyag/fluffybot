@@ -44,6 +44,7 @@ import {
   mergeLocalInject,
 } from "./local-inject.ts";
 import { appendNative } from "./native.ts";
+import { engineCompactedNotice } from "../resume-recovery.ts";
 import { allowsTool, parseToolScope } from "../../shared/tool-scope.ts";
 import { buildMcpServers } from "./pi-mcp-servers.ts";
 
@@ -471,6 +472,7 @@ export const PiDriver: ProviderDriver<PiConfig> = {
       let completionOutcome: { ok: boolean; stopReason: string; usage?: { input: number; output: number } } | null = null;
       let endErrorMessage: string | undefined;
       let agentEndTimer: ReturnType<typeof setTimeout> | null = null;
+      const clearAgentEndTimer = () => { if (agentEndTimer) clearTimeout(agentEndTimer); agentEndTimer = null; };
       const images = readPiPromptImages(turn);
 
       // Before any credential-bearing temp file, so a model setup failure leaves nothing to clean up.
@@ -557,10 +559,7 @@ export const PiDriver: ProviderDriver<PiConfig> = {
           ...(usage ? { usage: { input: usage.input ?? 0, output: usage.output ?? 0 } } : {}),
         };
         settled = true;
-        if (agentEndTimer) {
-          clearTimeout(agentEndTimer);
-          agentEndTimer = null;
-        }
+        clearAgentEndTimer();
         for (const timer of askTimers) clearTimeout(timer);
         askTimers.clear();
         pending.clear();
@@ -744,21 +743,20 @@ export const PiDriver: ProviderDriver<PiConfig> = {
           case "compaction_end":
           case "auto_compaction_start":
           case "auto_compaction_end": {
-            if (agentEndTimer) clearTimeout(agentEndTimer);
-            agentEndTimer = null;
+            clearAgentEndTimer();
             // pi compaction (manual or automatic) can absorb the turn that carried the standing prompt.
             if (sessionReady && sessionFile) {
               compactionObserved = true;
               deletePromptSplitReceipt("pi", JSON.stringify([threadId, sessionFile]));
             }
+            if (evt.type.endsWith("_end") && evt.result) emit({ ...base(threadId, turnId), type: "runtime.notice", message: engineCompactedNotice("pi") });
             return;
           }
           case "turn_end":
           {
             // A killed child can still flush one buffered frame after the turn settled.
             if (settled) return;
-            if (agentEndTimer) clearTimeout(agentEndTimer);
-            agentEndTimer = null;
+            clearAgentEndTimer();
             const sr = evt.message?.stopReason;
             const usage = evt.usage ?? evt.message?.usage;
             if (usage) endUsage = { input: (endUsage?.input ?? 0) + (usage.input ?? 0), output: (endUsage?.output ?? 0) + (usage.output ?? 0) };
@@ -774,25 +772,20 @@ export const PiDriver: ProviderDriver<PiConfig> = {
           }
           case "turn_start":
           case "agent_start": {
-            if (agentEndTimer) clearTimeout(agentEndTimer);
-            agentEndTimer = null;
+            clearAgentEndTimer();
             return;
           }
           case "agent_end": {
             // Non-terminal agent_end: upstream pi sets willRetry: true before an automatic retry; the omp
             // fork sets isTerminal: false while maintenance or async delivery is scheduled.
-            if (agentEndTimer) clearTimeout(agentEndTimer);
-            agentEndTimer = null;
+            clearAgentEndTimer();
             if (evt.isTerminal === false || evt.willRetry === true) return;
             finishRun();
             return;
           }
           case "agent_settled": {
             // upstream pi's explicit fully-settled guarantee: no retry or queued continuation remains.
-            if (agentEndTimer) {
-              clearTimeout(agentEndTimer);
-              agentEndTimer = null;
-            }
+            clearAgentEndTimer();
             finishRun();
             return;
           }

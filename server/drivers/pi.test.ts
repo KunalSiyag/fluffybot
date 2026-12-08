@@ -7,6 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { ensureDirs, NATIVE_DIR } from "../config.ts";
 import type { ProviderInstance, RuntimeEvent } from "../contracts.ts";
+import { engineCompactedNotice } from "../resume-recovery.ts";
 import { recordEvents, type EventRecorder } from "../testing/events.ts";
 import { removeTempDir } from "../testing/cleanup.ts";
 import { encodeInjectId, localHost } from "./local-inject.ts";
@@ -538,6 +539,8 @@ describe("PiDriver turns (fake CLI)", () => {
     expect(first.message).toBe("Standing rules.\n\nMemory: likes quiet hours.\n\nfirst");
     const second = await send("second", first.cursor);
     expect(second.message).toBe("Standing rules.\n\nMemory: likes quiet hours.\n\nsecond");
+    const notices = recorder.events.filter((e) => e.type === "runtime.notice" && e.threadId === threadId) as Array<{ message: string }>;
+    expect(notices.map((notice) => notice.message)).toEqual([engineCompactedNotice("pi"), engineCompactedNotice("pi")]);
   });
 
   it("keeps pi alive through post-run compaction recovery and re-establishes the full prompt", async () => {

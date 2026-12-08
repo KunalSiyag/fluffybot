@@ -504,12 +504,15 @@ describe("ACP turns (fake CLI)", () => {
   };
 
   it("re-anchors the full prompt on the turn after the reported context collapses", async () => {
-    const { usage, send } = await usageThread("compaction");
+    const { threadId, usage, send } = await usageThread("compaction");
+    const notices = () => recorder.events.filter((event) => event.type === "runtime.notice" && event.threadId === threadId && /compacted this conversation/.test(event.message));
     expect(await send("turn 1")).toBe(FULL + "\n\nturn 1");
     usage(100000);
     expect(await send("turn 2")).toBe("turn 2");
+    expect(notices()).toHaveLength(0);
     usage(120000, 45000);
     expect(await send("turn 3")).toBe("turn 3");
+    expect(notices()).toHaveLength(1);
     usage();
     expect(await send("turn 4")).toBe(FULL + "\n\nturn 4");
     expect(await send("turn 5")).toBe("turn 5");

@@ -20,13 +20,16 @@ export interface SessionReport {
   context?: { contextTokens: number; contextWindow?: number };
   /** One finished tool step to show. */
   step?: { title: string; input?: string };
+  /** The engine compacted its context during this turn; set once per turn. */
+  compacted?: true;
 }
 
 /** Hermes sends `used` and `size` flat; opencode 1.18 sends `used` flat or under `usage`. */
 function readUsage(update: any, turn: UsageState): SessionReport {
   const used = update.used ?? update.usage?.used;
   if (typeof used !== "number" || !(used > 0)) return {};
-  if (turn.usagePeak !== null && used < turn.usagePeak * ACP_COMPACTION_COLLAPSE_RATIO) turn.usageCompacted = true;
+  const compacted = !turn.usageCompacted && turn.usagePeak !== null && used < turn.usagePeak * ACP_COMPACTION_COLLAPSE_RATIO;
+  if (compacted) turn.usageCompacted = true;
   if (turn.usagePeak === null || used > turn.usagePeak) turn.usagePeak = used;
   turn.usageLast = used;
   if (!Number.isFinite(used)) return {};
@@ -36,6 +39,7 @@ function readUsage(update: any, turn: UsageState): SessionReport {
       contextTokens: used,
       ...(typeof size === "number" && Number.isFinite(size) && size > 0 ? { contextWindow: size } : {}),
     },
+    ...(compacted ? { compacted: true as const } : {}),
   };
 }
 
@@ -114,8 +118,9 @@ export function readSessionReport(
       const marker = hermesCompaction(update._meta, reported.compressionDepth) ?? hermesCompaction(meta, reported.compressionDepth);
       if (!marker) return {};
       reported.compressionDepth = marker.depth;
-      if (marker.compacted) turn.usageCompacted = true;
-      return {};
+      if (!marker.compacted || turn.usageCompacted) return {};
+      turn.usageCompacted = true;
+      return { compacted: true };
     }
     case "plan": {
       // ACP sends the whole list on every update; a line that reads the same is not shown again.
