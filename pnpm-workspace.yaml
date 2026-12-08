@@ -23,7 +23,7 @@ onlyBuiltDependencies:
 # ajv an older fast-uri, discord.js an undici 6 without the TLS and DoS fixes, and the docs site's fumadocs-mdx an older
 # vite 7 and source-map-js. Force the patched releases.
 overrides:
-  dompurify: 3.4.17
+  dompurify: 3.5.1
   fast-uri: 3.1.9
   "undici@>=6.0.0 <7.0.0": 6.29.1
   "vite@>=7.0.0 <7.3.7": 7.3.7
