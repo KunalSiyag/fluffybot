@@ -27,6 +27,7 @@ import { parseJson, schemaIssue, type JsonObject, type JsonValue } from "./schem
 import { deciderConfigSchema, type DeciderConfig } from "./decider/config.ts";
 import { browserEngineConfigSchema, isValidCdpTarget, type BrowserEngineConfig } from "./browser/config.ts";
 import { roomContextSettings } from "./room-context-settings.ts";
+import { DEFAULT_THREAD_EVENT_LOG_BYTES, MAX_THREAD_EVENT_LOG_BYTES, MIN_THREAD_EVENT_LOG_BYTES } from "./thread-log-rotation.ts";
 import { MAX_LOCAL_VM_IDLE_TIMEOUT_MINUTES, MAX_LOCAL_VM_MAX_INSTANCES, MIN_LOCAL_VM_IDLE_TIMEOUT_MINUTES, MIN_LOCAL_VM_MAX_INSTANCES } from "./local-vm-settings.ts";
 export * from "./local-vm-settings.ts";
 
@@ -48,8 +49,6 @@ export const MAX_MCP_CALL_TIMEOUT_MINUTES = 60;
 export const DEFAULT_MAX_CONCURRENT_BOT_THREADS = 3;
 export const MAX_CONCURRENT_BOT_THREADS = 16;
 /** The floor keeps a log tail large enough for the event inspector's recent-line window. */
-export const MIN_THREAD_EVENT_LOG_BYTES = 256 * 1024;
-export const MAX_THREAD_EVENT_LOG_BYTES = 4 * 1024 * 1024 * 1024;
 
 export function isValidSshAlias(value: unknown): value is string {
   return typeof value === "string" && SSH_ALIAS.test(value);
@@ -303,8 +302,8 @@ const cacheKeepWarmSchema = z.object({
 }).strict();
 const threadsConfigSchema = z.object({
   maxConcurrentPerBot: z.number().int().min(1).max(MAX_CONCURRENT_BOT_THREADS),
-  /** Byte cap for each thread's events/ and native/ log; absent means unbounded. */
-  eventLogMaxBytes: z.number().int().min(MIN_THREAD_EVENT_LOG_BYTES).max(MAX_THREAD_EVENT_LOG_BYTES).optional(),
+  /** Byte cap for each thread's events/ and native/ log; absent means 50 MiB, 0 means unbounded. */
+  eventLogMaxBytes: z.union([z.literal(0), z.number().int().min(MIN_THREAD_EVENT_LOG_BYTES).max(MAX_THREAD_EVENT_LOG_BYTES)]).optional(),
   /** Days a closed or archived thread's event logs survive; absent keeps them forever. */
   eventLogRetentionDays: z.number().int().min(1).max(3650).optional(),
 }).strict();
@@ -645,8 +644,8 @@ export function maxConcurrentBotThreads(cfg: { threads?: { maxConcurrentPerBot?:
 }
 
 export function threadEventLogMaxBytes(cfg: AppConfig): number | null {
-  const cap = cfg.threads?.eventLogMaxBytes;
-  return typeof cap === "number" && Number.isFinite(cap) && cap > 0 ? cap : null;
+  const cap = cfg.threads?.eventLogMaxBytes ?? DEFAULT_THREAD_EVENT_LOG_BYTES;
+  return Number.isFinite(cap) && cap > 0 ? cap : null;
 }
 
 export function threadEventLogRetentionDays(cfg: AppConfig): number | null {

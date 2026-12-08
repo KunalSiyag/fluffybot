@@ -20,7 +20,7 @@ describe("ThreadCleanupSettings", () => {
     expect(parseCapMib("0.3")).toBeNull();
   });
 
-  it("keeps both knobs off by default and disables their number entry", () => {
+  it("keeps both knobs off until the server reports a value and disables their number entry", () => {
     fixture.threads = undefined;
     const markup = renderToStaticMarkup(createElement(ThreadCleanupSettings));
     expect(markup).not.toContain('thread-log-retention-enabled" type="checkbox" class="size-4 accent-accent" checked');

@@ -1,5 +1,9 @@
-// Opt-in size cap for per-thread NDJSON logs: keep the newest half, cut on a line boundary, same filename.
+// Size cap for per-thread NDJSON logs: keep the newest half, cut on a line boundary, same filename.
 import { closeSync, fstatSync, openSync, readSync, renameSync, rmSync, statSync, writeSync } from "node:fs";
+
+export const MIN_THREAD_EVENT_LOG_BYTES = 256 * 1024;
+export const MAX_THREAD_EVENT_LOG_BYTES = 4 * 1024 * 1024 * 1024;
+export const DEFAULT_THREAD_EVENT_LOG_BYTES = 50 * 1024 * 1024;
 
 let capProvider: () => number | null = () => null;
 

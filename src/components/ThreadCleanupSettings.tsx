@@ -96,7 +96,7 @@ export function ThreadCleanupSettings() {
       setCapDraft(null);
       setError("");
       setErrorKnob(null);
-      void save({ eventLogMaxBytes: null }, "cap");
+      void save({ eventLogMaxBytes: 0 }, "cap");
       return;
     }
     const bytes = parseCapMib(capValue);
