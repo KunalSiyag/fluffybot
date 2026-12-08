@@ -14,7 +14,7 @@ import { fileURLToPath } from "node:url";
 import { adoptLegacyEnv } from "../shared/brand.ts";
 import { EXPO_USERNAME_PATTERN, FLUFFYBOT_RELEASE, handoverCandidates, type HandoverVerdict, releaseNumber } from "../shared/gmi-fluffybot.ts";
 import { createHandover, type Handover, HANDOVER_PORT, handoverOrigin } from "./fluffybot-handover.ts";
-import { HOME_BACKUP_FILES, homeBackupFromEnv } from "./fluffybot-home-backup.ts";
+import { HOME_BACKUP_FILES, type HomeBackup, homeBackupFromEnv } from "./fluffybot-home-backup.ts";
 import { createGmiAuth, gmiAuthConfigFromEnv, gmiKeyHash, readKnownGmiKeys } from "./gmi-auth.ts";
 import { clearRecordsFromOtherMachines } from "./data-dir-lease.ts";
 import { adoptLegacyHome, STATE_DIR_NAME } from "./fluffybot-legacy-home.ts";
@@ -57,6 +57,8 @@ export function readSavedGmiKey(path: string): string {
 const ADAPTER_PORT = "8790";
 /** Longer than the server's own shutdown (server/graceful-shutdown.ts: 6s of cleanup, then a 1s store flush). */
 const STOP_DEADLINE_MS = 12_000;
+/** Inside the 20s stop grace compose.fluffybot.yml gives: the server's shutdown, then the last home backup. */
+const STOP_WITH_BACKUP_DEADLINE_MS = 18_000;
 
 /** What every child keeps from the container: how to run, never a credential. */
 const RUNTIME = /^(PATH|HOME|USER|LANG|LC_[A-Z]+|TZ|TMPDIR|NODE_[A-Z_]+|DO_NOT_TRACK|SSL_CERT_(FILE|DIR)|HTTPS?_PROXY|NO_PROXY|https?_proxy|no_proxy)$/;
@@ -256,6 +258,33 @@ export async function logPairingCode(port: string, log: (line: string) => void):
   }
 }
 
+/** What a stop signal runs: the writers stop, then the home they left is backed up while everything else stops. */
+export async function stopAll(stopWriters: () => Promise<void>, others: Array<{ stop(): Promise<void> }>, homeBackup: Pick<HomeBackup, "finalBackup"> | null): Promise<void> {
+  await Promise.all([homeBackup ? homeBackup.finalBackup(stopWriters) : stopWriters(), ...others.map((other) => other.stop())]);
+}
+
+/**
+ * A restored home knows only the bots its backup had, so a cloud computer made later for a newer bot belongs to none of
+ * them, and GMI bills it until it is deleted. The server lists such computers as left behind.
+ */
+export async function reportUnlinkedComputers(port: string, log: (line: string) => void, fetcher: typeof fetch = fetch): Promise<void> {
+  const cannot = (why: string) => log(`home backup: could not check for cloud computers that belong to no bot: ${why}`);
+  try {
+    const res = await fetcher(`http://127.0.0.1:${port}/api/computers/boxes`, { signal: AbortSignal.timeout(30_000) });
+    if (!res.ok) return cannot(`the server answered ${res.status}`);
+    const body = (await res.json()) as { configured?: boolean; available?: boolean; problem?: string | null; instances?: Array<{ boxId?: string; name?: string; orphaned?: boolean }> };
+    if (body.configured === false) return;
+    if (!body.available || !Array.isArray(body.instances)) return cannot(body.problem || "the server could not list them");
+    const unlinked = body.instances.filter((instance) => instance.orphaned);
+    if (!unlinked.length) return;
+    const one = unlinked.length === 1;
+    log(`home backup: ${unlinked.length} cloud computer${one ? " belongs" : "s belong"} to no bot (made after the restored backup, or left by a deleted bot) and still bill${one ? "s" : ""}: `
+      + `${unlinked.map((instance) => `${instance.name} (${instance.boxId})`).join(", ")}; delete ${one ? "it" : "them"} under Settings, Cloud desktops`);
+  } catch (error) {
+    cannot(error instanceof Error ? error.message : String(error));
+  }
+}
+
 async function waitForServer(port: string, budgetMs = 180_000): Promise<boolean> {
   const deadline = Date.now() + budgetMs;
   while (Date.now() < deadline) {
@@ -395,10 +424,11 @@ async function main() {
   const homeBackup = homeBackupFromEnv(env, {
     root: home, stateDir, key: () => containerGmiKey(env, keyFile), knownKeys: () => readKnownGmiKeys(knownGmiKeysFile(stateDir)), log,
   });
+  let restoredFromBackup = false;
   const stop = () => {
-    setTimeout(() => process.exit(0), STOP_DEADLINE_MS).unref();
+    setTimeout(() => process.exit(0), homeBackup ? STOP_WITH_BACKUP_DEADLINE_MS : STOP_DEADLINE_MS).unref();
     handover?.close();
-    void Promise.all([...writers, ...(edgeChild ? [edgeChild] : [])].map((child) => child.stop())).then(() => process.exit(0));
+    void stopAll(stopWriters, edgeChild ? [edgeChild] : [], homeBackup).then(() => process.exit(0));
   };
 
   /** Everything that writes under the home: the adapter, the server, and the bridge once the server answers. */
@@ -430,6 +460,10 @@ async function main() {
       if (mine !== generation) return;
       await ensureBot(port, plan.serverEnv, join(stateDir, "bot-provisioned"), log);
       await logPairingCode(port, log);
+      if (restoredFromBackup && plan.adapter) {
+        restoredFromBackup = false;
+        await reportUnlinkedComputers(port, log);
+      }
       if (mine !== generation || !plan.bridge) return;
       const { tokenFile, env: bridgeEnv } = plan.bridge;
       const startBridge = node("discord-bridge/main.js", bridgeEnv);
@@ -466,7 +500,7 @@ async function main() {
     log(`handover: off (${error instanceof Error ? error.message : String(error)})`);
   }
   if (!handover) {
-    await homeBackup?.restoreIfEmpty();
+    restoredFromBackup = (await homeBackup?.restoreIfEmpty()) === "restored";
     return startWriters();
   }
   await new Promise<void>((resolve, reject) => {
@@ -481,6 +515,7 @@ async function main() {
   }
   const from = await homeToAdopt(env, stateDir, handover, log);
   if ((!from || (await handover.adopt(from)) !== "adopted") && (await homeBackup?.restoreIfEmpty()) === "restored") {
+    restoredFromBackup = true;
     try {
       const { backupAt } = JSON.parse(readFileSync(join(stateDir, HOME_BACKUP_FILES.state), "utf8")) as { backupAt?: unknown };
       if (typeof backupAt === "string") handover.noteRestored(backupAt);

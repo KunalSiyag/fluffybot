@@ -7,6 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { AgentboxV2Client } from "./agentbox/client-v2.ts";
 import { createFakeAgentboxV2, FAKE_V2_BASE, type FakeAgentboxV2 } from "./agentbox/fake-agentbox-v2.ts";
 import { createHomeBackup, HOME_BACKUP_FILES, homeFingerprint, loginChangedAt, packHome, unpackHome } from "./fluffybot-home-backup.ts";
+import { SessionRegistry } from "./sessions.ts";
 
 const KEY = "gmi-test-key-0123456789";
 // A home is packed with GNU tar inside FluffyBot's Linux container; the tar Windows ships is bsdtar, which has no --warning options.
@@ -26,6 +27,7 @@ function home(): { root: string; stateDir: string; db: DatabaseSync } {
   const stateDir = join(data, "fluffybot");
   mkdirSync(stateDir, { recursive: true });
   writeFileSync(join(data, "config.json"), JSON.stringify({ composio: { key: "connected" } }));
+  writeFileSync(join(data, "bots.json"), "[]");
   mkdirSync(join(root, ".claude"), { recursive: true });
   writeFileSync(join(root, ".claude", "credentials.json"), "signed-in");
   mkdirSync(join(root, ".cache", "big"), { recursive: true });
@@ -83,8 +85,8 @@ describe.skipIf(NO_GNU_TAR)("home backups in the person's GMI account", () => {
   let fake: FakeAgentboxV2;
   let clock: number;
   let unreachable = false;
-  const service = (root: string, stateDir: string, extra: { restoreForMs?: number; key?: string; knownKeys?: string[]; register?: boolean; checkEveryMs?: number } = {}) => createHomeBackup({
-    root, stateDir, key: () => extra.key ?? KEY, knownKeys: () => extra.knownKeys ?? [], template: "fluffybot-desktop", log: () => undefined,
+  const service = (root: string, stateDir: string, extra: { restoreForMs?: number; key?: string; knownKeys?: string[]; register?: boolean; checkEveryMs?: number; logs?: string[] } = {}) => createHomeBackup({
+    root, stateDir, key: () => extra.key ?? KEY, knownKeys: () => extra.knownKeys ?? [], template: "fluffybot-desktop", log: (line) => { extra.logs?.push(line); },
     ...(extra.register ? { templateSpec: { name: "fluffybot-desktop", image: "docker.io/example/fluffybot-sandbox:1", idc: "us-central-iowa16", product: "gmi.sandbox.medium" } } : {}),
     ...(extra.checkEveryMs ? { checkEveryMs: extra.checkEveryMs } : {}),
     client: (apiKey) => {
@@ -220,7 +222,7 @@ describe.skipIf(NO_GNU_TAR)("home backups in the person's GMI account", () => {
     source.db.close();
   });
 
-  it("saves a renewed engine login at the next check instead of waiting out the five minutes", async () => {
+  it("saves a renewed engine login at the next check instead of waiting out the interval", async () => {
     const source = home();
     const backup = service(source.root, source.stateDir, { checkEveryMs: 5 });
     await backup.backupNow();
@@ -241,6 +243,103 @@ describe.skipIf(NO_GNU_TAR)("home backups in the person's GMI account", () => {
       await backup.stop();
       await backup.settled();
     }
+    source.db.close();
+  });
+
+  it("brings back email and portal sessions from a backup taken while the server runs, and a real crash still drops them", async () => {
+    const source = home();
+    const file = join(source.root, ".fluffybot", "sessions.json");
+    const options = { file, now: () => clock, emailScopes: () => ["client" as const], portalMembership: true };
+    const running = new SessionRegistry(options);
+    const { credential } = running.openPairing({ label: "phone" });
+    const phone = running.exchange({ code: credential, label: "phone", source: "10.0.0.2" });
+    if (!phone.ok) throw new Error(phone.error);
+    const email = running.issue({ label: "browser", email: "person@example.test", scopes: ["client"] });
+    const portal = running.issuePortal({ email: "person@example.test", grant: "g".repeat(43), scopes: ["client"] });
+    expect(existsSync(`${file}.open`)).toBe(true);
+    await service(source.root, source.stateDir).backupNow();
+    source.db.close();
+
+    const empty = temp("empty");
+    const logs: string[] = [];
+    clock += 4 * 60_000;
+    expect(await service(empty, join(empty, ".fluffybot", "fluffybot"), { logs }).restoreIfEmpty()).toBe("restored");
+    const restoredFile = join(empty, ".fluffybot", "sessions.json");
+    const restored = new SessionRegistry({ ...options, file: restoredFile });
+    expect(restored.authenticate(email.token)?.id).toBe(email.session.id);
+    expect(restored.authenticate(portal.token)?.id).toBe(portal.session.id);
+    expect(restored.authenticate(phone.token)?.id).toBe(phone.session.id);
+    expect(logs.join("\n")).toMatch(/^home backup: restored the backup from 2026-11-18T10:00:\d\d\.\d{3}Z, 4 min old; sessions: 3 kept, 0 dropped; missing: none$/m);
+
+    const afterCrash = new SessionRegistry({ ...options, file: restoredFile });
+    expect(afterCrash.authenticate(email.token)).toBeNull();
+    expect(afterCrash.authenticate(phone.token)?.id).toBe(phone.session.id);
+    afterCrash.close();
+  });
+
+  it("saves a change once the home has been still for half a minute, not at the next fixed check", async () => {
+    const source = home();
+    const backup = service(source.root, source.stateDir, { checkEveryMs: 5 });
+    await backup.backupNow();
+    clock += 5 * 60_000;
+    source.db.exec("INSERT INTO messages VALUES ('said a minute before the restart')");
+    const changedAt = clock;
+    backup.start();
+    try {
+      for (let step = 0; step < 200 && backupSnapshots().length < 2; step += 1) {
+        await new Promise((resolve) => setTimeout(resolve, 10));
+        clock += 1_000;
+      }
+      expect(backupSnapshots()).toHaveLength(2);
+      expect(clock - changedAt).toBeLessThan(60_000);
+    } finally {
+      await backup.stop();
+      await backup.settled();
+    }
+    source.db.close();
+
+    const empty = temp("empty");
+    expect(await service(empty, join(empty, ".fluffybot", "fluffybot")).restoreIfEmpty()).toBe("restored");
+    const db = new DatabaseSync(join(empty, ".fluffybot", "messages.db"));
+    expect(db.prepare("SELECT text FROM messages").all()).toContainEqual({ text: "said a minute before the restart" });
+    db.close();
+  });
+
+  it("on a stop, takes one last backup of what the writers saved on their way out", async () => {
+    const source = home();
+    const file = join(source.root, ".fluffybot", "sessions.json");
+    const registry = new SessionRegistry({ file, now: () => clock, emailScopes: () => ["client"] });
+    const backup = service(source.root, source.stateDir, { checkEveryMs: 60_000 });
+    await backup.backupNow();
+    backup.start();
+    const email = registry.issue({ label: "browser", email: "person@example.test", scopes: ["client"] });
+    clock += 10_000;
+    expect(await backup.finalBackup(async () => {
+      registry.close();
+      source.db.exec("INSERT INTO messages VALUES ('written while stopping')");
+      source.db.close();
+    })).toBe("saved");
+    expect(backupSnapshots()).toHaveLength(2);
+    expect(liveSandboxes()).toEqual([]);
+
+    const empty = temp("empty");
+    expect(await service(empty, join(empty, ".fluffybot", "fluffybot")).restoreIfEmpty()).toBe("restored");
+    const db = new DatabaseSync(join(empty, ".fluffybot", "messages.db"));
+    expect(db.prepare("SELECT text FROM messages").all()).toContainEqual({ text: "written while stopping" });
+    db.close();
+    const restored = new SessionRegistry({ file: join(empty, ".fluffybot", "sessions.json"), now: () => clock, emailScopes: () => ["client"] });
+    expect(restored.authenticate(email.token)?.id).toBe(email.session.id);
+    restored.close();
+  });
+
+  it("takes no last backup of a home that has moved away or was never started", async () => {
+    const source = home();
+    const backup = service(source.root, source.stateDir);
+    let stopped = 0;
+    expect(await backup.finalBackup(async () => { stopped += 1; })).toBe("off");
+    expect(stopped).toBe(1);
+    expect(backupSnapshots()).toEqual([]);
+    expect(liveSandboxes()).toEqual([]);
     source.db.close();
   });
 

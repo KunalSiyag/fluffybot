@@ -13,7 +13,7 @@ services:
       target: fluffybot
     image: ${FLUFFYBOT_IMAGE:-${DOTBOX_IMAGE:-fluffybot:local}}
     restart: unless-stopped
-    # The launcher waits up to 12s for the server to save its state (server/fluffybot-launcher.ts).
+    # The launcher waits up to 12s for the server to save its state, 18s when it also takes a last home backup (server/fluffybot-launcher.ts).
     stop_grace_period: 20s
     volumes:
       - data:/data

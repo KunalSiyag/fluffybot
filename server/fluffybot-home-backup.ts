@@ -17,6 +17,7 @@ import { AgentboxError, type AgentboxAgent } from "./agentbox/client.ts";
 import { AgentboxV2Client, type TemplateSpec, templateSpecFromEnv } from "./agentbox/client-v2.ts";
 import { ENGINE_FOLDERS } from "./engine-homes/layout.ts";
 import { adoptLegacyLayout } from "./fluffybot-legacy-home.ts";
+import { sessionsOpenMarker } from "./sessions.ts";
 import {
   HOME_BACKUP_KEY_INFO, HOME_BACKUP_MAGIC, HOME_BACKUP_PARTS_DIR, HOME_BACKUP_WRAP_INFO, LEGACY_HOME_BACKUP_ROLES, LEGACY_SANDBOX_TEMPLATES,
 } from "../shared/legacy-names.ts";
@@ -36,6 +37,18 @@ const STATE_FILE = "home-backup.json";
 const PINNED_FILE = "home-backup-pinned.json";
 const SECRET_FILE = "home-backup-secret";
 const STAGING = ".fluffybot-backup-incoming";
+const SESSIONS_FILE = "sessions.json";
+/**
+ * Security: the session registry's open marker makes its next start drop account sessions, in case a revocation never
+ * reached sessions.json. A backup copies sessions.json as it is on disk and a restore trusts that copy as a clean stop
+ * would, so the marker is never packed or restored; on this disk it still guards a real crash. Open risk: a revocation
+ * whose write failed (a full or failing disk) while a backup still succeeded comes back on restore, for as long as the
+ * account's sign-in lists allow that session again.
+ */
+const SESSIONS_MARKER = sessionsOpenMarker(SESSIONS_FILE);
+/** What every home the server has run on holds; a restore without one of them says so. */
+const CORE_FILES = ["bots.json", "messages.db"];
+const SWEEP_EVERY_MS = 10 * 60_000;
 
 /** Folders that are made again on their own; leaving them out keeps a backup small. */
 const SKIPPED_DIRS = new Set(["node_modules", ".cache", ".npm", "Cache", "Code Cache", "GPUCache", "ShaderCache", "GrShaderCache", ".fluffybot-handover-incoming", STAGING]);
@@ -66,8 +79,12 @@ export interface HomeBackupOptions {
   log: (line: string) => void;
   now?: () => number;
   sleep?: (ms: number) => Promise<void>;
-  /** How often to look for changes; a backup is made at most every minIntervalMs. */
+  /**
+   * How often to look for changes. A change is backed up once the home has been still for quietMs, or once it has kept
+   * changing for minIntervalMs; backups start at least minIntervalMs apart unless an engine renewed its login.
+   */
   checkEveryMs?: number;
+  quietMs?: number;
   minIntervalMs?: number;
   /** How long a FluffyBot that boots empty keeps trying to restore before it starts without its home. */
   restoreForMs?: number;
@@ -199,7 +216,7 @@ export async function packHome(root: string, secret: string, out: string, work: 
     }
   }
   const excludeFile = join(work, "exclude");
-  writeFileSync(excludeFile, [...[...SKIPPED_DIRS].map((name) => `*/${name}`), "*.sock", ...excluded.map((rel) => `./${rel}`)].join("\n"));
+  writeFileSync(excludeFile, [...[...SKIPPED_DIRS].map((name) => `*/${name}`), "*.sock", `*/${SESSIONS_MARKER}`, ...excluded.map((rel) => `./${rel}`)].join("\n"));
   const tarFile = join(work, "home.tar");
   // GNU tar exits 1 when a file changed while it was read; that file is in the archive as it was a moment later.
   await run("tar", ["-C", root, "-cf", tarFile, "--warning=no-file-changed", "--warning=no-file-removed", "--warning=no-file-ignored",
@@ -297,6 +314,16 @@ function backupOf(snapshot: { id: string; status: string; idc: string | null; me
   return { id: snapshot.id, at: snapshot.metadata.at || snapshot.createdAt, parts, sha256: snapshot.metadata.sha256!, idc: snapshot.idc, status: snapshot.status, wraps };
 }
 
+/** The one line a restore logs, to measure how much of the home came back. */
+export function restoreSummary(dataDir: string, backupAt: string, at: number): string {
+  const sessions = readJson<{ sessions?: Array<{ expiresAt?: unknown }> }>(join(dataDir, SESSIONS_FILE))?.sessions ?? [];
+  const kept = sessions.filter((session) => typeof session.expiresAt === "number" && session.expiresAt > at).length;
+  const minutes = Math.floor((at - Date.parse(backupAt)) / 60_000);
+  const age = Number.isFinite(minutes) ? `${Math.max(0, minutes)} min old` : "of unknown age";
+  const missing = CORE_FILES.filter((name) => !existsSync(join(dataDir, name)));
+  return `home backup: restored the backup from ${backupAt}, ${age}; sessions: ${kept} kept, ${sessions.length - kept} dropped; missing: ${missing.join(", ") || "none"}`;
+}
+
 /** When an engine's sign-in file under `root` last changed, or 0. */
 export function loginChangedAt(root: string): number {
   let latest = 0;
@@ -316,7 +343,8 @@ export function createHomeBackup(options: HomeBackupOptions) {
   const { root, stateDir, log } = options;
   const now = options.now ?? Date.now;
   const sleep = options.sleep ?? ((ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms)));
-  const checkEveryMs = options.checkEveryMs ?? 2 * 60_000;
+  const checkEveryMs = options.checkEveryMs ?? 30_000;
+  const quietMs = options.quietMs ?? 30_000;
   const minIntervalMs = options.minIntervalMs ?? 5 * 60_000;
   const restoreForMs = options.restoreForMs ?? 10 * 60_000;
   const stateFile = join(stateDir, STATE_FILE);
@@ -346,6 +374,9 @@ export function createHomeBackup(options: HomeBackupOptions) {
   let timer: NodeJS.Timeout | null = null;
   let running: Promise<void> | null = null;
   let generation = 0;
+  let unsaved: { fingerprint: string; since: number; changedAt: number } | null = null;
+  let sweptAt = -Infinity;
+  let failedAt = -Infinity;
 
   const client = () => {
     const key = options.key().trim();
@@ -440,10 +471,23 @@ export function createHomeBackup(options: HomeBackupOptions) {
     }
   }
 
-  async function backupNow(): Promise<"saved" | "unchanged"> {
+  /** `prelaunched`: a backup sandbox already starting, launched with `api`; this backup uses it or deletes it. */
+  async function backupNow(prelaunched?: { api: BackupClient; sandbox: Promise<string> }): Promise<"saved" | "unchanged"> {
+    let sandboxId: string | null = null;
+    try {
+      return await packAndSave(prelaunched, (id) => { sandboxId = id; });
+    } finally {
+      if (prelaunched && !sandboxId) {
+        const unused = await prelaunched.sandbox.catch(() => null);
+        if (unused) await discard(prelaunched.api, unused);
+      }
+    }
+  }
+
+  async function packAndSave(prelaunched: { api: BackupClient; sandbox: Promise<string> } | undefined, claim: (sandboxId: string) => void): Promise<"saved" | "unchanged"> {
     const fingerprint = homeFingerprint(root, ignore);
     if (readJson<{ fingerprint?: string }>(stateFile)?.fingerprint === fingerprint) return "unchanged";
-    const { api } = client();
+    const api = prelaunched?.api ?? client().api;
     const work = mkdtempSync(join(tmpdir(), "fluffybot-backup-"));
     let sandboxId: string | null = null;
     try {
@@ -452,7 +496,8 @@ export function createHomeBackup(options: HomeBackupOptions) {
       const { bytes, sha256 } = await packHome(root, secret, packed, work);
       const wraps = Object.fromEntries(gmiKeys().map((gmiKey, index) => [`k${index}`, wrapSecret(secret, gmiKey)]));
       const parts = Math.max(1, Math.ceil(bytes / BACKUP_PART_BYTES));
-      sandboxId = await launch(api, null);
+      sandboxId = await (prelaunched?.sandbox ?? launch(api, null));
+      claim(sandboxId);
       await waitRunning(api, sandboxId);
       const made = await api.execute(sandboxId, `mkdir -p ${SANDBOX_DIR} && chmod 700 ${SANDBOX_DIR}`);
       if (made.accepted || made.execution.exit_code !== 0) throw new Error("could not prepare the backup sandbox");
@@ -517,6 +562,7 @@ export function createHomeBackup(options: HomeBackupOptions) {
       await new Promise<void>((resolve, reject) => sink.end((error?: Error | null) => (error ? reject(error) : resolve())));
       if ((await fileSha256(packed)) !== backup.sha256) throw new Error("the backup arrived damaged");
       await unpackHome(packed, root, secret, stateDir);
+      rmSync(join(dirname(stateDir), SESSIONS_MARKER), { force: true });
       mkdirSync(stateDir, { recursive: true, mode: 0o700 });
       writeFileSync(stateFile, `${JSON.stringify({ restoredFrom: backup.id, backupAt: backup.at, at: new Date(now()).toISOString() })}\n`, { mode: 0o600 });
     } finally {
@@ -542,7 +588,7 @@ export function createHomeBackup(options: HomeBackupOptions) {
         newest = ready[0]!;
         log(`home backup: this FluffyBot started empty; restoring the backup from ${newest.at}`);
         await restoreFrom(api, newest);
-        log("home backup: restored");
+        log(restoreSummary(dirname(stateDir), newest.at, now()));
         return "restored";
       } catch (error) {
         lastError = message(error);
@@ -559,19 +605,50 @@ export function createHomeBackup(options: HomeBackupOptions) {
     return "failed";
   }
 
-  function tick(mine: number): void {
-    if (mine !== generation || running) return;
-    const last = readJson<{ at?: string }>(stateFile)?.at;
+  function due(change: { since: number; changedAt: number }): boolean {
+    const saved = Date.parse(readJson<{ at?: string }>(stateFile)?.at ?? "");
+    const last = Math.max(Number.isNaN(saved) ? -Infinity : saved, failedAt);
+    if (last === -Infinity) return true;
     // An engine renews its login by replacing the old one, so a backup older than the renewal restores a dead login.
-    if (last && now() - Date.parse(last) < minIntervalMs && loginChangedAt(root) <= Date.parse(last)) return;
-    running = backupNow()
-      .then(async (outcome) => {
-        if (outcome === "saved") return;
-        const { api } = client();
-        await sweepSandboxes(api, null);
-      })
+    if (loginChangedAt(root) > last) return true;
+    if (now() - last < minIntervalMs) return false;
+    return now() - change.changedAt >= quietMs || now() - change.since >= minIntervalMs;
+  }
+
+  function track(work: () => Promise<unknown>): void {
+    running = Promise.resolve()
+      .then(work)
+      .then(() => undefined)
       .catch((error: unknown) => log(`home backup: ${message(error)}`))
       .finally(() => { running = null; });
+  }
+
+  function tick(mine: number): void {
+    if (mine !== generation || running) return;
+    const fingerprint = homeFingerprint(root, ignore);
+    if (readJson<{ fingerprint?: string }>(stateFile)?.fingerprint === fingerprint) {
+      unsaved = null;
+      if (now() - sweptAt < SWEEP_EVERY_MS) return;
+      sweptAt = now();
+      return track(() => sweepSandboxes(client().api, null));
+    }
+    if (unsaved?.fingerprint !== fingerprint) unsaved = { fingerprint, since: unsaved?.since ?? now(), changedAt: now() };
+    if (!due(unsaved)) return;
+    unsaved = null;
+    track(() => backupNow().catch((error: unknown) => {
+      failedAt = now();
+      throw error;
+    }));
+  }
+
+  /** Stops the checks; says whether they were running. */
+  function halt(): boolean {
+    const active = timer !== null;
+    generation += 1;
+    if (timer) clearInterval(timer);
+    timer = null;
+    unsaved = null;
+    return active;
   }
 
   return {
@@ -585,9 +662,34 @@ export function createHomeBackup(options: HomeBackupOptions) {
       timer.unref();
     },
     async stop(): Promise<void> {
-      generation += 1;
-      if (timer) clearInterval(timer);
-      timer = null;
+      halt();
+    },
+    /**
+     * For a FluffyBot that is stopping: stops the writers and, while they save, starts a backup sandbox, then backs up
+     * the home they left. Off when backups are not running, as on a home handed over to a newer FluffyBot.
+     */
+    async finalBackup(stopWriters: () => Promise<void>): Promise<"saved" | "unchanged" | "failed" | "off"> {
+      if (!halt()) {
+        await stopWriters();
+        return "off";
+      }
+      let prelaunched: { api: BackupClient; sandbox: Promise<string> } | undefined;
+      try {
+        const { api } = client();
+        const sandbox = launch(api, null);
+        sandbox.catch(() => undefined);
+        prelaunched = { api, sandbox };
+      } catch {
+        // backupNow below fails the same way and says why
+      }
+      await stopWriters();
+      await running;
+      try {
+        return await backupNow(prelaunched);
+      } catch (error) {
+        log(`home backup: the last backup before stopping failed: ${message(error)}`);
+        return "failed";
+      }
     },
     /** Finishes a backup that is under way. */
     settled(): Promise<void> {

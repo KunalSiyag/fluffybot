@@ -1,15 +1,20 @@
 import { spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { createServer } from "node:http";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import { describe, expect, it } from "vitest";
 
 import { adoptLegacyEnv } from "../shared/brand.ts";
+import { AgentboxV2Client } from "./agentbox/client-v2.ts";
+import { createFakeAgentboxV2, FAKE_V2_BASE } from "./agentbox/fake-agentbox-v2.ts";
 import { acquireDataDirLease } from "./data-dir-lease.ts";
-import { clearEarlierContainers, ensureBot, holdHome, homeToAdopt, launchPlan, logPairingCode, readOrCreateSecret, supervise } from "./fluffybot-launcher.ts";
+import { createHomeBackup } from "./fluffybot-home-backup.ts";
+import {
+  clearEarlierContainers, ensureBot, holdHome, homeToAdopt, launchPlan, logPairingCode, readOrCreateSecret, reportUnlinkedComputers, stopAll, supervise,
+} from "./fluffybot-launcher.ts";
 import { gmiKeyHash } from "./gmi-auth.ts";
 
 const base = { OPENAI_COMPAT_URL: "https://api.gmi-serving.com/v1", OPENAI_COMPAT_API_KEY: "gmi-inference" };
@@ -436,6 +441,86 @@ describe("leases an earlier container left", () => {
     expect(lines).toEqual([
       "the data volume is not locked (another process holds it), so a lease an earlier container left stays",
       "the data volume is not locked (ENOENT: /data), so a lease an earlier container left stays",
+    ]);
+  });
+});
+
+// A home is packed with GNU tar; the tar Windows ships is bsdtar.
+describe.skipIf(process.platform === "win32")("a stop signal", () => {
+  it("stops the writers, then backs up what they saved on the way out, before the launcher exits", async () => {
+    const KEY = "gmi-test-key-0123456789";
+    const root = mkdtempSync(join(tmpdir(), "fluffybot-stop-"));
+    try {
+      const stateDir = join(root, ".fluffybot", "fluffybot");
+      mkdirSync(stateDir, { recursive: true });
+      writeFileSync(join(root, ".fluffybot", "bots.json"), "[]");
+      const fake = createFakeAgentboxV2({ apiKey: KEY });
+      let clock = Date.parse("2026-11-18T10:00:00Z");
+      const homeBackup = createHomeBackup({
+        root, stateDir, key: () => KEY, template: "fluffybot-desktop", log: () => undefined, now: () => clock, sleep: async (ms) => { clock += ms; },
+        client: (apiKey) => new AgentboxV2Client({ apiKey, baseUrl: FAKE_V2_BASE, fetch: fake.fetch, sleep: async () => {}, retryDelaysMs: [] }),
+      });
+      homeBackup.start();
+      const order: string[] = [];
+      const writer = { stop: async () => { order.push("writers"); writeFileSync(join(root, ".fluffybot", "bots.json"), "[{\"id\":\"saved-on-the-way-out\"}]"); } };
+      const edge = { stop: async () => { order.push("edge"); } };
+      await stopAll(() => writer.stop(), [edge], homeBackup);
+      const backups = [...fake.snapshots.values()].filter((snapshot) => snapshot.metadata.fluffybot_home_backup === "1");
+      expect(backups).toHaveLength(1);
+      expect(order).toContain("writers");
+      expect(order).toContain("edge");
+
+      const empty = mkdtempSync(join(tmpdir(), "fluffybot-after-stop-"));
+      try {
+        const restarted = createHomeBackup({
+          root: empty, stateDir: join(empty, ".fluffybot", "fluffybot"), key: () => KEY, template: "fluffybot-desktop", log: () => undefined,
+          now: () => clock, sleep: async (ms) => { clock += ms; },
+          client: (apiKey) => new AgentboxV2Client({ apiKey, baseUrl: FAKE_V2_BASE, fetch: fake.fetch, sleep: async () => {}, retryDelaysMs: [] }),
+        });
+        expect(await restarted.restoreIfEmpty()).toBe("restored");
+        expect(readFileSync(join(empty, ".fluffybot", "bots.json"), "utf8")).toContain("saved-on-the-way-out");
+      } finally {
+        rmSync(empty, { recursive: true, force: true });
+      }
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  it("stops the writers alone when there is no home backup", async () => {
+    let stopped = 0;
+    await stopAll(async () => { stopped += 1; }, [], null);
+    expect(stopped).toBe(1);
+  });
+});
+
+describe("reportUnlinkedComputers", () => {
+  const serve = (body: unknown, status = 200): typeof fetch => async (input) => {
+    expect(String(input)).toBe("http://127.0.0.1:8799/api/computers/boxes");
+    return new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
+  };
+
+  it("names this FluffyBot's cloud computers that belong to no bot after a restore, since GMI bills them", async () => {
+    const lines: string[] = [];
+    await reportUnlinkedComputers("8799", (line) => lines.push(line), serve({ configured: true, available: true, instances: [
+      { boxId: "sb-1", name: "fluffybot-abc-bot1-111111", orphaned: false },
+      { boxId: "sb-2", name: "fluffybot-abc-newbot-222222", orphaned: true },
+    ] }));
+    expect(lines).toEqual([
+      "home backup: 1 cloud computer belongs to no bot (made after the restored backup, or left by a deleted bot) and still bills: fluffybot-abc-newbot-222222 (sb-2); delete it under Settings, Cloud desktops",
+    ]);
+  });
+
+  it("says nothing when every computer has its bot, and says why when it cannot tell", async () => {
+    const lines: string[] = [];
+    await reportUnlinkedComputers("8799", (line) => lines.push(line), serve({ configured: true, available: true, instances: [{ boxId: "sb-1", name: "x", orphaned: false }] }));
+    await reportUnlinkedComputers("8799", (line) => lines.push(line), serve({ configured: false, available: false, instances: [] }));
+    expect(lines).toEqual([]);
+    await reportUnlinkedComputers("8799", (line) => lines.push(line), serve({ configured: true, available: false, problem: "GMI did not answer", instances: [] }));
+    await reportUnlinkedComputers("8799", (line) => lines.push(line), serve({ error: "nope" }, 500));
+    expect(lines).toEqual([
+      "home backup: could not check for cloud computers that belong to no bot: GMI did not answer",
+      "home backup: could not check for cloud computers that belong to no bot: the server answered 500",
     ]);
   });
 });

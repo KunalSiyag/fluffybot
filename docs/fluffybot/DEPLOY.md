@@ -215,8 +215,9 @@ disk stays its own.
 GMI can restart or replace a FluffyBot's container at any time, and the new one starts with an empty home. So while a
 FluffyBot runs, it backs its home up into the person's own GMI account (`server/fluffybot-home-backup.ts`):
 
-- At most every 5 minutes, when something under the home changed, it packs the home (each SQLite database as a
-  consistent copy, caches left out), seals it with AES-256-GCM under a key derived from its GMI key, writes it into a
+- About 30 seconds after something under the home changed (at most every 5 minutes, a renewed engine login
+  at once), and once more when the container is told to stop, it packs the home (each SQLite database as a
+  consistent copy, caches and the session registry's open marker left out), seals it with AES-256-GCM under a key derived from its GMI key, writes it into a
   short-lived sandbox launched from the bots' computer Template, keeps that sandbox's snapshot (metadata
   `fluffybot_home_backup=1`; backups marked `dotbox_home_backup=1` are read too) and deletes the sandbox. The three
   newest backups are kept.
@@ -228,7 +229,12 @@ FluffyBot runs, it backs its home up into the person's own GMI account (`server/
 - Each home has its own backup secret, sealed in every backup's metadata once for each GMI key the FluffyBot knows: the
   one it runs on and up to four more of the same account that signed in to it. A backup opens only with one of those
   keys, so after replacing a key, sign in once with the new one before deleting the old.
-- Changes made in the last few minutes before a restart can be lost. Backups need `GMI_AGENTBOX_API_VERSION=v2` and
+- A restore logs one line: the backup's age, the sign-in sessions kept and dropped, and any core file missing
+  (`home backup: restored the backup from …`). Once the server answers, it also names the cloud computers that belong
+  to no bot, such as one made for a bot created after that backup; GMI bills them until they are deleted under
+  Settings, Cloud desktops.
+- The last backup on a stop runs within the 18 seconds the launcher gives itself after SIGTERM; a platform that kills
+  the container sooner, or a backup sandbox slower to start, loses what changed since the backup before. Backups need `GMI_AGENTBOX_API_VERSION=v2` and
   `FLUFFYBOT_AGENTBOX_AGENT`; `FLUFFYBOT_HOME_BACKUP=0` turns them off. GMI may bill snapshot storage and the minute of
   sandbox time each backup takes.
 

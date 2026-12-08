@@ -171,6 +171,11 @@ function publicSession(record: SessionRecord): PublicSession {
   return view;
 }
 
+/** Present while a registry over `file` is open: a registry that finds it at start drops every account session. */
+export function sessionsOpenMarker(file: string): string {
+  return `${file}.open`;
+}
+
 export type EmailScopesResolver = (email: string) => readonly Scope[] | null;
 export interface SessionStoreOptions {
   file: string;
@@ -203,7 +208,7 @@ export class SessionRegistry {
   constructor(options: SessionStoreOptions) {
     this.options = options;
     this.now = options.now ?? Date.now;
-    this.openMarker = `${options.file}.open`;
+    this.openMarker = sessionsOpenMarker(options.file);
     const unclean = existsSync(this.openMarker);
     try {
       mkdirSync(dirname(options.file), { recursive: true, mode: 0o700 });
