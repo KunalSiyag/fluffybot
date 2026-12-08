@@ -30,7 +30,7 @@ FROM caddy:2.10.2 AS edge
 # capability (and the build user's ownership).
 RUN cp /usr/bin/caddy /caddy
 
-FROM node:24-bookworm-slim AS build
+FROM node:26-bookworm-slim AS build
 WORKDIR /src
 # pinned to package.json#packageManager; corepack is being removed from Node
 RUN npm install -g pnpm@10.33.0
@@ -53,7 +53,7 @@ COPY . .
 RUN node scripts/prepare-duckdb.mjs && chmod -R go-w dist-native/duckdb
 RUN pnpm build:server && pnpm exec vite build && chmod -R go-w dist dist-server skills
 
-FROM node:24-bookworm-slim AS runtime
+FROM node:26-bookworm-slim AS runtime
 # Install Chrome's Bookworm libraries directly: agent-browser --with-deps
 # invokes sudo even as root, and this image deliberately does not ship sudo.
 # git + curl: agent CLIs shell out to git; curl backs the healthcheck
@@ -199,7 +199,7 @@ CMD ["node", "dist-server/server-launcher.js"]
 
 # The phone app (apps/phone, its own npm project) as Expo Go loads it: its manifests, production bundles and
 # assets, saved from one offline run of its Expo server, so the edge serves the app with no dev server running.
-FROM node:24-bookworm-slim AS phone
+FROM node:26-bookworm-slim AS phone
 WORKDIR /phone
 COPY apps/phone/package.json apps/phone/package-lock.json ./
 RUN npm ci --no-audit --no-fund
