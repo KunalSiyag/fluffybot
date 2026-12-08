@@ -103,6 +103,8 @@ jobs:
       - name: Validate locale catalogs
         run: pnpm i18n:check
       - run: pnpm lint
+      - name: Phone app unit tests
+        run: node --test apps/phone/scripts/test-*.mts
       - name: Audit production dependencies
         run: pnpm audit --prod --audit-level=high
       # A pull request that changes only docs, tests under scripts/ or the

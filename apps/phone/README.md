@@ -20,10 +20,11 @@ Checks:
 
 ```sh
 npx tsc --noEmit
-node --experimental-strip-types scripts/test-computer.mts
-node --experimental-strip-types --test scripts/test-map.mts scripts/test-links.mts scripts/test-storage.mts scripts/test-discovery.mts scripts/test-sign-in.mts
+node --test scripts/test-*.mts
 node --experimental-strip-types scripts/gen-novnc.mts --check
 ```
+
+CI runs the tests from the repository root, with the root install: `node --test apps/phone/scripts/test-*.mts`.
 
 Fluffy is drawn once, in `shared/fluffy.ts` at the repository root; `node --experimental-strip-types scripts/gen-fluffy.mjs` (run there) rebuilds this app's copy, `src/mascot/fluffy.generated.ts`, and the logo files. `scripts/gen-novnc.mts` rebuilds the bundled noVNC viewer.
 
