@@ -51,22 +51,22 @@ jobs:
       - name: Prove the non-root user can browse with the baked-in Chrome
         run: |
           set -euo pipefail
-          test "$(docker exec fluffybot id -un)" = fluffy
-          test "$(docker exec fluffybot id -u):$(docker exec fluffybot id -g)" = 1001:1001   # a volume an older image wrote stays fluffy's
-          timeout 45 docker exec fluffybot agent-browser --session ci-browser open 'data:text/html,<title>FluffyBot browser smoke</title><h1>Browser ready</h1>'
-          timeout 15 docker exec fluffybot agent-browser --session ci-browser get title | grep -Fx 'FluffyBot browser smoke'
+          test "$(docker exec fluffybot stat -c %U /proc/1)" = fluffy
+          test "$(docker exec -u fluffy fluffybot id -u):$(docker exec -u fluffy fluffybot id -g)" = 1001:1001   # a volume an older image wrote stays fluffy's
+          timeout 45 docker exec -u fluffy fluffybot agent-browser --session ci-browser open 'data:text/html,<title>FluffyBot browser smoke</title><h1>Browser ready</h1>'
+          timeout 15 docker exec -u fluffy fluffybot agent-browser --session ci-browser get title | grep -Fx 'FluffyBot browser smoke'
           # Chrome for Testing's page is 1280x577 until sized; the harness sizes
           # it to 1280x720 so pictures, boxes and clicks agree.
-          timeout 15 docker exec fluffybot agent-browser --session ci-browser set viewport 1280 720
-          test "$(timeout 15 docker exec fluffybot agent-browser --session ci-browser eval "innerWidth+'x'+innerHeight")" = '"1280x720"'
+          timeout 15 docker exec -u fluffy fluffybot agent-browser --session ci-browser set viewport 1280 720
+          test "$(timeout 15 docker exec -u fluffy fluffybot agent-browser --session ci-browser eval "innerWidth+'x'+innerHeight")" = '"1280x720"'
           # The harness reads and pictures a bot's browser over the engine's
           # loopback relay (server/browser-relay.ts); the daemon writes the file.
-          port=$(timeout 15 docker exec fluffybot agent-browser --session ci-browser stream status --json | jq -r .data.port)
-          answer=$(docker exec fluffybot curl -sf -X POST -H 'content-type: application/json' -H "origin: http://127.0.0.1:$port" \
+          port=$(timeout 15 docker exec -u fluffy fluffybot agent-browser --session ci-browser stream status --json | jq -r .data.port)
+          answer=$(docker exec -u fluffy fluffybot curl -sf -X POST -H 'content-type: application/json' -H "origin: http://127.0.0.1:$port" \
             --data '{"action":"screenshot","path":"/tmp/relay.jpg","format":"jpeg","quality":70}' "http://127.0.0.1:$port/api/command")
           grep -q '"success":true' <<<"$answer"
-          docker exec fluffybot test -s /tmp/relay.jpg
-          timeout 15 docker exec fluffybot agent-browser --session ci-browser close
+          docker exec -u fluffy fluffybot test -s /tmp/relay.jpg
+          timeout 15 docker exec -u fluffy fluffybot agent-browser --session ci-browser close
       - name: Prove the server never binds a public interface
         # The loopback-trust model is the auth model, so the image must keep
         # the server unreachable from the container's own network. Probe from a
