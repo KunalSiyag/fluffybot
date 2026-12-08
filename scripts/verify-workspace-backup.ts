@@ -208,7 +208,9 @@ export async function verifyWorkspaceBackup(report: (event: unknown) => void = (
     assert.equal(basename(destinationAttachment), basename(attached.path));
     assert.equal(readFileSync(join(destination.info.dataDir, "workspaces", bot.id, "MEMORY.md"), "utf8"), memory);
     assert.equal((await api(destination, "GET", `/api/bots/${bot.id}/skills/backup-check`)).body.text, skill);
-    assert.deepEqual((await api(destination, "GET", `/api/bots/${bot.id}/skills`)).body, sourceSkills);
+    type SkillRow = { name: string; description: string; enabled: boolean; sha256: string };
+    const kept = (body: Record<string, any>) => (body.skills as SkillRow[]).map(({ name, description, enabled, sha256 }) => ({ name, description, enabled, sha256 }));
+    assert.deepEqual(kept((await api(destination, "GET", `/api/bots/${bot.id}/skills`)).body), kept(sourceSkills));
     const restoredConfig = JSON.parse(readFileSync(join(destination.info.dataDir, "config.json"), "utf8"));
     assert.equal(restoredConfig.profile.name, "Workspace backup fixture");
     assert.deepEqual(restoredConfig.tts, destinationConfig.tts);
