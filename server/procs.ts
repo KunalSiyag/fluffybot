@@ -165,15 +165,23 @@ export interface BoxSpawnOptions {
   /** On a Team Cloud, runs in its conversation's engine home though it is not a bot's engine (a keep-warm ping). */
   engineHome?: boolean;
   /** A bot's own work that is not its engine (its browser, a helper engine): memory runs out on it first, as on a `bot`
-   * spawn (oom-score.ts), with no box and no engine tracking. */
+   * spawn (oom-score.ts), with no engine tracking, and in no box unless bots run as their own user (botBox.runsBotWork),
+   * where it runs as that user with the names its caller set in `env`. */
   botWork?: boolean;
 }
 export type CliSpawnOptions = SpawnOptions & BoxSpawnOptions;
 
+/** The names `env` sets apart from the server's own environment: what a caller gave this one spawn. */
+function namesSetFor(env: NodeJS.ProcessEnv | undefined): string[] {
+  return env ? Object.keys(env).filter((name) => env[name] !== undefined && env[name] !== process.env[name]) : [];
+}
+
 /** The box for this spawn, or null when it runs as is. A spawn in an engine home has that home in place of HOME. */
 export function boxedSpawn(resolved: ResolvedSpawn, opts: CliSpawnOptions, owner: CliOwner, homed: HomedSpawn | null = null): WrappedSpawn | null {
-  if (opts.box === false || (owner !== "bot" && !opts.box)) return null;
-  const request = typeof opts.box === "object" ? opts.box : {};
+  if (opts.box === false) return null;
+  const asBotWork = owner !== "bot" && !opts.box && opts.botWork === true && botBox.runsBotWork();
+  if (owner !== "bot" && !opts.box && !asBotWork) return null;
+  const request = typeof opts.box === "object" ? opts.box : asBotWork ? { allowEnv: namesSetFor(opts.env) } : {};
   const home = homed ? { home: homed.home, shared: homed.shared } : {};
   return botBox.wrap({ command: resolved.command, args: resolved.args, cwd: typeof opts.cwd === "string" ? opts.cwd : undefined, env: opts.env ?? process.env, ...request, ...home });
 }

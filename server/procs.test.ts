@@ -2,11 +2,15 @@ import { spawn } from "node:child_process";
 import { chmodSync, mkdtempSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
+
+import { botBox, type WrappedSpawn } from "./bot-box/box.ts";
+import type { BoxRequest } from "./bot-box/plan.ts";
 
 import { hostTimeout } from "./testing/host-timeout.ts";
 import {
   assertSafeCliArgv,
+  boxedSpawn,
   cliVersionProbe,
   cliVersionReader,
   describeSpawnFailure,
@@ -180,4 +184,32 @@ else answer();
     symlinkSync("../lib/node_modules/@anthropic-ai/claude-code/cli.js", join(dir, "dangling"));
     expect(await cliVersionProbe(join(dir, "dangling"))({ ...process.env })).toEqual({ probe: "missing", reason: expect.stringContaining("CLI not found") });
   }, hostTimeout(20_000));
+});
+
+describe("a bot's other work where bots run as their own user", () => {
+  afterEach(() => vi.restoreAllMocks());
+  const asked: BoxRequest[] = [];
+  const box = (runsBotWork: boolean) => {
+    asked.length = 0;
+    vi.spyOn(botBox, "runsBotWork").mockReturnValue(runsBotWork);
+    vi.spyOn(botBox, "wrap").mockImplementation((request) => { asked.push(request); return { command: "client" } as WrappedSpawn; });
+  };
+  const resolved = { command: "/usr/local/bin/claude", args: ["-p"] };
+
+  it("runs a background call or keep-warm ping as that user, keeping the names its caller set", () => {
+    box(true);
+    const env = { ...process.env, ANTHROPIC_API_KEY: "sk-ant-x", NANO_GPT_API_KEY: "nano" };
+    expect(boxedSpawn(resolved, { cwd: "/tmp/fluffybot-claude-background-x", env, botWork: true }, "fluffybot")?.command).toBe("client");
+    expect(asked[0]).toMatchObject({ command: "/usr/local/bin/claude", cwd: "/tmp/fluffybot-claude-background-x" });
+    expect([...asked[0]!.allowEnv!].sort()).toEqual(["ANTHROPIC_API_KEY", "NANO_GPT_API_KEY"]);
+  });
+
+  it("leaves it alone elsewhere, and so the server's own spawns and one kept out on purpose", () => {
+    box(false);
+    expect(boxedSpawn(resolved, { botWork: true }, "fluffybot")).toBeNull();
+    box(true);
+    expect(boxedSpawn(resolved, {}, "fluffybot")).toBeNull();
+    expect(boxedSpawn(resolved, { botWork: true, box: false }, "fluffybot")).toBeNull();
+    expect(asked).toEqual([]);
+  });
 });

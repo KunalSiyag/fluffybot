@@ -50,17 +50,19 @@ set_up_bot_box() {
   home="$(getent passwd fluffy | cut -d: -f6)"
   mkdir -p "$data"
   chown fluffy "$data"
-  # HOME is shared with the bots, as the bubblewrap box binds it: engines keep their sign-ins there. Sticky, so neither
-  # side can rename or remove the other's entries (the data folder above all).
+  # HOME is the server's alone: it runs engines, npm and git there as itself, so nothing in it may be the bots'. They may
+  # pass through it to the data folder and to the sign-ins the server lends them read-only; anything a bot ever left
+  # there goes.
   if [ "$home" != "$data" ] && [ -d "$home" ]; then
-    find "$home" -xdev -mindepth 1 -path "$data" -prune -o ! -type l -exec chgrp "$bots" {} + -exec chmod g+rwX,o-rwx {} +
-    find "$home" -xdev -mindepth 1 -path "$data" -prune -o -type d -exec chmod g+s {} +
-    chgrp "$bots" "$home"
-    chmod 3770 "$home"
+    find "$home" -xdev -mindepth 1 -path "$data" -prune -o -user "$bots" -prune -exec rm -rf -- {} +
+    find "$home" -xdev -mindepth 1 -path "$data" -prune -o ! -type l -exec chgrp fluffy {} + -exec chmod g-ws,o-rwx {} +
+    chown fluffy:"$bots" "$home"
+    chmod 00710 "$home"
   fi
-  # The data folder: the bots' group may pass through it, nothing more, and nothing in it is theirs but what follows.
-  find "$data" -xdev -mindepth 1 \( -path "$data/workspaces" -o -path "$data/task-workspaces" \) -prune -o ! -type l -exec chgrp fluffy {} + -exec chmod o-rwx {} +
-  find "$data" -xdev -mindepth 1 \( -path "$data/workspaces" -o -path "$data/task-workspaces" \) -prune -o -type d -exec chmod g-s {} +
+  # The data folder: the bots' group may pass through it, nothing more, and nothing in it is theirs but what follows and
+  # their HOMEs, which the server keeps in bot-homes.
+  find "$data" -xdev -mindepth 1 \( -path "$data/workspaces" -o -path "$data/task-workspaces" -o -path "$data/bot-homes" \) -prune -o ! -type l -exec chgrp fluffy {} + -exec chmod o-rwx {} +
+  find "$data" -xdev -mindepth 1 \( -path "$data/workspaces" -o -path "$data/task-workspaces" -o -path "$data/bot-homes" \) -prune -o -type d -exec chmod g-s {} +
   chgrp "$bots" "$data"
   chmod 00710 "$data"
   for shared in workspaces task-workspaces; do

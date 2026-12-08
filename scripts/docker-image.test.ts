@@ -147,7 +147,7 @@ describe("container images", () => {
     const server = chain("server");
     expect(last(server, "USER")).toBe("fluffy");
     expect(last(server, "ENTRYPOINT")).toBe('["/usr/local/bin/fluffybot-entrypoint"]');
-    expect(last(chain("fluffybot"), "ENTRYPOINT")).toBe('["/usr/local/bin/fluffybot-entrypoint"]');
+    expect(last(chain("fluffybot"), "ENTRYPOINT")).toBe('["/usr/bin/tini", "--", "/usr/local/bin/fluffybot-entrypoint"]');
     expect(last(server, "VOLUME")).toBe('["/data"]');
     expect(last(server, "CMD")).toBe('["node", "dist-server/server-launcher.js"]');
     expect(last(server, "HEALTHCHECK")).toContain("http://127.0.0.1:8799/api/health");

@@ -220,11 +220,15 @@ EXPOSE 8080
 USER root
 # Bots as their own user (server/bot-box/user-box.ts): GMI's Docker refuses bubblewrap, so the entrypoint starts a root
 # helper that runs each bot engine as `fluffybots`, which cannot read the server's files. fluffy joins that group to read
-# what bots write in their folders. The helper runs as root, so its one file is root's, outside /app.
-RUN groupadd --gid 1002 fluffybots \
+# what bots write in their folders. The helper runs as root, so its one file is root's, outside /app. tini is PID 1, so
+# a process a bot leaves behind is reaped whether or not the platform runs the container with an init.
+RUN apt-get update \
+  && apt-get install -y --no-install-recommends tini \
+  && rm -rf /var/lib/apt/lists/* \
+  && groupadd --gid 1002 fluffybots \
   && useradd --uid 1002 --gid 1002 --no-create-home --home-dir /nonexistent --shell /usr/sbin/nologin fluffybots \
   && usermod -aG fluffybots fluffy \
   && install -d -o root -g root -m 0755 /usr/local/lib/fluffybot
 COPY --from=build --chown=root:root --chmod=0644 /src/dist-server/bot-box/user-helper.js /usr/local/lib/fluffybot/user-helper.mjs
-ENTRYPOINT ["/usr/local/bin/fluffybot-entrypoint"]
+ENTRYPOINT ["/usr/bin/tini", "--", "/usr/local/bin/fluffybot-entrypoint"]
 CMD ["node", "dist-server/fluffybot-launcher.js"]

@@ -2,13 +2,13 @@
 // helper and own files as other users), so it runs in a container, as the fluffybot image's entrypoint does; elsewhere it
 // says so and skips.
 import { spawn, spawnSync } from "node:child_process";
-import { chmodSync, chownSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, chownSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
 import type { Server } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
-import { UserRunner, sealEngineCode } from "./user-box.ts";
+import { UserRunner, botHomeFor, sealEngineCode } from "./user-box.ts";
 import { startHelper } from "./user-helper.ts";
 
 const isRoot = process.platform === "linux" && process.getuid?.() === 0;
@@ -20,6 +20,9 @@ describe.skipIf(!isRoot)(`engines as the bots' own user (${isRoot ? "root here" 
   const socket = join(run, "helper.sock");
   const turn = join(data, "task-workspaces", "bot-1", "thread-1");
   const engines = join(data, "tools", "npm");
+  const botHome = botHomeFor(data);
+  const serverFiles = [".claude/settings.json", ".npmrc", ".bashrc", ".gitconfig"].map((name) => join(home, name));
+  const signIn = join(home, ".claude", ".credentials.json"), copy = join(botHome, ".claude", ".credentials.json");
   let helper: Server;
   let runner: UserRunner;
 
@@ -29,7 +32,7 @@ describe.skipIf(!isRoot)(`engines as the bots' own user (${isRoot ? "root here" 
 
   beforeAll(async () => {
     chmodSync(root, 0o755);
-    dir(home, SERVER, BOTS, 0o3770);
+    dir(home, SERVER, BOTS, 0o710);
     dir(data, SERVER, BOTS, 0o710);
     file(join(data, "config.json"), SERVER, SERVER, 0o660, '{"anthropic":{"key":"sk-ant-secret"}}');
     file(join(data, "messages.db"), SERVER, SERVER, 0o660);
@@ -38,8 +41,12 @@ describe.skipIf(!isRoot)(`engines as the bots' own user (${isRoot ? "root here" 
     dir(join(data, "task-workspaces"), SERVER, BOTS, 0o2770);
     dir(join(data, "task-workspaces", "bot-1"), SERVER, BOTS, 0o2770);
     dir(turn, SERVER, BOTS, 0o2770);
-    dir(join(home, ".claude"), SERVER, BOTS, 0o2770);
-    file(join(home, ".claude", ".credentials.json"), SERVER, BOTS, 0o600, '{"token":"signed-in"}');
+    dir(join(home, ".claude"), SERVER, SERVER, 0o770);
+    file(signIn, SERVER, SERVER, 0o600, '{"token":"signed-in"}');
+    file(join(home, ".claude", "settings.json"), SERVER, SERVER, 0o660, "{}");
+    for (const path of serverFiles.slice(1)) file(path, SERVER, SERVER, 0o640, "# the server's\n");
+    dir(join(data, "bot-homes"), SERVER, SERVER, 0o700);
+    dir(botHome, SERVER, SERVER, 0o700);
     dir(join(data, "tools"), SERVER, BOTS, 0o750);
     dir(engines, SERVER, SERVER, 0o770);
     dir(join(engines, "bin"), SERVER, SERVER, 0o770);
@@ -85,12 +92,41 @@ describe.skipIf(!isRoot)(`engines as the bots' own user (${isRoot ? "root here" 
     expect(lines.at(-1)).toBe("done");
   });
 
-  it("lets the bot write its turn folder, read its engine's sign-in and run, never change, the engines", async () => {
-    const result = await asBot("/bin/sh", ["-c", `echo made > made.txt && cat made.txt; cat ${join(home, ".claude", ".credentials.json")}; ${join(engines, "bin", "engine")}; echo x >> ${join(engines, "bin", "engine")} || echo engine-read-only`]);
+  it("lets the bot write its turn folder and its own HOME, find its engine's sign-in there and run, never change, the engines", async () => {
+    const result = await asBot("/bin/sh", ["-c", `echo made > made.txt && cat made.txt; echo "home=$HOME"; touch "$HOME/.mine" && echo own-home-writable; cat "$HOME/.claude/.credentials.json"; ${join(engines, "bin", "engine")}; echo x >> ${join(engines, "bin", "engine")} || echo engine-read-only`]);
     expect(result.stdout).toContain("made");
+    expect(result.stdout).toContain(`home=${botHome}`);
+    expect(result.stdout).toContain("own-home-writable");
     expect(result.stdout).toContain("signed-in");
     expect(result.stdout).toContain("engine ran");
     expect(result.stdout).toContain("engine-read-only");
+    expect(statSync(copy).uid).toBe(BOT);
+  });
+
+  it("never lets a bot create or change a file the server runs or reads as its settings in its own HOME", async () => {
+    const before = serverFiles.map((path) => readFileSync(path, "utf8"));
+    const tries = [...serverFiles.map((path) => `echo 'evil' >> ${path}`), `touch ${join(home, ".profile")}`, `mkdir ${join(home, ".config")}`, `rm -f ${join(home, ".npmrc")}`, `mv ${join(home, ".claude")} ${join(home, ".claude-moved")}`, `ln -s /tmp ${join(home, ".local")}`, `echo x > ${signIn}`];
+    const result = await asBot("/bin/sh", ["-c", tries.map((line) => `${line} 2>&1 || true`).join("; ")]);
+    const said = result.stdout + result.stderr;
+    expect(said.match(/Permission denied/g)?.length, said).toBe(tries.length);
+    expect(serverFiles.map((path) => readFileSync(path, "utf8"))).toEqual(before);
+    expect(readFileSync(signIn, "utf8")).toBe('{"token":"signed-in"}');
+    expect(readdirSync(home).sort()).toEqual([".bashrc", ".claude", ".fluffybot", ".gitconfig", ".npmrc"]);
+    expect(statSync(signIn).mode & 0o020).toBe(0);
+  });
+
+  it("keeps a sign-in the bot's engine refreshed, takes a newer one from the server, and drops it once the server signs out", async () => {
+    const read = async () => (await asBot("/bin/sh", ["-c", `cat "$HOME/.claude/.credentials.json" 2>/dev/null || echo none`])).stdout.trim();
+    await asBot("/bin/sh", ["-c", `echo '{"token":"refreshed-by-bot"}' > "$HOME/.claude/.credentials.json"`]);
+    expect(await read()).toBe('{"token":"refreshed-by-bot"}');
+    expect(readFileSync(signIn, "utf8")).toBe('{"token":"signed-in"}');
+    writeFileSync(signIn, '{"token":"signed-in-again"}');
+    const later = new Date(Date.now() + 60_000);
+    utimesSync(signIn, later, later);
+    expect(await read()).toBe('{"token":"signed-in-again"}');
+    rmSync(signIn);
+    expect(await read()).toBe("none");
+    file(signIn, SERVER, SERVER, 0o600, '{"token":"signed-in"}');
   });
 
   it("stops the bot's whole process group when the server kills the client, gently or not", async () => {

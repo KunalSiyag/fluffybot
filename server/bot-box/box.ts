@@ -307,6 +307,9 @@ export class BotBox {
 
   enabled(): boolean { return this.runner !== null || this.userRunner !== null; }
 
+  /** Whether a bot's other work (a background call, a keep-warm ping) runs as the bots' user too, as its engine does. */
+  runsBotWork(): boolean { return this.userRunner !== null; }
+
   /** The box a bot's Chrome runs in: the system read-only, private /tmp and /run, the host's network (the browser's own
    * gate filters it), `ro` paths, and nothing of HOME or the data folder; the launcher binds the one profile it starts
    * Chrome on. bubblewrap's options before `--`; null when turns are not boxed here. */

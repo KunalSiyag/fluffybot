@@ -286,8 +286,12 @@ Giving the iPhone app to people at large needs a build of its own through the Ap
 - **Bots run as their own user.** GMI's Docker refuses bubblewrap, so the image's entrypoint starts as root, sets up
   `/data`, starts a small root helper (`server/bot-box/user-helper.ts`) and drops to `fluffy`. Every bot engine and
   shell is started through that helper as `fluffybots`, which cannot read `config.json`, `messages.db`, sign-in tokens
-  or anything else in the data folder except its turn folders (`workspaces/`, `task-workspaces/`). The engines'
-  sign-ins in HOME stay shared, as in the bubblewrap box. A loopback request from a bot's process gets `service`
+  or anything else in the data folder except its turn folders (`workspaces/`, `task-workspaces/`), and can change
+  nothing in `fluffy`'s HOME, where the server runs engines, npm and git. Bots get their own HOME
+  (`bot-homes/` in the data folder); the engines' sign-ins are lent to them read-only and copied in by the bots' user,
+  never back, so a token a bot's engine refreshes stays the bots' and signing in again on the server replaces it.
+  Background calls, keep-warm pings and MCP app servers run as `fluffybots` too; the browser engine still runs as
+  `fluffy`. tini is PID 1 and reaps what bots leave behind. A loopback request from a bot's process gets `service`
   trust, never the owner's. The Admin's bot box report reads `user` with its self-check. `FLUFFYBOT_BOT_BOX=off` turns
   this off, and bots then run as `fluffy` again.
 - **Ask, always, from Discord.** Every conversation the bridge opens uses approval mode Ask. Owners' taps are the only

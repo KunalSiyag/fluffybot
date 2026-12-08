@@ -42,7 +42,7 @@ class StdioAppClient implements AppClient {
   serverInfo: Json | undefined;
 
   constructor(server: StdioMcpSpec, hooks: AppClientHooks) {
-    this.child = spawnCli(server.command, server.args, { cwd: process.cwd(), env: probeEnvironment(server), stdio: ["pipe", "pipe", "pipe"] });
+    this.child = spawnCli(server.command, server.args, { cwd: process.cwd(), env: probeEnvironment(server), stdio: ["pipe", "pipe", "pipe"], botWork: true });
     const splitter = createLineSplitter((line) => this.onLine(line, hooks));
     this.child.stdout.on("data", (chunk: Buffer) => {
       // A connection lives for minutes; the bound is per message, not total.

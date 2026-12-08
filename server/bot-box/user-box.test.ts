@@ -5,7 +5,7 @@ import { afterAll, describe, expect, it } from "vitest";
 
 import { BOX_ORDER_ENV, type ClientOrder } from "./user-client.ts";
 import { planBox } from "./plan.ts";
-import { grantToBots, lendable, lentPaths, sealEngineCode, signInPaths, UserRunner, USER_CLIENT_SCRIPT } from "./user-box.ts";
+import { botHomeFor, grantToBots, lendable, lentPaths, sealEngineCode, SIGN_IN_COPY, UserRunner, USER_CLIENT_SCRIPT, withSignIns } from "./user-box.ts";
 
 const root = mkdtempSync(join(tmpdir(), "fluffybot-user-box-"));
 const home = join(root, "home");
@@ -14,10 +14,10 @@ afterAll(() => rmSync(root, { recursive: true, force: true }));
 
 describe("what may ever be lent to the bots' group", () => {
   it("inside the data folder, only turn folders, a bot's SOUL.md and permission sockets", () => {
-    for (const path of ["workspaces/bot-1", "workspaces/bot-1/notes.md", "task-workspaces/bot-1/thread-1", "engine-homes/team", "tmp/fluffybot-mcp-x/mcp.json", "hook-tokens/abc/token", "bots/bot-1/SOUL.md", "perm-ab12cd34.sock"]) {
+    for (const path of ["workspaces/bot-1", "workspaces/bot-1/notes.md", "task-workspaces/bot-1/thread-1", "tmp/fluffybot-mcp-x/mcp.json", "hook-tokens/abc/token", "bots/bot-1/SOUL.md", "perm-ab12cd34.sock"]) {
       expect(lendable(join(data, path), data), path).toBe(true);
     }
-    for (const path of ["config.json", "messages.db", "sessions.json", "runtime.db", "fluffybot/adapter-token", "fluffybot/gmi-key", "providers/x/auth.json", "box/broker.sock", "box/orders/x.json", "bots/bot-1/settings.json", "bots/bot-1", "workspaces", "task-workspaces", "perm-x.sock.bak", "mcp-oauth.json"]) {
+    for (const path of ["config.json", "messages.db", "sessions.json", "runtime.db", "fluffybot/adapter-token", "fluffybot/gmi-key", "providers/x/auth.json", "box/broker.sock", "box/orders/x.json", "bots/bot-1/settings.json", "bots/bot-1", "workspaces", "task-workspaces", "perm-x.sock.bak", "mcp-oauth.json", "engine-homes/team", "engine-homes/team/.codex/config.toml", "bot-homes/own"]) {
       expect(lendable(join(data, path), data), path).toBe(false);
     }
     expect(lendable(data, data)).toBe(false);
@@ -41,10 +41,33 @@ describe("what may ever be lent to the bots' group", () => {
     ]);
   });
 
-  it("names each engine's sign-in files and folders in HOME", () => {
-    const paths = signInPaths(home, { CODEX_HOME: join(home, ".codex") });
-    expect(paths).toEqual(expect.arrayContaining([join(home, ".claude.json"), join(home, ".claude"), join(home, ".claude", ".credentials.json"), join(home, ".codex", "auth.json"), join(home, ".config", "muse"), join(home, ".config", "muse", "auth.json")]));
-    expect(paths).not.toContain(home);
+  it("never lends anything of the server's HOME writable, whatever the plan or a setting names; read-only at most", () => {
+    const setup = { dataDir: data, home, codeRoots: ["/app"], engineRoots: [] };
+    const botHome = botHomeFor(data);
+    const plan = planBox({ ...setup, home: botHome, bridges: [] }, {
+      command: "gemini", args: [join(home, ".config", "tool.json")], cwd: join(data, "task-workspaces", "bot-1", "thread-1"),
+      env: { GEMINI_HOME: join(home, ".gemini"), XDG_CACHE_HOME: join(home, ".cache") }, rw: [join(home, ".npmrc"), join(home, ".claude"), "/srv/shared"], net: "shared",
+    });
+    const lent = lentPaths(plan, setup);
+    expect(lent.filter((entry) => entry.access === "rw").map((entry) => entry.path)).toEqual([
+      join(data, "task-workspaces", "bot-1", "thread-1"), join(data, "workspaces", "bot-1"), "/srv/shared",
+    ]);
+    expect(lent).toContainEqual({ path: join(home, ".config", "tool.json"), access: "ro" });
+  });
+
+  it("copies each lent sign-in into the bot's HOME as the bots' user, after the folders the engine needs", () => {
+    const botHome = botHomeFor(data);
+    const homed = { folders: [join(botHome, ".fluffybot-folders", "CODEX_HOME-abc")], shared: [
+      { source: join(home, ".claude", ".credentials.json"), target: join(botHome, ".claude", ".credentials.json") },
+      { source: join(data, "accounts", "a", ".credentials.json"), target: join(botHome, "x", ".credentials.json") },
+    ] };
+    const argv = withSignIns(homed, (source) => lendable(source, data), ["/usr/local/bin/claude", "-p"]);
+    expect(argv).toEqual(["/bin/sh", "-c", SIGN_IN_COPY, "fluffybot-sign-ins",
+      "", join(botHome, ".fluffybot-folders", "CODEX_HOME-abc"),
+      join(home, ".claude", ".credentials.json"), join(botHome, ".claude", ".credentials.json"),
+      "--", "/usr/local/bin/claude", "-p"]);
+    expect(withSignIns({ folders: [], shared: [] }, () => true, ["/bin/true"])).toEqual(["/bin/true"]);
+    expect(SIGN_IN_COPY).not.toContain(home);
   });
 });
 
@@ -79,6 +102,11 @@ describe.skipIf(process.platform !== "linux" || others.length === 0)("giving pat
     writeFileSync(soul, "soul", { mode: 0o600 });
     grantToBots(soul, "ro", ids);
     expect(statSync(soul).mode & 0o777).toBe(0o640);
+    const signIn = join(dataDir, "sign-in.json");
+    writeFileSync(signIn, "{}", { mode: 0o660 });
+    chmodSync(signIn, 0o660);
+    grantToBots(signIn, "ro", ids);
+    expect(statSync(signIn).mode & 0o777).toBe(0o640);
     const link = join(dataDir, "task-workspaces", "bot-1", "thread-1", "sneaky");
     symlinkSync(secret, link);
     grantToBots(link, "rw", ids);
@@ -123,12 +151,44 @@ describe("a bot spawn handed to the helper", () => {
     expect(statSync(file).mode & 0o777).toBe(0o600);
     const order = JSON.parse(readFileSync(file, "utf8")) as ClientOrder;
     expect(order.socket).toBe("/run/fluffybot-box/helper.sock");
-    expect(order.argv).toEqual(["/usr/local/bin/claude", "-p"]);
+    const botHome = botHomeFor(data);
+    expect(order.argv.slice(0, 4)).toEqual(["/bin/sh", "-c", SIGN_IN_COPY, "fluffybot-sign-ins"]);
+    expect(order.argv.slice(-3)).toEqual(["--", "/usr/local/bin/claude", "-p"]);
+    const signIn = order.argv.indexOf(join(home, ".claude", ".credentials.json"));
+    expect(order.argv[signIn + 1]).toBe(join(botHome, ".claude", ".credentials.json"));
+    const copiedTo = order.argv.flatMap((arg, at) => arg.startsWith(`${home}/`) && !arg.startsWith(data) ? [order.argv[at + 1]!] : []);
+    expect(copiedTo.length).toBeGreaterThan(1);
+    for (const target of copiedTo) expect(target.startsWith(`${botHome}/`), target).toBe(true);
+    expect(order.env.HOME).toBe(botHome);
     expect(order.cwd).toBe(cwd);
     expect(order.env.ANTHROPIC_API_KEY).toBe(wrapped.token);
     expect(order.env.ANTHROPIC_BASE_URL).toBe(`http://127.0.0.1:41234/b/${wrapped.token}/anthropic`);
     expect(JSON.stringify(order)).not.toContain("sk-ant-real");
     for (const name of ["COMPOSIO_API_KEY", "FLUFFYBOT_BOX_HELPER", "FLUFFYBOT_LICENSE_KEY", "SOMETHING_ELSE"]) expect(order.env, name).not.toHaveProperty(name);
     expect(minted.at(-1)).toMatchObject({ botId: "bot-1", threadId: "thread-1" });
+  });
+});
+
+describe("where a bot spawn runs and what HOME it gets", () => {
+  const runner = new UserRunner({ socket: "/run/x.sock", gid: 4243, uid: 4241, dataDir: data, home, codeRoots: ["/app"], engineRoots: [], orders: join(root, "orders-2"), denyEnv: new Set(), broker: null, node: "/usr/local/bin/node" });
+  const order = (request: Parameters<UserRunner["wrap"]>[0]) => JSON.parse(readFileSync(runner.wrap(request).env[BOX_ORDER_ENV]!, "utf8")) as ClientOrder;
+
+  it("never in the server's HOME or code: the bot's own HOME instead", () => {
+    for (const cwd of [undefined, home, join(home, "projects"), "/app", "/usr/lib"]) {
+      expect(order({ command: "/bin/true", args: [], ...(cwd ? { cwd } : {}), env: { HOME: home } }).cwd, String(cwd)).toBe(botHomeFor(data));
+    }
+    expect(order({ command: "/bin/true", args: [], cwd: "/tmp/fluffybot-acp-models-x", env: { HOME: home } }).cwd).toBe("/tmp/fluffybot-acp-models-x");
+  });
+
+  it("moves the engines' folders the environment names into the bot's HOME, and a Team Cloud audience into its own", () => {
+    const team = join(data, "engine-homes", "team");
+    const seen = order({ command: "/bin/true", args: [], env: { HOME: team, CODEX_HOME: join(home, ".codex"), CLAUDE_CONFIG_DIR: join(data, "accounts", "a") }, home: team, shared: [{ source: join(home, ".claude", ".credentials.json"), target: join(team, ".claude", ".credentials.json") }] });
+    const botHome = botHomeFor(data, team);
+    expect(botHome).toBe(join(data, "bot-homes", "team"));
+    expect(seen.env.HOME).toBe(botHome);
+    expect(seen.env.CODEX_HOME).toBe(join(botHome, ".codex"));
+    expect(seen.env.CLAUDE_CONFIG_DIR!.startsWith(join(botHome, ".fluffybot-folders"))).toBe(true);
+    expect(seen.argv).not.toContain(join(team, ".claude", ".credentials.json"));
+    expect(seen.argv).not.toContain(join(data, "accounts", "a", ".credentials.json"));
   });
 });
