@@ -13,16 +13,9 @@ import { Screen } from "../../components/Screen";
 import type { ScreenProps } from "../../navigation";
 import { errorText, mergeBot, useApp, useBot, useSession } from "../../store";
 import { colors } from "../../theme";
+import { modelLabel } from "../../model-label";
 import type { Bot, InstanceInfo } from "../../types";
 import { ADMIN_ONLY, InlineError, OptionRow, Section, Segmented, SettingsScroll, useClientOnly, useResource } from "../account/parts";
-
-export function modelLabel(selection: { instanceId: string; model: string } | undefined, instances?: InstanceInfo[]): string {
-  if (!selection) return "";
-  const instance = instances?.find((candidate) => candidate.instanceId === selection.instanceId);
-  const model = selection.model || instance?.models.default || "";
-  const option = instance?.models.options.find((candidate) => candidate.id === model);
-  return option?.label || model || instance?.displayName || selection.instanceId;
-}
 
 const EFFORT_LABELS: Record<EffortLevel, string> = {
   none: "None",

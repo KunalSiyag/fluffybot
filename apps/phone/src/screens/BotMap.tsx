@@ -3,6 +3,7 @@ import { memo, useCallback, useEffect, useMemo, useState } from "react";
 import { Platform, Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import Svg, { Circle, Defs, Path, Pattern, Rect } from "react-native-svg";
+import { loadInstances } from "../api";
 import { loadTeamComputers, loadTeamMap } from "../api-map";
 import { BotAvatar } from "../components/Avatar";
 import { tap } from "../components/Buttons";
@@ -21,10 +22,11 @@ import {
   type TeamComputerInfo,
 } from "../map/team-layout";
 import { EMPTY_TEAM_MAP_SNAPSHOT, teamMapStatus, type TeamMapEdge, type TeamMapSnapshot, type TeamMapStatus } from "../team-map.generated";
+import { modelLabel } from "../model-label";
 import { isAdmin, useApp } from "../store";
 import { colors } from "../theme";
 import { formatInboxTime } from "../time";
-import type { Bot, Group, Session } from "../types";
+import type { Bot, Group, InstanceInfo, Session } from "../types";
 
 export const MAP_HEADER_HEIGHT = 64;
 const PAGE_PADDING = 16;
@@ -42,6 +44,7 @@ function statusOf(bot: Bot): TeamMapStatus {
 function useTeamMap(session: Session, admin: boolean, active: boolean) {
   const [snapshot, setSnapshot] = useState<TeamMapSnapshot>(EMPTY_TEAM_MAP_SNAPSHOT);
   const [computers, setComputers] = useState<TeamComputerInfo[]>([]);
+  const [instances, setInstances] = useState<InstanceInfo[]>([]);
   const [round, setRound] = useState(0);
   useEffect(() => {
     if (!active) return;
@@ -60,8 +63,13 @@ function useTeamMap(session: Session, admin: boolean, active: boolean) {
     void loadTeamComputers(session, controller.signal).then(setComputers).catch(() => undefined);
     return () => controller.abort();
   }, [session, admin, round]);
+  useEffect(() => {
+    let live = true;
+    void loadInstances(session).then((list) => { if (live) setInstances(list); }).catch(() => undefined);
+    return () => { live = false; };
+  }, [session, round]);
   const reload = useCallback(() => setRound((value) => value + 1), []);
-  return { snapshot, computers, reload };
+  return { snapshot, computers, instances, reload };
 }
 
 const Backdrop = memo(function Backdrop() {
@@ -93,9 +101,10 @@ function botLabel(bot: Bot): string {
   return [bot.name, bot.chiefOfStaff ? "Chief of Staff" : "", bot.title, status.tone === "idle" ? "" : status.label].filter(Boolean).join(", ");
 }
 
-function BotCard({ bot, session, chief, width, onOpen, onDetails }: {
+function BotCard({ bot, session, model, chief, width, onOpen, onDetails }: {
   bot: Bot;
   session: Session;
+  model?: string;
   chief?: boolean;
   width?: number;
   onOpen: (bot: Bot) => void;
@@ -105,7 +114,7 @@ function BotCard({ bot, session, chief, width, onOpen, onDetails }: {
   return (
     <Pressable
       accessibilityRole="button"
-      accessibilityLabel={botLabel(bot)}
+      accessibilityLabel={[botLabel(bot), model].filter(Boolean).join(", ")}
       accessibilityHint="Opens the chat. Touch and hold for the bot's page."
       onPress={() => onOpen(bot)}
       onLongPress={() => onDetails(bot)}
@@ -118,6 +127,7 @@ function BotCard({ bot, session, chief, width, onOpen, onDetails }: {
           {chief && <Icon name="crown" size={15} color={colors.warning} />}
         </View>
         <Text style={styles.cardRole} numberOfLines={1}>{chief && bot.title ? `Chief of Staff · ${bot.title}` : role}</Text>
+        {model ? <Text style={styles.cardModel} numberOfLines={1}>{model}</Text> : null}
         <Status bot={bot} />
       </View>
     </Pressable>
@@ -148,9 +158,10 @@ function RoomRow({ room, bots, session, onOpen, onDetails }: { room: Group; bots
   );
 }
 
-function DepartmentPanel({ department, bots, session, estimatedWidth, onBot, onBotDetails, onRoom, onRoomDetails, onComputer }: {
+function DepartmentPanel({ department, bots, models, session, estimatedWidth, onBot, onBotDetails, onRoom, onRoomDetails, onComputer }: {
   department: Department;
   bots: Bot[];
+  models: ReadonlyMap<string, string>;
   session: Session;
   estimatedWidth: number;
   onBot: (bot: Bot) => void;
@@ -188,7 +199,7 @@ function DepartmentPanel({ department, bots, session, estimatedWidth, onBot, onB
       </View>
       {section.chiefs.length > 0 && (
         <View style={styles.chiefs}>
-          {section.chiefs.map((bot) => <BotCard key={bot.id} bot={bot} session={session} chief onOpen={onBot} onDetails={onBotDetails} />)}
+          {section.chiefs.map((bot) => <BotCard key={bot.id} bot={bot} session={session} model={models.get(bot.id)} chief onOpen={onBot} onDetails={onBotDetails} />)}
         </View>
       )}
       {lines !== "" && (
@@ -198,7 +209,7 @@ function DepartmentPanel({ department, bots, session, estimatedWidth, onBot, onB
       )}
       {section.members.length > 0 && (
         <View style={styles.grid}>
-          {section.members.map((bot) => <BotCard key={bot.id} bot={bot} session={session} width={grid.cardWidth} onOpen={onBot} onDetails={onBotDetails} />)}
+          {section.members.map((bot) => <BotCard key={bot.id} bot={bot} session={session} model={models.get(bot.id)} width={grid.cardWidth} onOpen={onBot} onDetails={onBotDetails} />)}
         </View>
       )}
       {empty && <Text style={styles.empty}>No bots in this department yet.</Text>}
@@ -246,10 +257,11 @@ export function BotMap({ session, active, onClose }: { session: Session; active:
   const admin = useApp(isAdmin);
   const insets = useSafeAreaInsets();
   const window = useWindowDimensions();
-  const { snapshot, computers, reload } = useTeamMap(session, admin, active);
+  const { snapshot, computers, instances, reload } = useTeamMap(session, admin, active);
 
   const map = useMemo(() => buildPhoneTeamMap({ bots, groups, sections, snapshot, computers }), [bots, groups, sections, snapshot, computers]);
   const names = useMemo(() => new Map(bots.map((bot) => [bot.id, bot.name])), [bots]);
+  const models = useMemo(() => new Map(bots.map((bot) => [bot.id, modelLabel(bot.modelSelection, instances)])), [bots, instances]);
   const innerWidth = Math.min(window.width, 720) - PAGE_PADDING * 2 - PANEL_PADDING * 2;
 
   const openBot = useCallback((bot: Bot) => {
@@ -322,6 +334,7 @@ export function BotMap({ session, active, onClose }: { session: Session; active:
             key={department.section.key}
             department={department}
             bots={bots}
+            models={models}
             session={session}
             estimatedWidth={innerWidth}
             onBot={openBot}
@@ -370,6 +383,7 @@ const styles = StyleSheet.create({
   cardName: { color: colors.text, fontSize: 15, fontWeight: "600", flexShrink: 1 },
   chiefName: { fontSize: 17 },
   cardRole: { color: colors.muted, fontSize: 12.5, marginTop: 1 },
+  cardModel: { color: colors.faint, fontSize: 11.5, marginTop: 1 },
   status: { flexDirection: "row", alignItems: "center", gap: 5, marginTop: 3 },
   statusDot: { width: 7, height: 7, borderRadius: 3.5 },
   statusText: { fontSize: 12, fontWeight: "600" },

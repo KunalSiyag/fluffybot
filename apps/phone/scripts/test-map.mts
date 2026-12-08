@@ -176,3 +176,14 @@ test("the dock rises just above the keyboard and only when covered", () => {
   assert.equal(keyboardDuration(undefined), 250);
   assert.equal(keyboardDuration(320), 320);
 });
+
+test("a card names the bot's model as the engine lists it, falling back to its id", async () => {
+  const { modelLabel } = await import(source("model-label.ts")) as typeof import("../src/model-label.ts");
+  const instances = [{ instanceId: "gmi", displayName: "GMI Cloud", models: { default: "deepseek-v4", options: [{ id: "deepseek-v4", label: "DeepSeek V4" }] } }] as never;
+  assert.equal(modelLabel({ instanceId: "gmi", model: "deepseek-v4" }, instances), "DeepSeek V4");
+  assert.equal(modelLabel({ instanceId: "gmi", model: "" }, instances), "DeepSeek V4");
+  assert.equal(modelLabel({ instanceId: "gmi", model: "qwen-3" }, instances), "qwen-3");
+  assert.equal(modelLabel({ instanceId: "gone", model: "" }, instances), "gone");
+  assert.equal(modelLabel({ instanceId: "gmi", model: "deepseek-v4" }), "deepseek-v4");
+  assert.equal(modelLabel(undefined, instances), "");
+});
