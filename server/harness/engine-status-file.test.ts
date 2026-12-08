@@ -42,3 +42,17 @@ it("keeps the marks the welcome and the AI tests read: a ChatGPT plan and OpenCo
   expect(read.get("opencode")).toEqual(free);
   expect(read.get("codex")).toEqual(plan);
 });
+
+it("keeps why the last run found an engine's CLI unavailable, so the next run's first change is logged from it", () => {
+  dir = mkdtempSync(join(tmpdir(), "fluffybot-engine-status-"));
+  const status = engineStatusFile(join(dir, "providers", "engine-status.json"));
+  const slow = { state: "unavailable" as const, probe: "slow" as const, reason: "`claude` took longer than 30 seconds to answer --version." };
+  status.save([
+    { instanceId: "claude", driverKind: "claudeAgent", cli: "claude", snapshot: slow },
+    { instanceId: "codex", driverKind: "codex", cli: "codex", snapshot: { state: "unavailable", probe: "gone" as never, reason: "x" } },
+  ]);
+  flushEngineStatusFiles();
+  const read = status.read((instanceId) => instanceId === "claude" ? { driverKind: "claudeAgent", cli: "claude" } : { driverKind: "codex", cli: "codex" });
+  expect(read.get("claude")).toEqual(slow);
+  expect(read.get("codex")).toEqual({ state: "unavailable", reason: "x" });
+});

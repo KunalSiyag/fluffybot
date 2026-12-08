@@ -10,6 +10,7 @@ import {
   type SpawnOptions,
 } from "node:child_process";
 import { closeSync, existsSync, readdirSync, readFileSync } from "node:fs";
+import type { EngineProbe } from "../shared/engine-probe.ts";
 import type { Readable, Writable } from "node:stream";
 import { join } from "node:path";
 import { botBox, type WrappedSpawn } from "./bot-box/box.ts";
@@ -252,16 +253,51 @@ export function execCli(
   }
 }
 
+/** How long a CLI's `--version` read, or a check that an install starts, may take before it counts as slow. */
+export const PROBE_TIMEOUT_MS = 30_000;
+/** The same read once the CLI has answered on this machine: its files are in the page cache by then. */
+export const VERSION_TIMEOUT_MS = 8_000;
+
+export type CliVersionRead = { version: string } | { reason: string; probe: EngineProbe };
+
 /** Concurrent probes on a busy machine can outlast the timeout, so a CLI that answered before keeps its last version. */
-export function cliVersionReader(cli: string): (err: Error | null, stdout: string) => { version: string } | { reason: string } {
+export function cliVersionReader(cli: string): (err: Error | null, stdout: string, stderr?: string, timeoutMs?: number) => CliVersionRead {
   let last: string | null = null;
-  return (err, stdout) => {
+  return (err, stdout, stderr = "", timeoutMs = VERSION_TIMEOUT_MS) => {
     const version = err ? "" : stdout.trim();
     if (version) return { version: (last = version) };
-    const failure = err as (NodeJS.ErrnoException & { killed?: boolean }) | null;
+    const failure = err as (NodeJS.ErrnoException & { killed?: boolean; signal?: NodeJS.Signals | null }) | null;
     const timedOut = failure?.killed === true && typeof failure.code !== "string";
     if (timedOut && last) return { version: last };
-    return { reason: timedOut ? `\`${cli}\` took longer than 8 seconds to answer --version. The machine may be busy; check again.` : `\`${cli}\` CLI not found` };
+    if (timedOut) {
+      return { probe: "slow", reason: `\`${cli}\` took longer than ${Math.round(timeoutMs / 1000)} seconds to answer --version. The machine may be busy; check again.` };
+    }
+    if (failure?.code === "ENOENT") return { probe: "missing", reason: `\`${cli}\` CLI not found` };
+    const said = stderr.split(/\r?\n/).map((line) => line.trim()).find(Boolean)?.slice(0, 300);
+    const how = failure?.signal ? `was stopped by ${failure.signal}${failure.signal === "SIGKILL" ? "; the machine may be out of memory" : ""}`
+      : typeof failure?.code === "number" ? `exited with code ${failure.code}`
+      : failure ? `could not start: ${failure.message}` : "printed no version";
+    return { probe: "failed", reason: `\`${cli} --version\` ${how}${said ? `: ${said}` : ""}. Check again.` };
+  };
+}
+
+/**
+ * Reads `cli --version`, and a read that was slow or failed once more before reporting it, so one stalled start is
+ * never taken for a missing CLI. Until the CLI has answered here, a read gets `coldMs`: the first start after a box
+ * restarts reads every file of the CLI from a cold disk.
+ */
+export function cliVersionProbe(cli: string, { coldMs = PROBE_TIMEOUT_MS, warmMs = VERSION_TIMEOUT_MS } = {}): (env: NodeJS.ProcessEnv) => Promise<CliVersionRead> {
+  const versionOf = cliVersionReader(cli);
+  let answered = false;
+  const readOnce = (env: NodeJS.ProcessEnv, timeout: number) => new Promise<CliVersionRead>((resolve) => {
+    execCli(cli, ["--version"], { timeout, env }, (err, stdout, stderr) => resolve(versionOf(err, stdout, stderr, timeout)));
+  });
+  return async (env) => {
+    const timeout = answered ? warmMs : coldMs;
+    let read = await readOnce(env, timeout);
+    if ("probe" in read && read.probe !== "missing") read = await readOnce(env, timeout);
+    if ("version" in read) answered = true;
+    return read;
   };
 }
 

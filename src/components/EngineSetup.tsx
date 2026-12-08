@@ -9,6 +9,7 @@ import { ClaudeSignIn } from "./ClaudeSignIn";
 import { RefreshEngines } from "./EngineLibrary";
 import { AppCopyNotice, AppCopySetup } from "./EngineAppCopy";
 import { installCommandFor, noteAppCopySwitch } from "@/state/engine-install";
+import { inconclusiveProbe } from "../../shared/engine-probe";
 
 export { installCommandFor };
 import { keyEntry, keyForInstance, type KeyId } from "./keys/key-catalog";
@@ -26,6 +27,33 @@ export function offersSignIn(instance: InstanceInfo | undefined): boolean {
 
 export function needsCli(instance: InstanceInfo | undefined): boolean {
   return instance?.snapshot.state !== "available";
+}
+
+function ProbeRetry({ instance, className, unframed, quiet }: { instance: InstanceInfo; className?: string; unframed: boolean; quiet: boolean }) {
+  const { reason, probe } = instance.snapshot;
+  return (
+    <div data-engine-setup-retry={probe} className={cn(!unframed && "rounded-xl border border-hairline/40 bg-control/30 p-3", className)}>
+      <div className="flex items-start gap-2.5">
+        <span className="mt-0.5 flex size-7 shrink-0 items-center justify-center rounded-lg bg-inset text-ink-secondary">
+          <AlertTriangle size={14} />
+        </span>
+        <div className="min-w-0">
+          <div className="text-[13px] font-semibold text-ink">
+            {t(probe === "failed" ? "engineSetup.probeFailedTitle" : "engineSetup.probeSlowTitle", { name: instance.displayName })}
+          </div>
+          <p className="mt-0.5 text-[12px] leading-relaxed text-ink-secondary">{t("engineSetup.probeRetryDesc")}</p>
+        </div>
+      </div>
+      {reason && (
+        <p {...(quiet ? {} : { role: "alert" })} className={cn("mt-2 whitespace-pre-wrap text-[12px] leading-relaxed", quiet ? "text-ink-tertiary" : "text-danger")}>
+          {reason}
+        </p>
+      )}
+      <div className="mt-2">
+        <RefreshEngines key={instance.instanceId} />
+      </div>
+    </div>
+  );
 }
 
 export function serverTerminal(cloudHome: boolean): boolean {
@@ -533,6 +561,10 @@ export function EngineSetup({
       : signInCommand
         ? t("engineSetup.installDescSignIn")
         : t("engineSetup.installDesc"));
+
+  if (inconclusiveProbe(instance.snapshot)) {
+    return <ProbeRetry instance={instance} className={className} unframed={unframed} quiet={quiet} />;
+  }
 
   if (apiKeySetup(instance)) {
     return <ApiKeyEngineSetup instance={instance} className={className} unframed={unframed} />;

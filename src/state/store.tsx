@@ -420,7 +420,7 @@ export interface InstanceInfo {
   policy?: { organizationName: string; reason: string; team?: boolean };
   snapshot: {
     state: "available" | "unavailable";
-    reason?: string;
+    reason?: string; probe?: import("../../shared/engine-probe").EngineProbe;
     authenticated?: boolean;
     chatgptPlan?: boolean;
     /** Ready only through OpenCode's free no-login models: a backup, never "an AI already works". */

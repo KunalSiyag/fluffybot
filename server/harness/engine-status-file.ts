@@ -42,6 +42,7 @@ export function snapshotFrom(value: unknown): ProviderSnapshot | null {
   return {
     state: raw.state,
     ...(text(raw.reason) ? { reason: raw.reason } : {}),
+    ...(raw.probe === "missing" || raw.probe === "slow" || raw.probe === "failed" ? { probe: raw.probe } : {}),
     ...(flag(raw.authenticated) ? { authenticated: raw.authenticated } : {}),
     ...(flag(raw.chatgptPlan) ? { chatgptPlan: raw.chatgptPlan } : {}),
     // Until the start-up read reaches it, OpenCode on its free models alone still ranks and reads as the backup it is.

@@ -1,6 +1,7 @@
 // Provider instance registry — port of upstream's ProviderInstanceRegistryLive behavior, minus Effect.
-import { findCliCandidates } from "../env-path.ts";
-import { installNpmEngine, npmAvailable, serverInstallFor, standaloneLookupPath } from "../engine-install.ts";
+import { findCliCandidates, resetPathCache } from "../env-path.ts";
+import { installNpmEngine, npmAvailable, npmPackageOf, serverInstallFor, standaloneLookupPath } from "../engine-install.ts";
+import { repairNpmEngines, type NpmEngine } from "../engine-repair.ts";
 import { installStandaloneEngine, isAppStandaloneCopy, type StandaloneInstalled } from "../engine-standalone.ts";
 import { withEngineMemory } from "../engine-memory.ts";
 import { withEngineHomes } from "../engine-homes/engine-homes.ts";
@@ -9,6 +10,7 @@ import { engineStatusFile, snapshotFrom } from "./engine-status-file.ts";
 import { withUnaskedStops } from "./unasked-stop.ts";
 export { engineMemory } from "../engine-memory.ts";
 import { clientInstall } from "../contracts.ts";
+import { inconclusiveProbe } from "../../shared/engine-probe.ts";
 import type {
   AnyProviderDriver,
   EngineAccess,
@@ -101,6 +103,12 @@ export function enginesByUse(selections: ReadonlyArray<{ instanceId: InstanceId 
 
 type SharedRead = { generation: number; settledAt?: number; read: Promise<ProviderSnapshot> };
 
+function availability(snapshot: ProviderSnapshot | undefined): string {
+  if (!snapshot) return "unknown";
+  if (snapshot.state === "available") return "available";
+  return snapshot.probe ? `unavailable/${snapshot.probe}` : "unavailable";
+}
+
 export class ProviderRegistry {
   private byId = new Map<InstanceId, RegistryEntry>();
   private cliByInstance = new Map<InstanceId, string>();
@@ -117,15 +125,17 @@ export class ProviderRegistry {
   private readonly npmPresent: () => boolean;
   private readonly status: ReturnType<typeof engineStatusFile> | null;
   private readonly installStandalone: InstallStandalone;
+  private readonly log: (line: string) => void;
 
   constructor(
     drivers: readonly AnyProviderDriver[],
-    options: { enginesBaseDir?: string; npmAvailable?: () => boolean; statusFile?: string; installStandalone?: InstallStandalone } = {},
+    options: { enginesBaseDir?: string; npmAvailable?: () => boolean; statusFile?: string; installStandalone?: InstallStandalone; log?: (line: string) => void } = {},
   ) {
     this.enginesBaseDir = options.enginesBaseDir;
     this.npmPresent = options.npmAvailable ?? npmAvailable;
     this.status = options.statusFile ? engineStatusFile(options.statusFile) : null;
     this.installStandalone = options.installStandalone ?? installStandaloneEngine;
+    this.log = options.log ?? ((line) => console.warn(line));
     this.driversByKind = new Map(drivers.map((d) => [d.driverKind, d]));
   }
 
@@ -199,7 +209,8 @@ export class ProviderRegistry {
 
   /**
    * One engine's status read, bounded and shared: callers join the probe in flight, and one that finished within
-   * SNAPSHOT_REUSE_MS answers again, so the CLI is not spawned twice for the same answer. A failed read is never reused.
+   * SNAPSHOT_REUSE_MS answers again, so the CLI is not spawned twice for the same answer. A failed read, or one whose CLI
+   * was slow or failed to answer, is never reused.
    * Replaced on the driver's own instance, beneath a decorator's checks, which still run on every read; an object
    * spread would evaluate getters such as `models` once.
    */
@@ -211,7 +222,8 @@ export class ProviderRegistry {
         && (held.settledAt === undefined || Date.now() - held.settledAt < SNAPSHOT_REUSE_MS)) return held.read;
       const current: SharedRead = { generation: this.snapshotGeneration, read: withinDeadline(read) };
       held = current;
-      current.read.then(() => { current.settledAt = Date.now(); }, () => { if (held === current) held = undefined; });
+      const drop = () => { if (held === current) held = undefined; };
+      current.read.then((snapshot) => { if (inconclusiveProbe(snapshot)) drop(); else current.settledAt = Date.now(); }, drop);
       return current.read;
     };
   }
@@ -421,17 +433,45 @@ export class ProviderRegistry {
     const generation = this.snapshotGeneration;
     try {
       snapshot = await instance.snapshot();
-      this.readsOf.set(instance, { snapshot, at: Date.now(), generation });
+      // Stale at once: the engine list shows it, and reads the CLI again in the background.
+      this.readsOf.set(instance, { snapshot, at: inconclusiveProbe(snapshot) ? 0 : Date.now(), generation });
     } catch (e) {
       snapshot = { state: "unavailable", reason: e instanceof Error ? e.message : String(e) };
     }
     // Only while this is still the live instance: a reload may have replaced it during the read.
     if (this.byId.get(instance.instanceId)?.live === instance) {
+      this.noteAvailability(instance, snapshot);
       this.lastSnapshots.set(instance.instanceId, snapshot);
       this.unread?.delete(instance.instanceId);
       this.saveStatus();
     }
     return snapshot;
+  }
+
+  /** One line per change, so a box's log counts how often an engine went away and came back. */
+  private noteAvailability(instance: ProviderInstance, snapshot: ProviderSnapshot): void {
+    const from = availability(this.lastSnapshots.get(instance.instanceId) ?? this.seeds.get(instance.instanceId));
+    const to = availability(snapshot);
+    if (from === to || (from === "unknown" && to === "available")) return;
+    const why = (snapshot.state === "available" ? snapshot.version : snapshot.reason)?.replace(/\s+/g, " ").trim();
+    this.log(`engine availability: ${instance.instanceId} (${instance.driverKind}) ${from} -> ${to}${why ? `: ${why}` : ""}`);
+  }
+
+  /** In the background at start-up: an engine npm installed into the app's own folder whose package a restored home
+   * lost is installed again. Returns the packages it reinstalled. */
+  async repairNpmEngines(): Promise<string[]> {
+    const engines = new Map<string, NpmEngine>();
+    for (const driver of this.driversByKind.values()) {
+      const pkg = driver.install?.managed ? null : npmPackageOf(driver.install);
+      const cli = cliDefaultOf(driver);
+      if (pkg && cli && !engines.has(pkg)) engines.set(pkg, { pkg, cli });
+    }
+    const repaired = await repairNpmEngines([...engines.values()], { baseDir: this.enginesBaseDir, log: this.log });
+    if (repaired.length) {
+      resetPathCache();
+      this.forgetSnapshots();
+    }
+    return repaired;
   }
 
   private saveStatus(): void {

@@ -2912,8 +2912,8 @@ if (store.needsSeed()) { firstEngineRead(); await refreshUnsetModelSelections();
 else enginesRead = registry.readAtStart(enginesByUse([cfg.defaultModelSelection, ...store.bots.map((bot) => bot.modelSelection)]), firstEngineRead).then(async ({ engines, changed }) => {
   await refreshUnsetModelSelections(engines); if (changed) broadcast({ kind: "config", ...configStatus() });
 }).catch((error) => console.warn(`[engines] reading the engines at start failed: ${error instanceof Error ? error.message : String(error)}`)).finally(() => { enginesRead = null; });
-const startupCatalogs = registry.instances().flatMap((instance) =>
-  instance.startupModelRefresh ? [instance.startupModelRefresh] : []);
+void registry.repairNpmEngines().then((repaired) => { if (repaired.length) broadcast({ kind: "config", ...configStatus() }); }, (error) => console.warn(`[engines] repairing the engines at start failed: ${error instanceof Error ? error.message : String(error)}`));
+const startupCatalogs = registry.instances().flatMap((instance) => instance.startupModelRefresh ? [instance.startupModelRefresh] : []);
 for (const pending of startupCatalogs) {
   void pending.then(async () => {
     try { await refreshUnsetModelSelections(); }

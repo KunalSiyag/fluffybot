@@ -9,7 +9,7 @@ import type { Coordinator } from "./coordinator.ts";
 import { readyToRun, selectDefaultModelSelection, type SelectableInstance } from "./default-model-selection.ts";
 import { closestModel } from "./drivers/chat-recovery.ts";
 import { classifyError, modelUnavailable } from "./drivers/retry.ts";
-import { PROBE_TIMEOUT_MS } from "./engine-install.ts";
+import { PROBE_TIMEOUT_MS } from "./procs.ts";
 import { spokenLineFields } from "./live-call-record.ts";
 import type { WorkOrigin } from "./peer-provenance.ts";
 import type { BotRecord, Message, Store, TaskRecord } from "./store.ts";

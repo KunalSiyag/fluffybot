@@ -167,6 +167,24 @@ describe("install from Settings on the server", () => {
     expect(render(engine)).toMatch(/role="alert" class="[^"]*text-danger">`kimi` isn&#x27;t installed/);
   });
 
+  it("offers the install only for a missing CLI: one that was slow or failed to answer gets Check again and its reason", () => {
+    const missing = render(npmEngine({ state: "unavailable", probe: "missing", reason: "`kimi` CLI not found" }));
+    expect(missing).toContain("Install Kimi here");
+
+    const slowReason = "`kimi` took longer than 30 seconds to answer --version, twice. The machine may be busy; check again.";
+    const slow = render(npmEngine({ state: "unavailable", probe: "slow", reason: slowReason }));
+    expect(slow).toContain("Kimi didn&#x27;t answer in time");
+    expect(slow).toContain(slowReason);
+    expect(slow).toContain("Check again");
+    expect(slow).not.toMatch(/Install Kimi here|npm install -g kimi-fixture|Set up Kimi/);
+
+    const failed = render(npmEngine({ state: "unavailable", probe: "failed", reason: "`kimi --version` was stopped by SIGKILL." }));
+    expect(failed).toContain("Kimi didn&#x27;t start");
+    expect(failed).toContain("was stopped by SIGKILL.");
+    expect(failed).toContain("Check again");
+    expect(failed).not.toMatch(/Install Kimi here|npm install -g kimi-fixture/);
+  });
+
   it("falls back to the terminal command when the server cannot install", () => {
     const markup = render(npmEngine({ state: "unavailable", reason: "`kimi` CLI not found" }, false));
     expect(markup).not.toContain("Install Kimi here");

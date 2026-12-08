@@ -3,6 +3,7 @@
 import type { ApprovalMode } from "../shared/approval-mode.ts";
 import type { ToolIdentity, ToolScope } from "../shared/tool-scope.ts";
 import type { EffortLevel } from "../shared/wire.ts";
+import type { EngineProbe } from "../shared/engine-probe.ts";
 import type {
   DriverKind, InstanceId, ModelVariantOption, RuntimeEventListener, ThreadId, TurnId,
 } from "../shared/runtime-events.ts";
@@ -345,6 +346,8 @@ export interface ProviderSnapshot {
   authenticationUnavailableReason?: string;
   state: "available" | "unavailable";
   reason?: string;
+  /** Set when the CLI's version read is why the engine is unavailable. */
+  probe?: EngineProbe;
   authenticated?: boolean;
   /** Display identity from the provider CLI, never credentials; `method` is a personal login or the workspace API key. */
   account?: { email?: string; organization?: string; method?: "login" | "api-key" };

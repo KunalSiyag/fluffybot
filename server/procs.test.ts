@@ -1,5 +1,5 @@
 import { spawn } from "node:child_process";
-import { mkdtempSync, readFileSync } from "node:fs";
+import { chmodSync, mkdtempSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
@@ -7,6 +7,7 @@ import { describe, expect, it } from "vitest";
 import { hostTimeout } from "./testing/host-timeout.ts";
 import {
   assertSafeCliArgv,
+  cliVersionProbe,
   cliVersionReader,
   describeSpawnFailure,
   estimatedWindowsCommandLineChars,
@@ -111,7 +112,7 @@ describe("CLI version probes", () => {
     const timedOut = await new Promise<Error | null>((resolve) => {
       execCli(process.execPath, ["-e", "setInterval(() => {}, 1000)"], { timeout: 200 }, (error) => resolve(error));
     });
-    expect(cliVersionReader("claude")(timedOut, "")).toEqual({ reason: expect.stringContaining("took longer than 8 seconds") });
+    expect(cliVersionReader("claude")(timedOut, "")).toEqual({ probe: "slow", reason: expect.stringContaining("took longer than 8 seconds") });
     const read = cliVersionReader("claude");
     expect(read(null, " 2.1.302\n")).toEqual({ version: "2.1.302" });
     expect(read(timedOut, "")).toEqual({ version: "2.1.302" });
@@ -119,6 +120,64 @@ describe("CLI version probes", () => {
       execCli(process.execPath, ["-e", "process.on('SIGTERM', () => process.exit(1)); setInterval(() => {}, 1000)"], { timeout: 200 }, (error) => resolve(error));
     });
     expect(read(trapped, "")).toEqual({ version: "2.1.302" });
-    expect(read(Object.assign(new Error("spawn claude ENOENT"), { code: "ENOENT" }), "")).toEqual({ reason: "`claude` CLI not found" });
+    expect(read(Object.assign(new Error("spawn claude ENOENT"), { code: "ENOENT" }), "")).toEqual({ probe: "missing", reason: "`claude` CLI not found" });
+  }, hostTimeout(20_000));
+
+  // A stand-in CLI whose Nth run follows the Nth word of FAKE_PLAN: hang, late (answers after 400 ms), exit, kill, or answer.
+  function plannedCli(plan: string): { cli: string; env: NodeJS.ProcessEnv; runs: () => number } {
+    const dir = mkdtempSync(join(tmpdir(), "fluffybot-version-probe-"));
+    const cli = join(dir, "claude");
+    const state = join(dir, "runs");
+    writeFileSync(cli, `#!${process.execPath}
+const fs = require("node:fs");
+const runs = Number(fs.existsSync(process.env.FAKE_STATE) ? fs.readFileSync(process.env.FAKE_STATE, "utf8") : 0) + 1;
+fs.writeFileSync(process.env.FAKE_STATE, String(runs));
+const step = process.env.FAKE_PLAN.split(",")[runs - 1] || "answer";
+const answer = () => process.stdout.write("2.1.302 (Claude Code)\\n");
+if (step === "hang") setInterval(() => {}, 1000);
+else if (step === "late") setTimeout(answer, 400);
+else if (step === "exit") { process.stderr.write("Error: Cannot find module 'claude-native'\\n"); process.exit(3); }
+else if (step === "kill") process.kill(process.pid, "SIGKILL");
+else answer();
+`);
+    chmodSync(cli, 0o755);
+    return { cli, env: { ...process.env, FAKE_PLAN: plan, FAKE_STATE: state }, runs: () => Number(readFileSync(state, "utf8")) };
+  }
+
+  it.skipIf(process.platform === "win32")("reads a CLI that timed out once again before reporting, and never calls a slow CLI missing", async () => {
+    const once = plannedCli("hang,answer");
+    expect(await cliVersionProbe(once.cli, { coldMs: 300, warmMs: 300 })(once.env)).toEqual({ version: "2.1.302 (Claude Code)" });
+    expect(once.runs()).toBe(2);
+    const twice = plannedCli("hang,hang");
+    const slow = await cliVersionProbe(twice.cli, { coldMs: 300, warmMs: 300 })(twice.env);
+    expect(slow).toEqual({ probe: "slow", reason: expect.stringContaining("took longer than") });
+    expect(JSON.stringify(slow)).not.toMatch(/not found|install/i);
+    expect(twice.runs()).toBe(2);
+  }, hostTimeout(20_000));
+
+  it.skipIf(process.platform === "win32")("gives the first read, on a cold disk, the longer timeout and later reads the short one", async () => {
+    const late = plannedCli("late,late,late");
+    const read = cliVersionProbe(late.cli, { coldMs: 5_000, warmMs: 100 });
+    expect(await read(late.env)).toEqual({ version: "2.1.302 (Claude Code)" });
+    // Warm, a late answer is a timeout, and the CLI that answered before keeps its version.
+    expect(await read(late.env)).toEqual({ version: "2.1.302 (Claude Code)" });
+    expect(late.runs()).toBe(2);
+  }, hostTimeout(20_000));
+
+  it.skipIf(process.platform === "win32")("says a CLI that exits with an error or is killed failed, after one more try", async () => {
+    const exits = plannedCli("exit,exit");
+    expect(await cliVersionProbe(exits.cli, { coldMs: 5_000 })(exits.env)).toEqual({ probe: "failed", reason: expect.stringMatching(/exited with code 3.*Cannot find module 'claude-native'/s) });
+    expect(exits.runs()).toBe(2);
+    const killed = plannedCli("kill,kill");
+    expect(await cliVersionProbe(killed.cli, { coldMs: 5_000 })(killed.env)).toEqual({ probe: "failed", reason: expect.stringContaining("SIGKILL") });
+    const recovers = plannedCli("kill,answer");
+    expect(await cliVersionProbe(recovers.cli, { coldMs: 5_000 })(recovers.env)).toEqual({ version: "2.1.302 (Claude Code)" });
+  }, hostTimeout(20_000));
+
+  it.skipIf(process.platform === "win32")("says a CLI that is not there, or a link whose package is gone, is missing, without a second try", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "fluffybot-version-probe-"));
+    expect(await cliVersionProbe(join(dir, "claude"))({ ...process.env })).toEqual({ probe: "missing", reason: expect.stringContaining("CLI not found") });
+    symlinkSync("../lib/node_modules/@anthropic-ai/claude-code/cli.js", join(dir, "dangling"));
+    expect(await cliVersionProbe(join(dir, "dangling"))({ ...process.env })).toEqual({ probe: "missing", reason: expect.stringContaining("CLI not found") });
   }, hostTimeout(20_000));
 });

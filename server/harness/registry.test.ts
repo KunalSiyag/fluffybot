@@ -464,6 +464,61 @@ describe("ProviderRegistry", () => {
     expect(fake.probes).toEqual(["a", "a", "a", "a"]);
   });
 
+  it("never keeps a slow or failed probe as the engine list's answer: the next read probes again", async () => {
+    for (const probe of ["slow", "failed"] as const) {
+      const options: Parameters<typeof makeFakeDriver>[0] = { answer: { state: "unavailable", probe, reason: `claude was ${probe}` } };
+      const fake = makeFakeDriver(options);
+      const registry = new ProviderRegistry([fake.driver], { log: () => {} });
+      await registry.load({ a: { driver: "fake" } });
+      const reuse = { ms: ENGINE_LIST_REUSE_MS, changed: vi.fn() };
+
+      expect((await registry.describe({ reuse }))[0].snapshot).toMatchObject({ state: "unavailable", probe });
+      delete options.answer;
+      expect((await registry.describe({ reuse }))[0].snapshot).toMatchObject({ state: "unavailable", probe });
+      await vi.waitFor(() => expect(reuse.changed).toHaveBeenCalledTimes(1));
+      expect((await registry.describe({ reuse }))[0].snapshot).toEqual({ state: "available", version: "0.0.0-fake" });
+      expect(fake.probes).toEqual(["a", "a"]);
+    }
+  });
+
+  it("keeps a missing CLI as the engine list's answer, as any settled read", async () => {
+    const options: Parameters<typeof makeFakeDriver>[0] = { answer: { state: "unavailable", probe: "missing", reason: "`claude` CLI not found" } };
+    const fake = makeFakeDriver(options);
+    const registry = new ProviderRegistry([fake.driver], { log: () => {} });
+    await registry.load({ a: { driver: "fake" } });
+    const reuse = { ms: ENGINE_LIST_REUSE_MS, changed: vi.fn() };
+    await registry.describe({ reuse });
+    delete options.answer;
+    expect((await registry.describe({ reuse }))[0].snapshot).toMatchObject({ probe: "missing" });
+    expect(fake.probes).toEqual(["a"]);
+  });
+
+  it("logs every change in an engine's availability with its reason, and nothing when it stays the same", async () => {
+    const options: Parameters<typeof makeFakeDriver>[0] = { answer: { state: "unavailable", probe: "missing", reason: "`claude` CLI not found" } };
+    const fake = makeFakeDriver(options);
+    const lines: string[] = [];
+    const registry = new ProviderRegistry([fake.driver], { log: (line) => lines.push(line) });
+    await registry.load({ claude: { driver: "fake" } });
+
+    await registry.describe();
+    registry.forgetSnapshots();
+    await registry.describe();
+    delete options.answer;
+    registry.forgetSnapshots();
+    await registry.describe();
+    registry.forgetSnapshots();
+    await registry.describe();
+    options.answer = { state: "unavailable", probe: "slow", reason: "`claude` took longer than 30 seconds to answer --version." };
+    registry.forgetSnapshots();
+    await registry.describe();
+
+    expect(lines).toEqual([
+      "engine availability: claude (fake) unknown -> unavailable/missing: `claude` CLI not found",
+      "engine availability: claude (fake) unavailable/missing -> available: 0.0.0-fake",
+      "engine availability: claude (fake) available -> unavailable/slow: `claude` took longer than 30 seconds to answer --version.",
+    ]);
+  });
+
   it("disposeAll disposes every live instance and empties the registry", async () => {
     const fake = makeFakeDriver();
     const registry = new ProviderRegistry([fake.driver]);

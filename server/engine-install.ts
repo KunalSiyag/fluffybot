@@ -9,11 +9,10 @@ import { npmEnginesPrefix } from "./engine-roots.ts";
 import { registerStandaloneBinDirs, standaloneAssetFor, standaloneRunEnv } from "./engine-standalone.ts";
 import { STANDALONE_RELEASES } from "./standalone-releases.ts";
 import { augmentedPath, findCliCandidates, registerPathDir, resetPathCache } from "./env-path.ts";
-import { execCli, killCliTree, spawnCli } from "./procs.ts";
+import { execCli, killCliTree, PROBE_TIMEOUT_MS, spawnCli } from "./procs.ts";
 
 const MAX_OUTPUT = 64 * 1024;
 const DEFAULT_TIMEOUT_MS = 10 * 60_000;
-export const PROBE_TIMEOUT_MS = 30_000;
 
 export function enginesPrefix(baseDir = DATA_DIR): string {
   return npmEnginesPrefix(baseDir);
