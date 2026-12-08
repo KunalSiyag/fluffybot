@@ -159,6 +159,7 @@ export function InboxScreen({ navigation }: ScreenProps<"Inbox">) {
   const loading = useApp((state) => state.botsLoading);
   const error = useApp((state) => state.botsError);
   const connected = useApp((state) => state.connected);
+  const reconnecting = useApp((state) => state.reconnecting);
   const profile = useApp((state) => state.profile);
   const insets = useSafeAreaInsets();
   const [search, setSearch] = useState("");
@@ -292,10 +293,10 @@ export function InboxScreen({ navigation }: ScreenProps<"Inbox">) {
           <Pressable accessibilityRole="button" accessibilityLabel="Account" onPress={() => { tap(); navigation.navigate("Account"); }}>
             <InitialAvatar name={profile?.name || session.serverName} size={46} />
           </Pressable>
-          {!connected && bots.length > 0 && <Text style={inboxStyles.offline}>Reconnecting…</Text>}
+          {(reconnecting || (!connected && bots.length > 0)) && <Text style={inboxStyles.offline}>Reconnecting…</Text>}
           <CircleButton icon="add" size={46} iconSize={26} accessibilityLabel="New bot or group chat" onPress={create} />
         </View>
-        {!!error && bots.length === 0 && <Text style={inboxStyles.error}>{error}</Text>}
+        {!!error && !reconnecting && bots.length === 0 && <Text style={inboxStyles.error}>{error}</Text>}
         <FlatList
           data={entries}
           keyExtractor={(entry) => `${entry.kind}:${entry.id}`}

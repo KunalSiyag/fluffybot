@@ -21,7 +21,7 @@ Checks:
 ```sh
 npx tsc --noEmit
 node --experimental-strip-types scripts/test-computer.mts
-node --experimental-strip-types --test scripts/test-map.mts scripts/test-links.mts scripts/test-storage.mts scripts/test-discovery.mts
+node --experimental-strip-types --test scripts/test-map.mts scripts/test-links.mts scripts/test-storage.mts scripts/test-discovery.mts scripts/test-sign-in.mts
 node --experimental-strip-types scripts/gen-novnc.mts --check
 ```
 
@@ -29,7 +29,9 @@ Fluffy is drawn once, in `shared/fluffy.ts` at the repository root; `node --expe
 
 ## Sign in once
 
-Paste your GMI API key once. When Expo Go loaded the app from your own FluffyBot, the app signs in there. Otherwise it finds the FluffyBot running in your GMI account, or starts one there when you have none (`src/gmi-fluffybot.generated.ts`, a copy of `shared/gmi-fluffybot.ts`); GMI bills your account while it runs. It redeems the key for a session, and keeps the session and key in the device keychain (`expo-secure-store`). When a redeploy moves the address or the session ends, the app finds your FluffyBot again and signs back in by itself. When your FluffyBot is no longer running, the sign-in screen offers **Start my FluffyBot** with the saved key, so there is nothing to type. A pairing code or QR from the desktop app works too; that sign-in cannot recover by itself and may be client-only.
+Paste your GMI API key once. When Expo Go loaded the app from your own FluffyBot, the app signs in there. Otherwise it finds the FluffyBot running in your GMI account, or starts one there when you have none (`src/gmi-fluffybot.generated.ts`, a copy of `shared/gmi-fluffybot.ts`); GMI bills your account while it runs. It redeems the key for a session, and keeps the session and key in the device keychain (`expo-secure-store`). When a redeploy moves the address or the session ends, the app finds your FluffyBot again and signs back in by itself. When your FluffyBot is no longer running, the sign-in screen offers **Start my FluffyBot** with the saved key, so there is nothing to type. A pairing code or QR from the desktop app works too, keeps a saved key, and stays on the server it paired with; that sign-in cannot recover by itself and may be client-only.
+
+No network, an error page or a box GMI is restarting never signs the phone out: the inbox shows **Reconnecting…** and tries again, waiting 2 s, then twice as long each time up to a minute. Only the server's own 401 for `/api/auth/session` ends a session. A key phone gives up only when GMI lists no running FluffyBot, or GMI or the FluffyBot refuses the key, three times in a row over more than two minutes; only a refused key is deleted. **Account → Sign-outs on this phone** counts every sign-out by reason since the log began and shows forced sign-outs per week and the latest five; the log keeps the latest twenty (`src/sign-outs.ts`, AsyncStorage `fluffybot.sign-outs.v1`).
 
 ## Screens
 

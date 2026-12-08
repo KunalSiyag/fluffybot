@@ -1,5 +1,6 @@
 import { useFocusEffect } from "@react-navigation/native";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Alert } from "react-native";
 import { loadTimeZone, saveTimeZone } from "../../api";
 import { loadProviderInstances } from "../../api-providers";
 import { loadPlans, loadUsage } from "../../api-settings";
@@ -8,7 +9,8 @@ import { Group, Note, Row, ScreenHeader } from "../../components/List";
 import { signedInCount } from "../../components/ProviderStatus";
 import { Screen } from "../../components/Screen";
 import type { ScreenProps } from "../../navigation";
-import { errorText, signOut, useApp, useSession } from "../../store";
+import { describeSignOuts, forcedSignOuts, type SignOutLog } from "../../sign-outs";
+import { errorText, loadSignOuts, signOut, useApp, useSession } from "../../store";
 import appConfig from "../../../app.json";
 import { botUsage, deviceTimeZone, formatMoney, groupCost, sameTimeZone, sumUsage, usageHeadline } from "./format";
 import { ADMIN_ONLY, InlineError, Section, SettingsScroll, confirm, readTimeZoneAuto, useClientOnly, useResource, writeTimeZoneAuto } from "./parts";
@@ -33,7 +35,14 @@ export function AccountScreen({ navigation }: ScreenProps<"Account">) {
   const [autoZone, setAutoZone] = useState(false);
   const [zoneError, setZoneError] = useState("");
   const [signingOut, setSigningOut] = useState(false);
+  const [signOuts, setSignOuts] = useState<SignOutLog | null>(null);
   const syncedZone = useRef("");
+
+  useFocusEffect(
+    useCallback(() => {
+      void loadSignOuts().then(setSignOuts).catch(() => undefined);
+    }, []),
+  );
 
   const reloadZone = zone.reload;
   useFocusEffect(
@@ -166,6 +175,13 @@ export function AccountScreen({ navigation }: ScreenProps<"Account">) {
 
         <Section>
           <Group>
+            <Row
+              icon="pulse"
+              tint="#8E8E93"
+              title="Sign-outs on this phone"
+              value={signOuts ? `${forcedSignOuts(signOuts)} forced` : ""}
+              onPress={signOuts ? () => Alert.alert("Sign-outs on this phone", describeSignOuts(signOuts)) : undefined}
+            />
             <Row icon="log-in" title="Sign out" destructive chevron={false} loading={signingOut} disabled={signingOut} onPress={() => void signOutNow()} />
           </Group>
           <Note>{`${session?.serverName ?? host}${host && session?.serverName !== host ? ` · ${host}` : ""} · FluffyBot ${appConfig.expo.version}`}</Note>

@@ -11,8 +11,11 @@ export interface KeyStore {
 /** What the phone keeps in the device keychain (expo-secure-store). */
 export const SECURE_NAMES = { session: "session", gmiKey: "gmi-key" } as const;
 
-/** What the phone keeps in AsyncStorage. `unsecuredSession` is a sign-in kept there before the keychain held it. */
-export const PLAIN_NAMES = { computerLeases: "computer.leases.v1", timeZoneAuto: "tz-auto", unsecuredSession: "session.v1" } as const;
+/**
+ * What the phone keeps in AsyncStorage. `unsecuredSession` is a sign-in kept there before the keychain held it;
+ * `signOuts` is the log of why the phone was signed out.
+ */
+export const PLAIN_NAMES = { computerLeases: "computer.leases.v1", timeZoneAuto: "tz-auto", unsecuredSession: "session.v1", signOuts: "sign-outs.v1" } as const;
 
 export function storageKey(name: string): string {
   return `${PRODUCT_ID}.${name}`;

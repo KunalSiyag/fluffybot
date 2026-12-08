@@ -4,12 +4,11 @@ import { isPairLink, parsePairLink } from "./app-links";
 import type { AuthFlow, Bot, Group, InstanceInfo, Message, PairResponse, Responder, Session } from "./types";
 
 export class ApiError extends Error {
-  constructor(
-    message: string,
-    readonly status: number,
-  ) {
+  readonly status: number;
+  constructor(message: string, status: number) {
     super(message);
     this.name = "ApiError";
+    this.status = status;
   }
 }
 
@@ -127,6 +126,25 @@ export interface AuthSession {
 
 export async function loadAuthSession(session: Session): Promise<AuthSession> {
   return request(api(session, "/api/auth/session"), jsonInit(session.token));
+}
+
+export type SessionHealth = "ok" | "gone" | "unreachable";
+
+/**
+ * Security: only the session's own server answering 401 ends a sign-in. No network, a proxy's error page or a captive
+ * portal's login (another origin, or a 200 that is not the server's JSON) says nothing about the session.
+ */
+export async function checkSession(session: Session): Promise<SessionHealth> {
+  try {
+    const response = await fetch(api(session, "/api/auth/session"), jsonInit(session.token));
+    const fromServer = !response.url || response.url.startsWith(`${session.origin}/`);
+    if (response.status === 401) return fromServer ? "gone" : "unreachable";
+    if (!response.ok || !fromServer) return "unreachable";
+    const body = (await response.json()) as { kind?: unknown } | null;
+    return typeof body?.kind === "string" ? "ok" : "unreachable";
+  } catch {
+    return "unreachable";
+  }
 }
 
 export async function signOutSession(session: Session): Promise<void> {

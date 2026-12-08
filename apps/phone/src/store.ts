@@ -5,6 +5,7 @@ import { AppState as NativeAppState } from "react-native";
 import EventSource from "react-native-sse";
 import {
   ApiError,
+  checkSession,
   jsonInit,
   loadAuthSession,
   loadBots,
@@ -21,6 +22,7 @@ import {
 } from "./api";
 import { FluffyBotSetupError, ensureFluffyBot, type FluffyBotStep } from "./gmi-fluffybot.generated";
 import { applyRuntime, EMPTY_LIVE, settleStoredText, type LiveThread } from "./live";
+import { readSignOuts, recordSignOut, type SignOutLog, type SignOutReason } from "./sign-outs";
 import { adoptLegacyStorage, forgetStored, PLAIN_NAMES, SECURE_NAMES, storageKey, takeStored, type KeyStore } from "./stored-keys";
 import type { Bot, Group, Message, PairResponse, RealtimeFrame, Session } from "./types";
 
@@ -49,6 +51,8 @@ export interface ThreadState {
 export interface AppState {
   restoring: boolean;
   recovering: boolean;
+  /** The server stopped answering; the phone stays signed in and tries again with a growing pause. */
+  reconnecting: boolean;
   session: Session | null;
   signInNotice: string;
   /** A GMI key is saved on this phone, so signing in again needs no typing. */
@@ -69,6 +73,7 @@ export interface AppState {
 let state: AppState = {
   restoring: true,
   recovering: false,
+  reconnecting: false,
   session: null,
   signInNotice: "",
   hasSavedKey: false,
@@ -211,6 +216,7 @@ function parseSession(value: string | null): Session | null {
         token: parsed.token,
         serverName: typeof parsed.serverName === "string" ? parsed.serverName : parsed.origin,
         sessionLabel: typeof parsed.sessionLabel === "string" ? parsed.sessionLabel : "FluffyBot phone",
+        ...(parsed.signedInWith === "code" || parsed.signedInWith === "gmi-key" ? { signedInWith: parsed.signedInWith } : {}),
       };
     }
   } catch {
@@ -219,12 +225,13 @@ function parseSession(value: string | null): Session | null {
   return null;
 }
 
-function sessionFrom(origin: string, result: PairResponse): Session {
+function sessionFrom(origin: string, result: PairResponse, signedInWith: Session["signedInWith"]): Session {
   return {
     origin,
     token: result.token,
     serverName: result.environment.label || new URL(origin).host,
     sessionLabel: result.session.label,
+    signedInWith,
   };
 }
 
@@ -248,21 +255,18 @@ async function afterSignIn() {
   if (!session) return;
   void refreshBots();
   startRealtime();
-  try {
-    const auth = await loadAuthSession(session);
-    setState((current) => ({ ...current, auth }));
-    if (auth.scopes?.includes("admin")) {
-      const config = await fetch(`${session.origin}/api/config`, jsonInit(session.token))
-        .then((response) => (response.ok ? response.json() : null))
-        .catch(() => null) as { profile?: { name?: string; email?: string } } | null;
-      if (config?.profile) {
-        setState((current) => ({ ...current, profile: { name: config.profile?.name ?? "", email: config.profile?.email ?? auth.email ?? "" } }));
-      }
-    } else if (auth.email) {
-      setState((current) => ({ ...current, profile: { name: "", email: auth.email ?? "" } }));
+  const auth = await loadAuthSession(session).catch(() => null);
+  if (!auth || state.session !== session) return;
+  setState((current) => ({ ...current, auth }));
+  if (auth.scopes?.includes("admin")) {
+    const config = await fetch(`${session.origin}/api/config`, jsonInit(session.token))
+      .then((response) => (response.ok ? response.json() : null))
+      .catch(() => null) as { profile?: { name?: string; email?: string } } | null;
+    if (config?.profile) {
+      setState((current) => ({ ...current, profile: { name: config.profile?.name ?? "", email: config.profile?.email ?? auth.email ?? "" } }));
     }
-  } catch (cause) {
-    if (cause instanceof ApiError && (cause.status === 401 || cause.status === 403)) void recover();
+  } else if (auth.email) {
+    setState((current) => ({ ...current, profile: { name: "", email: auth.email ?? "" } }));
   }
 }
 
@@ -308,16 +312,16 @@ export async function signInWithGmiKey(key: string, address?: string, onStep?: (
   if (!trimmed) throw new Error("Paste your GMI API key.");
   if (address?.trim()) {
     const origin = normalizeServerInput(address).origin;
-    await adopt(sessionFrom(origin, await pairWithGmiKey(origin, trimmed)), trimmed);
+    await adopt(sessionFrom(origin, await pairWithGmiKey(origin, trimmed), "gmi-key"), trimmed);
     return;
   }
   const served = await pairAtServingOrigin(trimmed);
   if (served) {
-    await adopt(sessionFrom(served.origin, served.result), trimmed);
+    await adopt(sessionFrom(served.origin, served.result, "gmi-key"), trimmed);
     return;
   }
   const { origin } = await ensureFluffyBot(trimmed, { create: true, ...(onStep ? { onStep } : {}) });
-  await adopt(sessionFrom(origin, await pairWithGmiKey(origin, trimmed)), trimmed);
+  await adopt(sessionFrom(origin, await pairWithGmiKey(origin, trimmed), "gmi-key"), trimmed);
 }
 
 export async function signInWithSavedKey(onStep?: (step: FluffyBotStep) => void) {
@@ -331,45 +335,66 @@ export async function signInWithSavedKey(onStep?: (step: FluffyBotStep) => void)
 
 export async function signInWithCode(origin: string, code: string) {
   const result = await pairWithCode(origin, code);
-  await adopt(sessionFrom(origin, result), null);
+  await adopt(sessionFrom(origin, result, "code"));
 }
 
 let recovering: Promise<void> | null = null;
 
-/** The deployment's endpoint moves on every redeploy and sessions can be revoked: the saved GMI key finds and reopens it. */
+type Trouble = "no-fluffybot" | "key-refused";
+
+/** GMI restarting or replacing a box looks like no FluffyBot or a refused key for a while, so only a run of them counts. */
+const TROUBLE_REPEATS = 3;
+const TROUBLE_SPAN_MS = 2 * 60_000;
+let trouble: { kind: Trouble; first: number; count: number } | null = null;
+
+function troubleOf(cause: unknown): Trouble | null {
+  if (cause instanceof FluffyBotSetupError) return cause.code === "no-fluffybot" ? "no-fluffybot" : cause.code === "bad-key" ? "key-refused" : null;
+  return cause instanceof ApiError && (cause.status === 401 || cause.status === 403) ? "key-refused" : null;
+}
+
+function lasting(kind: Trouble): boolean {
+  const now = Date.now();
+  trouble = trouble?.kind === kind ? { ...trouble, count: trouble.count + 1 } : { kind, first: now, count: 1 };
+  return trouble.count >= TROUBLE_REPEATS && now - trouble.first > TROUBLE_SPAN_MS;
+}
+
+/**
+ * The server stopped answering this phone. A session its server ended is opened again with the saved GMI key, which
+ * also finds the deployment again when a redeploy moved it; without a key, only that server's 401 signs the phone out.
+ */
 export function recover(): Promise<void> {
-  if (recovering) return recovering;
+  const session = state.session;
+  if (recovering || !session) return recovering ?? Promise.resolve();
+  const still = () => state.session === session;
   recovering = (async () => {
     setState((current) => ({ ...current, recovering: true }));
     try {
-      const key = await SecureStore.getItemAsync(SECURE_GMI_KEY);
-      const session = state.session;
+      const health = await checkSession(session);
+      if (health === "ok" || !still()) return;
+      setState((current) => ({ ...current, reconnecting: true }));
+      const key = session.signedInWith === "code" ? null : await SecureStore.getItemAsync(SECURE_GMI_KEY);
       if (!key) {
-        if (session) await forget("This phone was signed out. Sign in again to continue.");
+        if (health === "gone") await forget("session-ended", "This phone was signed out. Sign in again to continue.", { keepKey: true });
         return;
       }
       const { origin } = await ensureFluffyBot(key);
-      if (session && origin !== session.origin) {
-        const moved = { ...session, origin };
-        try {
-          await loadAuthSession(moved);
-          await adopt(moved, key);
-          return;
-        } catch {
-          // the session did not survive the move; pair again below
-        }
-      }
-      const result = await pairWithGmiKey(origin, key);
-      await adopt(sessionFrom(origin, result), key);
+      const moved = { ...session, origin };
+      const there = origin === session.origin ? health : await checkSession(moved);
+      if (there === "unreachable") return;
+      const next = there === "ok" ? moved : sessionFrom(origin, await pairWithGmiKey(origin, key), "gmi-key");
+      trouble = null;
+      if (still()) await adopt(next, key);
     } catch (cause) {
-      if (cause instanceof FluffyBotSetupError && cause.code === "no-fluffybot") {
+      const kind = troubleOf(cause);
+      if (!kind || !lasting(kind) || !still()) return;
+      if (kind === "no-fluffybot") {
         const key = await SecureStore.getItemAsync(SECURE_GMI_KEY);
         const served = key ? await pairAtServingOrigin(key) : null;
         // Starting a FluffyBot costs money, so the person presses the button; the saved key means no typing.
-        if (served) await adopt(sessionFrom(served.origin, served.result), key);
-        else await forget("Your FluffyBot is not running in your GMI account.", { keepKey: true });
-      } else if ((cause instanceof FluffyBotSetupError && cause.code === "bad-key") || (cause instanceof ApiError && (cause.status === 401 || cause.status === 403))) {
-        await forget("Your GMI key no longer opens your FluffyBot. Sign in with a new key.");
+        if (served) await adopt(sessionFrom(served.origin, served.result, "gmi-key"), key);
+        else await forget("no-fluffybot", "Your FluffyBot is not running in your GMI account.", { keepKey: true });
+      } else {
+        await forget("key-refused", "Your GMI key no longer opens your FluffyBot. Sign in with a new key.");
       }
     } finally {
       setState((current) => ({ ...current, recovering: false }));
@@ -379,12 +404,16 @@ export function recover(): Promise<void> {
   return recovering;
 }
 
-async function forget(notice: string, options: { keepKey?: boolean } = {}) {
+async function forget(reason: SignOutReason, notice: string, options: { keepKey?: boolean } = {}) {
   stopRealtime();
+  stopResync();
+  trouble = null;
+  await recordSignOut(plainStore, reason).catch(() => undefined);
   await persistSession(null, options.keepKey ? undefined : null);
   setState((current) => ({
     ...current,
     session: null,
+    reconnecting: false,
     signInNotice: notice,
     hasSavedKey: options.keepKey ? current.hasSavedKey : false,
     auth: null,
@@ -400,7 +429,31 @@ async function forget(notice: string, options: { keepKey?: boolean } = {}) {
 export async function signOut() {
   const session = state.session;
   if (session) await signOutSession(session);
-  await forget("");
+  await forget("signed-out", "");
+}
+
+export function loadSignOuts(): Promise<SignOutLog> {
+  return readSignOuts(plainStore);
+}
+
+const RESYNC_FIRST_MS = 2_000;
+const RESYNC_MAX_MS = 60_000;
+let resyncTimer: ReturnType<typeof setTimeout> | null = null;
+let resyncDelay = RESYNC_FIRST_MS;
+
+function scheduleResync() {
+  if (resyncTimer || !state.session) return;
+  resyncTimer = setTimeout(() => {
+    resyncTimer = null;
+    void refreshBots();
+  }, resyncDelay);
+  resyncDelay = Math.min(resyncDelay * 2, RESYNC_MAX_MS);
+}
+
+function stopResync() {
+  if (resyncTimer) clearTimeout(resyncTimer);
+  resyncTimer = null;
+  resyncDelay = RESYNC_FIRST_MS;
 }
 
 function seedThreads(bots: Array<Bot | Group>, threads: Record<string, ThreadState>): Record<string, ThreadState> {
@@ -426,11 +479,13 @@ export async function refreshBots() {
       sections: snapshot.sections ?? current.sections,
       threads: seedThreads([...snapshot.bots, ...(snapshot.groups ?? [])], current.threads),
       botsLoading: false,
+      reconnecting: false,
     }));
+    trouble = null;
+    stopResync();
   } catch (cause) {
     setState((current) => ({ ...current, botsLoading: false, botsError: errorText(cause) }));
-    if (cause instanceof ApiError && cause.status === 401) void recover();
-    else if (!(cause instanceof ApiError)) void recover();
+    void recover().then(scheduleResync);
   }
 }
 
@@ -730,7 +785,9 @@ function connectRealtime() {
     events = null;
     setState((current) => ({ ...current, connected: false }));
     if (event.type === "error" && (event.xhrStatus === 401 || event.xhrStatus === 403)) {
-      void recover();
+      void recover().then(() => {
+        if (!events) scheduleReconnect();
+      });
       return;
     }
     scheduleReconnect();

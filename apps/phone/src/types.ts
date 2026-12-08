@@ -3,6 +3,8 @@ export interface Session {
   token: string;
   serverName: string;
   sessionLabel: string;
+  /** A pairing code's sign-in stays on its server; the saved GMI key never moves it to the key's FluffyBot. */
+  signedInWith?: "gmi-key" | "code";
 }
 
 export type BotActivity = "working" | "waiting-on-you" | "idle" | "no-signal" | "dead" | "parked.computer";
