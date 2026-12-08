@@ -1,105 +1,50 @@
 import { useNavigation } from "@react-navigation/native";
-import { memo, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { AccessibilityInfo, AppState, PanResponder, Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View, type GestureResponderEvent } from "react-native";
+import { memo, useCallback, useEffect, useMemo, useState } from "react";
+import { Platform, Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import Svg, { Circle, Defs, G, Path, Pattern, RadialGradient, Rect, Stop, Text as SvgText } from "react-native-svg";
+import Svg, { Circle, Defs, Path, Pattern, Rect } from "react-native-svg";
 import { loadTeamComputers, loadTeamMap } from "../api-map";
+import { BotAvatar } from "../components/Avatar";
 import { tap } from "../components/Buttons";
 import { Glass } from "../components/Glass";
+import { GroupAvatar } from "../components/GroupAvatar";
 import { Icon } from "../components/Icon";
 import { EmptyState } from "../components/List";
-import { useReduceMotion } from "../components/useReduceMotion";
 import {
-  arrowHead,
-  arrowsShown,
-  centroid,
-  edgeEnd,
-  fitBounds,
-  labelOpacity,
-  pinchTo,
-  spread,
-  toWorld,
-  tween,
-  type ViewTransform,
-} from "../map/gestures";
-import {
-  buildBotMap,
-  EMPTY_TEAM_MAP,
-  layoutKey,
-  linkCounts,
-  neighbourhood,
-  nodeRadius,
-  simulationInput,
-  type BotMapGraph,
-  type MapEdgeKind,
-  type MapNode,
+  buildPhoneTeamMap,
+  departmentGrid,
+  departmentSummary,
+  reportingLines,
+  roomLead,
+  teamMapSummary,
+  type Department,
   type TeamComputerInfo,
-  type TeamMapSnapshot,
-} from "../map/graph";
-import { ForceSimulation, type Point } from "../map/simulation";
-import { fluffyColor } from "../mascot/fluffy.generated";
+} from "../map/team-layout";
+import { EMPTY_TEAM_MAP_SNAPSHOT, teamMapStatus, type TeamMapEdge, type TeamMapSnapshot, type TeamMapStatus } from "../team-map.generated";
 import { isAdmin, useApp } from "../store";
 import { colors } from "../theme";
-import type { Session } from "../types";
+import { formatInboxTime } from "../time";
+import type { Bot, Group, Session } from "../types";
 
 export const MAP_HEADER_HEIGHT = 64;
-const CANVAS = "#0d0d10";
-const GROUP_COLOR = "#B9AEF5";
-const COMPUTER_COLOR = "#8d8d96";
-const HOT_LINK = "#A3ADFF";
-const BOTTOM_SPACE = 150;
+const PAGE_PADDING = 16;
+const PANEL_PADDING = 14;
+const REPORT_LINE_HEIGHT = 22;
 const REFRESH_MS = 15_000;
-const WARM_UP_TICKS = 120;
-const TOUCH_SLOP = 6;
-const HIT_SLOP_PX = 16;
-const HOLD_MS = 380;
-const FIT_MS = 420;
 
-interface LinkLook {
-  label: string;
-  width: number;
-  opacity: number;
-  dash?: [number, number];
+const TONE: Record<TeamMapStatus["tone"], string> = { success: colors.lime, warning: colors.warning, danger: colors.danger, idle: colors.faint };
+
+function statusOf(bot: Bot): TeamMapStatus {
+  const status = teamMapStatus(bot);
+  return status.tone === "warning" ? { ...status, label: "Needs you" } : status;
 }
 
-const LINK_LOOK: Record<MapEdgeKind, LinkLook> = {
-  handoff: { label: "Handing off now", width: 1.8, opacity: 0.95 },
-  queued: { label: "Hand-off queued", width: 1.3, opacity: 0.7, dash: [6, 4] },
-  lead: { label: "Leads the group", width: 1.5, opacity: 0.5 },
-  member: { label: "In a group", width: 1, opacity: 0.28 },
-  mention: { label: "Mentioned", width: 0.9, opacity: 0.45, dash: [1.5, 3] },
-  direct: { label: "Talk directly", width: 1, opacity: 0.38, dash: [4, 3] },
-  together: { label: "Share a group", width: 0.6, opacity: 0.08 },
-  computer: { label: "Share a computer", width: 0.9, opacity: 0.32, dash: [2, 4] },
-};
-
-const LEGEND_ORDER: MapEdgeKind[] = ["handoff", "queued", "lead", "member", "mention", "direct", "computer"];
-
-function nodeColor(node: MapNode): string {
-  if (node.kind === "bot") return fluffyColor(node.bot.color);
-  return node.kind === "group" ? GROUP_COLOR : COMPUTER_COLOR;
-}
-
-function nodeName(node: MapNode): string {
-  return node.kind === "bot" ? node.bot.name : node.kind === "group" ? node.group.name : node.computer.name;
-}
-
-function nodeSummary(node: MapNode, links: number): string {
-  const linked = `${links} ${links === 1 ? "link" : "links"}`;
-  if (node.kind === "bot") return [node.bot.title, node.bot.busy ? "Working" : node.bot.activity === "waiting-on-you" ? "Waiting for you" : "", linked].filter(Boolean).join(" · ");
-  if (node.kind === "group") return `Group chat · ${node.members.length} ${node.members.length === 1 ? "bot" : "bots"}`;
-  return `Shared computer · ${linked}`;
-}
-
-function openLabel(node: MapNode): string {
-  return node.kind === "bot" ? "Open chat" : node.kind === "group" ? "Open group chat" : "Open computers";
-}
-
-function useTeamMap(session: Session, admin: boolean) {
-  const [snapshot, setSnapshot] = useState<TeamMapSnapshot>(EMPTY_TEAM_MAP);
+function useTeamMap(session: Session, admin: boolean, active: boolean) {
+  const [snapshot, setSnapshot] = useState<TeamMapSnapshot>(EMPTY_TEAM_MAP_SNAPSHOT);
   const [computers, setComputers] = useState<TeamComputerInfo[]>([]);
   const [round, setRound] = useState(0);
   useEffect(() => {
+    if (!active) return;
     const controller = new AbortController();
     const load = () => void loadTeamMap(session, controller.signal).then(setSnapshot).catch(() => undefined);
     load();
@@ -108,7 +53,7 @@ function useTeamMap(session: Session, admin: boolean) {
       controller.abort();
       clearInterval(timer);
     };
-  }, [session, round]);
+  }, [session, round, active]);
   useEffect(() => {
     if (!admin) return;
     const controller = new AbortController();
@@ -119,39 +64,12 @@ function useTeamMap(session: Session, admin: boolean) {
   return { snapshot, computers, reload };
 }
 
-function useScreenReader(): boolean {
-  const [on, setOn] = useState(false);
-  useEffect(() => {
-    let alive = true;
-    void AccessibilityInfo.isScreenReaderEnabled().then((value) => { if (alive) setOn(value); }).catch(() => undefined);
-    const subscription = AccessibilityInfo.addEventListener("screenReaderChanged", setOn);
-    return () => {
-      alive = false;
-      subscription.remove();
-    };
-  }, []);
-  return on;
-}
-
-function useSimulation(graph: BotMapGraph, links: ReadonlyMap<string, number>): ForceSimulation {
-  const cache = useRef<{ key: string; sim: ForceSimulation } | null>(null);
-  const key = layoutKey(graph);
-  if (cache.current?.key !== key) {
-    const previous = cache.current?.sim.positions();
-    const input = simulationInput(graph, links);
-    const sim = new ForceSimulation(input.nodes, input.links, previous);
-    if (!previous) for (let step = 0; step < WARM_UP_TICKS; step += 1) sim.tick();
-    cache.current = { key, sim };
-  }
-  return cache.current.sim;
-}
-
 const Backdrop = memo(function Backdrop() {
   return (
     <Svg style={StyleSheet.absoluteFill} pointerEvents="none">
       <Defs>
         <Pattern id="dots" width={22} height={22} patternUnits="userSpaceOnUse">
-          <Circle cx={1.5} cy={1.5} r={1} fill="#ffffff" fillOpacity={0.07} />
+          <Circle cx={1.5} cy={1.5} r={1} fill="#ffffff" fillOpacity={0.06} />
         </Pattern>
       </Defs>
       <Rect width="100%" height="100%" fill="url(#dots)" />
@@ -159,504 +77,316 @@ const Backdrop = memo(function Backdrop() {
   );
 });
 
-function Legend({ kinds }: { kinds: MapEdgeKind[] }) {
-  if (kinds.length === 0) return null;
+function Status({ bot }: { bot: Bot }) {
+  const status = statusOf(bot);
+  if (status.tone === "idle") return null;
   return (
-    <Glass radius={18} style={mapStyles.legend} pointerEvents="none">
-      {kinds.map((kind) => {
-        const look = LINK_LOOK[kind];
-        return (
-          <View key={kind} style={mapStyles.legendItem}>
-            <Svg width={20} height={6}>
-              <Path
-                d="M1 3 L19 3"
-                stroke={kind === "handoff" ? HOT_LINK : "#ffffff"}
-                strokeOpacity={Math.max(0.45, look.opacity)}
-                strokeWidth={Math.max(1.2, look.width)}
-                strokeDasharray={look.dash}
-                strokeLinecap="round"
-              />
-            </Svg>
-            <Text style={mapStyles.legendText}>{look.label}</Text>
-          </View>
-        );
-      })}
-    </Glass>
+    <View style={styles.status}>
+      <View style={[styles.statusDot, { backgroundColor: TONE[status.tone] }]} />
+      <Text style={[styles.statusText, { color: TONE[status.tone] }]} numberOfLines={1}>{status.label}</Text>
+    </View>
   );
 }
 
-function CardButton({ label, primary, onPress, onLongPress }: { label: string; primary?: boolean; onPress: () => void; onLongPress?: () => void }) {
+function botLabel(bot: Bot): string {
+  const status = statusOf(bot);
+  return [bot.name, bot.chiefOfStaff ? "Chief of Staff" : "", bot.title, status.tone === "idle" ? "" : status.label].filter(Boolean).join(", ");
+}
+
+function BotCard({ bot, session, chief, width, onOpen, onDetails }: {
+  bot: Bot;
+  session: Session;
+  chief?: boolean;
+  width?: number;
+  onOpen: (bot: Bot) => void;
+  onDetails: (bot: Bot) => void;
+}) {
+  const role = bot.title || (chief ? "Chief of Staff" : "Bot");
   return (
     <Pressable
       accessibilityRole="button"
-      accessibilityLabel={label}
-      onPress={onPress}
-      onLongPress={onLongPress}
-      style={({ pressed }) => [mapStyles.cardButton, primary && mapStyles.cardPrimary, pressed && { opacity: 0.7 }]}
+      accessibilityLabel={botLabel(bot)}
+      accessibilityHint="Opens the chat. Touch and hold for the bot's page."
+      onPress={() => onOpen(bot)}
+      onLongPress={() => onDetails(bot)}
+      style={({ pressed }) => [styles.card, chief && styles.chiefCard, width !== undefined && { width }, pressed && styles.pressed]}
     >
-      <Text style={[mapStyles.cardButtonText, primary && mapStyles.cardPrimaryText]}>{label}</Text>
+      <BotAvatar bot={bot} session={session} size={chief ? 44 : 34} />
+      <View style={styles.cardText}>
+        <View style={styles.nameRow}>
+          <Text style={[styles.cardName, chief && styles.chiefName]} numberOfLines={1}>{bot.name}</Text>
+          {chief && <Icon name="crown" size={15} color={colors.warning} />}
+        </View>
+        <Text style={styles.cardRole} numberOfLines={1}>{chief && bot.title ? `Chief of Staff · ${bot.title}` : role}</Text>
+        <Status bot={bot} />
+      </View>
     </Pressable>
   );
 }
 
-function NodeList({ graph, links, onOpen, onDetails, header }: { graph: BotMapGraph; links: ReadonlyMap<string, number>; onOpen: (node: MapNode) => void; onDetails: (node: MapNode) => void; header: ReactNode }) {
-  const names = new Map(graph.nodes.map((node) => [node.id, nodeName(node)]));
+function RoomRow({ room, bots, session, onOpen, onDetails }: { room: Group; bots: Bot[]; session: Session; onOpen: (room: Group) => void; onDetails: (room: Group) => void }) {
+  const members = room.memberIds.filter((id) => bots.some((bot) => bot.id === id && !bot.hidden)).length;
+  const lead = roomLead(room, bots);
+  const detail = [`${members} ${members === 1 ? "bot" : "bots"}`, lead ? `led by ${lead.name}` : ""].filter(Boolean).join(" · ");
   return (
-    <ScrollView contentContainerStyle={mapStyles.list}>
-      {header}
-      {graph.nodes.map((node) => {
-        const near = [...neighbourhood(graph, node.id)].filter((id) => id !== node.id).map((id) => names.get(id)).filter(Boolean);
-        return (
-          <Pressable
-            key={node.id}
-            accessibilityRole="button"
-            accessibilityLabel={`${nodeName(node)}, ${nodeSummary(node, links.get(node.id) ?? 0)}${near.length ? `, linked to ${near.join(", ")}` : ""}`}
-            accessibilityHint="Opens it. Touch and hold for details."
-            onPress={() => onOpen(node)}
-            onLongPress={() => onDetails(node)}
-            style={mapStyles.listRow}
-          >
-            <View style={[mapStyles.listDot, { backgroundColor: nodeColor(node) }]} />
-            <Text style={mapStyles.listName}>{nodeName(node)}</Text>
-          </Pressable>
-        );
-      })}
-    </ScrollView>
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={`${room.name}, group chat, ${detail}`}
+      accessibilityHint="Opens the group chat. Touch and hold for its settings."
+      onPress={() => onOpen(room)}
+      onLongPress={() => onDetails(room)}
+      style={({ pressed }) => [styles.room, pressed && styles.pressed]}
+    >
+      <GroupAvatar group={room} bots={bots} session={session} size={32} />
+      <View style={styles.cardText}>
+        <Text style={styles.roomName} numberOfLines={1}>{room.name}</Text>
+        <Text style={styles.cardRole} numberOfLines={1}>{detail}</Text>
+      </View>
+      {room.working && <View style={[styles.statusDot, { backgroundColor: colors.lime }]} />}
+      <Icon name="chevron-forward" size={16} color={colors.faint} />
+    </Pressable>
   );
 }
 
-type Gesture =
-  | { mode: "pending"; hit: string | null; start: Point; held: boolean; timer: ReturnType<typeof setTimeout> | null }
-  | { mode: "drag"; id: string }
-  | { mode: "view"; start: ViewTransform; focal: Point; distance: number; touches: number };
+function DepartmentPanel({ department, bots, session, estimatedWidth, onBot, onBotDetails, onRoom, onRoomDetails, onComputer }: {
+  department: Department;
+  bots: Bot[];
+  session: Session;
+  estimatedWidth: number;
+  onBot: (bot: Bot) => void;
+  onBotDetails: (bot: Bot) => void;
+  onRoom: (room: Group) => void;
+  onRoomDetails: (room: Group) => void;
+  onComputer?: () => void;
+}) {
+  const { section, rooms, computer } = department;
+  const [measured, setMeasured] = useState<number | null>(null);
+  const width = measured ?? estimatedWidth;
+  const grid = departmentGrid(section.members.length, width);
+  const lines = section.chiefs.length > 0 && section.members.length > 0 ? reportingLines(grid, width, REPORT_LINE_HEIGHT) : "";
+  const empty = section.chiefs.length + section.members.length === 0;
+  return (
+    <View style={styles.panel}>
+      <View style={styles.panelHead} onLayout={(event) => setMeasured(Math.floor(event.nativeEvent.layout.width))}>
+        <View style={styles.cardText}>
+          <Text style={styles.panelName} numberOfLines={1} accessibilityRole="header">{section.name}</Text>
+          <Text style={styles.panelSub} numberOfLines={1}>{departmentSummary(department)}</Text>
+        </View>
+        {computer && (
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={`Desktop for ${section.name}: ${computer.name}, ${computer.state}`}
+            disabled={!onComputer}
+            onPress={onComputer}
+            hitSlop={6}
+            style={({ pressed }) => [styles.computer, pressed && styles.pressed]}
+          >
+            <Icon name="desktop" size={14} color={colors.secondary} />
+            <Text style={styles.computerText} numberOfLines={1}>{computer.name}</Text>
+          </Pressable>
+        )}
+      </View>
+      {section.chiefs.length > 0 && (
+        <View style={styles.chiefs}>
+          {section.chiefs.map((bot) => <BotCard key={bot.id} bot={bot} session={session} chief onOpen={onBot} onDetails={onBotDetails} />)}
+        </View>
+      )}
+      {lines !== "" && (
+        <Svg width={width} height={REPORT_LINE_HEIGHT} accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
+          <Path d={lines} stroke={colors.border} strokeWidth={1.5} strokeLinecap="round" fill="none" />
+        </Svg>
+      )}
+      {section.members.length > 0 && (
+        <View style={styles.grid}>
+          {section.members.map((bot) => <BotCard key={bot.id} bot={bot} session={session} width={grid.cardWidth} onOpen={onBot} onDetails={onBotDetails} />)}
+        </View>
+      )}
+      {empty && <Text style={styles.empty}>No bots in this department yet.</Text>}
+      {rooms.length > 0 && (
+        <View style={styles.rooms}>
+          <Text style={styles.label}>Group chats</Text>
+          {rooms.map((room) => <RoomRow key={room.id} room={room} bots={bots} session={session} onOpen={onRoom} onDetails={onRoomDetails} />)}
+        </View>
+      )}
+    </View>
+  );
+}
+
+function EdgeRow({ edge, names, onOpen }: { edge: TeamMapEdge; names: ReadonlyMap<string, string>; onOpen: (edge: TeamMapEdge) => void }) {
+  const source = names.get(edge.sourceBotId);
+  const target = names.get(edge.targetBotId);
+  if (!source || !target) return null;
+  const live = edge.state !== "connected";
+  const state = edge.state === "running" ? "Running" : edge.state === "queued" ? "Queued" : edge.lastAt ? formatInboxTime(edge.lastAt) : "Connected";
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={`${source} to ${target}, ${state}${edge.reason ? `, ${edge.reason}` : ""}`}
+      onPress={() => onOpen(edge)}
+      style={({ pressed }) => [styles.edge, pressed && styles.pressed]}
+    >
+      <View style={styles.edgeNames}>
+        <Text style={styles.edgeName} numberOfLines={1}>{source}</Text>
+        <Icon name="chevron-forward" size={14} color={live ? colors.accent : colors.muted} />
+        <Text style={styles.edgeName} numberOfLines={1}>{target}</Text>
+      </View>
+      {edge.reason ? <Text style={styles.edgeReason} numberOfLines={1}>{edge.reason}</Text> : null}
+      <View style={[styles.pill, edge.state === "running" ? styles.pillRunning : edge.state === "queued" ? styles.pillQueued : null]}>
+        <Text style={[styles.pillText, { color: edge.state === "running" ? colors.lime : edge.state === "queued" ? colors.warning : colors.muted }]}>{state}</Text>
+      </View>
+    </Pressable>
+  );
+}
 
 export function BotMap({ session, active, onClose }: { session: Session; active: boolean; onClose: () => void }) {
   const navigation = useNavigation();
   const bots = useApp((state) => state.bots);
   const groups = useApp((state) => state.groups);
+  const sections = useApp((state) => state.sections);
   const admin = useApp(isAdmin);
   const insets = useSafeAreaInsets();
   const window = useWindowDimensions();
-  const reduceMotion = useReduceMotion();
-  const screenReader = useScreenReader();
-  const { snapshot, computers, reload } = useTeamMap(session, admin);
-  const [, setFrame] = useState(0);
-  const [focusId, setFocusId] = useState<string | null>(null);
+  const { snapshot, computers, reload } = useTeamMap(session, admin, active);
 
-  const graph = useMemo(() => buildBotMap({ bots, groups, snapshot, computers }), [bots, groups, snapshot, computers]);
-  const links = useMemo(() => linkCounts(graph), [graph]);
-  const nodes = useMemo(() => new Map(graph.nodes.map((node) => [node.id, node])), [graph]);
-  const legend = useMemo(() => LEGEND_ORDER.filter((kind) => graph.edges.some((edge) => edge.kind === kind)), [graph]);
-  const sim = useSimulation(graph, links);
-  const simRef = useRef(sim);
-  simRef.current = sim;
+  const map = useMemo(() => buildPhoneTeamMap({ bots, groups, sections, snapshot, computers }), [bots, groups, sections, snapshot, computers]);
+  const names = useMemo(() => new Map(bots.map((bot) => [bot.id, bot.name])), [bots]);
+  const innerWidth = Math.min(window.width, 720) - PAGE_PADDING * 2 - PANEL_PADDING * 2;
 
-  const viewport = useMemo(
-    () => ({ width: window.width, top: insets.top + MAP_HEADER_HEIGHT, bottom: window.height - insets.bottom - BOTTOM_SPACE }),
-    [window.width, window.height, insets.top, insets.bottom],
-  );
-  const viewportRef = useRef(viewport);
-  viewportRef.current = viewport;
-  const view = useRef<ViewTransform | null>(null);
-  view.current ??= fitBounds(sim.bounds(24), viewport);
-  const touched = useRef(false);
-
-  const reduceRef = useRef(reduceMotion);
-  reduceRef.current = reduceMotion;
-  const [appActive, setAppActive] = useState(AppState.currentState === "active");
-  const running = active && appActive;
-  const runningRef = useRef(running);
-  runningRef.current = running;
-  const loop = useRef({ scheduled: false, raf: 0, frame: 0, dirty: false, settled: false, fit: null as null | { from: ViewTransform; to: ViewTransform; start: number } });
-
-  const kick = useCallback(() => {
-    const state = loop.current;
-    if (state.scheduled || !runningRef.current) return;
-    state.scheduled = true;
-    const step = () => {
-      const now = performance.now();
-      const current = simRef.current;
-      state.frame += 1;
-      let changed = state.dirty;
-      state.dirty = false;
-      const drifting = !reduceRef.current && !current.asleep;
-      if (drifting && state.frame % 2 === 0) {
-        current.tick();
-        changed = true;
-      }
-      if (!drifting && !state.settled) {
-        state.settled = true;
-        if (!touched.current && !reduceRef.current) state.fit = { from: view.current!, to: fitBounds(current.bounds(24), viewportRef.current), start: now };
-      }
-      if (state.fit) {
-        const progress = (now - state.fit.start) / FIT_MS;
-        view.current = tween(state.fit.from, state.fit.to, progress);
-        if (progress >= 1) state.fit = null;
-        changed = true;
-      }
-      if (changed) setFrame((value) => value + 1);
-      if (runningRef.current && (drifting || state.fit || state.dirty)) {
-        state.raf = requestAnimationFrame(step);
-      } else {
-        state.scheduled = false;
-      }
-    };
-    state.raf = requestAnimationFrame(step);
-  }, []);
-
-  const invalidate = useCallback(() => {
-    loop.current.dirty = true;
-    kick();
-  }, [kick]);
-
-  useEffect(() => {
-    const subscription = AppState.addEventListener("change", (status) => setAppActive(status === "active"));
-    return () => subscription.remove();
-  }, []);
-
-  useEffect(() => {
-    if (running) {
-      kick();
-      return;
-    }
-    cancelAnimationFrame(loop.current.raf);
-    loop.current.scheduled = false;
-  }, [running, kick, sim]);
-
-  useEffect(() => {
-    if (!reduceMotion) return;
-    sim.settle();
-    view.current = fitBounds(sim.bounds(24), viewport);
-    invalidate();
-  }, [reduceMotion, sim, viewport, invalidate]);
-
-  useEffect(() => () => cancelAnimationFrame(loop.current.raf), []);
-
-  const focusRef = useRef(focusId);
-  focusRef.current = focusId;
-  const focus = useCallback((id: string | null) => {
-    if (id && id !== focusRef.current) tap();
-    setFocusId(id);
-  }, []);
-
-  const gesture = useRef<Gesture | null>(null);
-  const canvas = useMemo(() => {
-    const clearHold = () => {
-      const current = gesture.current;
-      if (current?.mode === "pending" && current.timer) clearTimeout(current.timer);
-    };
-    const finishDrag = () => {
-      const current = gesture.current;
-      if (current?.mode === "drag") {
-        simRef.current.release(current.id);
-        invalidate();
-      }
-    };
-    const anchorView = (event: GestureResponderEvent) => {
-      const touches = event.nativeEvent.touches;
-      gesture.current = { mode: "view", start: view.current!, focal: centroid(touches), distance: spread(touches), touches: touches.length };
-    };
-    return PanResponder.create({
-      onStartShouldSetPanResponder: () => true,
-      onMoveShouldSetPanResponder: () => true,
-      onPanResponderGrant: (event) => {
-        touched.current = true;
-        loop.current.fit = null;
-        const touch = centroid(event.nativeEvent.touches);
-        const current = view.current!;
-        const hit = simRef.current.nearest(toWorld(current, touch), HIT_SLOP_PX / current.scale);
-        const pending: Gesture = { mode: "pending", hit, start: touch, held: false, timer: null };
-        if (hit) {
-          pending.timer = setTimeout(() => {
-            pending.held = true;
-            focus(hit);
-          }, HOLD_MS);
-        }
-        gesture.current = pending;
-      },
-      onPanResponderMove: (event) => {
-        const touches = event.nativeEvent.touches;
-        if (touches.length === 0) return;
-        const current = gesture.current;
-        const point = centroid(touches);
-        if (touches.length > 1 && current?.mode !== "view") {
-          clearHold();
-          finishDrag();
-          anchorView(event);
-        } else if (current?.mode === "pending") {
-          if (Math.hypot(point.x - current.start.x, point.y - current.start.y) < TOUCH_SLOP) return;
-          clearHold();
-          if (current.hit) gesture.current = { mode: "drag", id: current.hit };
-          else anchorView(event);
-        } else if (current?.mode === "view" && current.touches !== touches.length) {
-          anchorView(event);
-        }
-        const next = gesture.current;
-        if (next?.mode === "drag") {
-          const world = toWorld(view.current!, point);
-          simRef.current.pin(next.id, world.x, world.y);
-          invalidate();
-        } else if (next?.mode === "view") {
-          view.current = pinchTo(next.start, next.focal, point, next.distance, spread(touches));
-          invalidate();
-        }
-      },
-      onPanResponderRelease: () => {
-        const current = gesture.current;
-        clearHold();
-        finishDrag();
-        if (current?.mode === "pending" && !current.held) focus(current.hit);
-        gesture.current = null;
-      },
-      onPanResponderTerminate: () => {
-        clearHold();
-        finishDrag();
-        gesture.current = null;
-      },
-    });
-  }, [focus, invalidate]);
-
-  const open = useCallback((node: MapNode) => {
+  const openBot = useCallback((bot: Bot) => {
     tap();
-    if (node.kind === "bot") navigation.navigate("Chat", { botId: node.bot.id });
-    else if (node.kind === "group") navigation.navigate("GroupChat", { groupId: node.group.id });
-    else if (admin) navigation.navigate("Computers");
-  }, [navigation, admin]);
-  const details = useCallback((node: MapNode) => {
+    navigation.navigate("Chat", { botId: bot.id });
+  }, [navigation]);
+  const botDetails = useCallback((bot: Bot) => {
     tap();
-    if (node.kind === "bot") navigation.navigate("Bot", { botId: node.bot.id });
-    else if (node.kind === "group") navigation.navigate("Group", { groupId: node.group.id });
+    navigation.navigate("Bot", { botId: bot.id });
+  }, [navigation]);
+  const openRoom = useCallback((room: Group) => {
+    tap();
+    navigation.navigate("GroupChat", { groupId: room.id });
+  }, [navigation]);
+  const roomDetails = useCallback((room: Group) => {
+    tap();
+    navigation.navigate("Group", { groupId: room.id });
+  }, [navigation]);
+  const openEdge = useCallback((edge: TeamMapEdge) => {
+    tap();
+    if (edge.groupId && groups.some((group) => group.id === edge.groupId)) navigation.navigate("GroupChat", { groupId: edge.groupId, ...(edge.threadId ? { threadId: edge.threadId } : {}) });
+    else navigation.navigate("Chat", { botId: edge.targetBotId, ...(edge.threadId ? { threadId: edge.threadId } : {}) });
+  }, [navigation, groups]);
+  const openComputers = useCallback(() => {
+    tap();
+    navigation.navigate("Computers");
   }, [navigation]);
 
-  const refit = () => {
-    tap();
-    reload();
-    const to = fitBounds(sim.bounds(24), viewport);
-    if (reduceMotion) {
-      view.current = to;
-      invalidate();
-      return;
-    }
-    loop.current.fit = { from: view.current!, to, start: performance.now() };
-    kick();
-  };
-
-  const botCount = graph.nodes.filter((node) => node.kind === "bot").length;
-  const groupCount = graph.nodes.filter((node) => node.kind === "group").length;
-  const linkCount = graph.edges.filter((edge) => edge.kind !== "together").length;
-  const summary = [
-    `${botCount} ${botCount === 1 ? "bot" : "bots"}`,
-    groupCount ? `${groupCount} ${groupCount === 1 ? "group" : "groups"}` : "",
-    `${linkCount} ${linkCount === 1 ? "link" : "links"}`,
-  ].filter(Boolean).join(" · ");
-
-  const focused = focusId ? nodes.get(focusId) : undefined;
   const header = (
-    <View style={[mapStyles.header, { paddingTop: insets.top + 6 }]} pointerEvents="box-none">
-      <Glass radius={25} interactive style={mapStyles.headerButton}>
-        <Pressable accessibilityRole="button" accessibilityLabel="Close bot map" hitSlop={6} onPress={() => { tap(); onClose(); }} style={mapStyles.headerPress}>
+    <View style={[styles.header, { paddingTop: insets.top + 6 }]} pointerEvents="box-none">
+      <Glass radius={25} interactive style={styles.headerButton}>
+        <Pressable accessibilityRole="button" accessibilityLabel="Close team map" hitSlop={6} onPress={() => { tap(); onClose(); }} style={styles.headerPress}>
           <Icon name="chevron-back" size={24} />
         </Pressable>
       </Glass>
-      <View style={mapStyles.titleBlock} pointerEvents="none">
-        <Text style={mapStyles.title} accessibilityRole="header">Bot map</Text>
-        <Text style={mapStyles.subtitle} numberOfLines={1}>{summary}</Text>
+      <View style={styles.titleBlock} pointerEvents="none">
+        <Text style={styles.title} accessibilityRole="header">Team map</Text>
+        <Text style={styles.subtitle} numberOfLines={1}>{teamMapSummary(map)}</Text>
       </View>
-      {screenReader ? <View style={mapStyles.headerButton} /> : (
-        <Glass radius={25} interactive style={mapStyles.headerButton}>
-          <Pressable accessibilityRole="button" accessibilityLabel="Refresh and fit the map to the screen" hitSlop={6} onPress={refit} style={mapStyles.headerPress}>
-            <Icon name="refresh" size={22} />
-          </Pressable>
-        </Glass>
-      )}
+      <Glass radius={25} interactive style={styles.headerButton}>
+        <Pressable accessibilityRole="button" accessibilityLabel="Refresh the team map" hitSlop={6} onPress={() => { tap(); reload(); }} style={styles.headerPress}>
+          <Icon name="refresh" size={22} />
+        </Pressable>
+      </Glass>
     </View>
   );
 
-  if (botCount === 0) {
+  if (map.botCount === 0) {
     return (
-      <View style={mapStyles.root}>
+      <View style={styles.root}>
         <Backdrop />
-        <View style={[mapStyles.empty, { paddingTop: insets.top + MAP_HEADER_HEIGHT }]}>
-          <EmptyState title="No bots yet" body="Your bots, their group chats and how they work together show up here." icon="people-outline" />
+        <View style={[styles.emptyPage, { paddingTop: insets.top + MAP_HEADER_HEIGHT }]}>
+          <EmptyState title="No bots yet" body="Your bots, their departments and how they work together show up here." icon="people-outline" />
         </View>
         {header}
       </View>
     );
   }
 
-  if (screenReader) {
-    return (
-      <View style={mapStyles.root}>
-        <NodeList graph={graph} links={links} onOpen={open} onDetails={details} header={<View style={{ height: insets.top + MAP_HEADER_HEIGHT }} />} />
-        {header}
-      </View>
-    );
-  }
-
-  const transform = view.current;
-  const scale = transform.scale;
-  const near = focused ? neighbourhood(graph, focused.id) : null;
-  const showArrows = arrowsShown(scale);
-  const labelsAt = labelOpacity(scale);
-  const segments = new Map<string, string[]>();
-  const add = (group: string, d: string) => {
-    const list = segments.get(group);
-    if (list) list.push(d);
-    else segments.set(group, [d]);
-  };
-  const r1 = (value: number) => Math.round(value * 10) / 10;
-  for (const edge of graph.edges) {
-    const from = sim.position(edge.source);
-    const to = sim.position(edge.target);
-    if (!from || !to) continue;
-    const tone = near ? (edge.source === focused!.id || edge.target === focused!.id ? "hot" : "dim") : "base";
-    add(`${edge.kind}|${tone}|line`, `M${r1(from.x)} ${r1(from.y)}L${r1(to.x)} ${r1(to.y)}`);
-    if (edge.directed && showArrows) {
-      const tip = edgeEnd(from, to, nodeRadius(links.get(edge.target) ?? 0) + 2 / scale);
-      add(`${edge.kind}|${tone}|arrow`, arrowHead(tip, Math.atan2(to.y - from.y, to.x - from.x), 6 / scale));
-    }
-  }
-  const glowColor = focused ? nodeColor(focused) : "#ffffff";
-  const focusPoint = focused ? sim.position(focused.id) : undefined;
-
   return (
-    <View style={mapStyles.root}>
+    <View style={styles.root}>
       <Backdrop />
-      <View style={StyleSheet.absoluteFill} {...canvas.panHandlers}>
-        <Svg style={StyleSheet.absoluteFill}>
-          <Defs>
-            <RadialGradient id="focusGlow" cx="50%" cy="50%" r="50%">
-              <Stop offset="0" stopColor={glowColor} stopOpacity={0.45} />
-              <Stop offset="1" stopColor={glowColor} stopOpacity={0} />
-            </RadialGradient>
-          </Defs>
-          <G transform={`translate(${transform.x} ${transform.y}) scale(${scale})`}>
-            {focused && focusPoint && (
-              <Circle cx={focusPoint.x} cy={focusPoint.y} r={nodeRadius(links.get(focused.id) ?? 0) * 3.4} fill="url(#focusGlow)" />
-            )}
-            {[...segments].map(([group, parts]) => {
-              const [kind, tone, shape] = group.split("|") as [MapEdgeKind, "hot" | "dim" | "base", "line" | "arrow"];
-              const look = LINK_LOOK[kind];
-              const opacity = tone === "hot" ? Math.min(1, look.opacity * 2 + 0.3) : tone === "dim" ? look.opacity * 0.25 : look.opacity;
-              const width = (tone === "hot" ? look.width * 1.4 : look.width) / scale;
-              return (
-                <Path
-                  key={group}
-                  d={parts.join("")}
-                  stroke={tone === "hot" || kind === "handoff" ? HOT_LINK : "#ffffff"}
-                  strokeOpacity={opacity}
-                  strokeWidth={width}
-                  strokeDasharray={shape === "line" && look.dash ? [look.dash[0] / scale, look.dash[1] / scale] : undefined}
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                  fill="none"
-                />
-              );
-            })}
-            {graph.nodes.map((node) => {
-              const at = sim.position(node.id);
-              if (!at) return null;
-              const dim = near !== null && !near.has(node.id);
-              const busy = node.kind === "bot" && (node.bot.busy || node.bot.activity === "waiting-on-you");
-              return (
-                <Circle
-                  key={node.id}
-                  cx={at.x}
-                  cy={at.y}
-                  r={nodeRadius(links.get(node.id) ?? 0)}
-                  fill={nodeColor(node)}
-                  fillOpacity={dim ? 0.18 : 1}
-                  stroke={node.id === focusId ? "#ffffff" : busy ? colors.warning : CANVAS}
-                  strokeOpacity={dim ? 0.3 : 1}
-                  strokeWidth={(node.id === focusId || busy ? 1.6 : 1.5) / scale}
-                />
-              );
-            })}
-            {graph.nodes.map((node) => {
-              const at = sim.position(node.id);
-              if (!at) return null;
-              const opacity = !near ? labelsAt : node.id === focusId ? 1 : near.has(node.id) ? Math.max(labelsAt, 0.85) : labelsAt * 0.25;
-              if (opacity < 0.03) return null;
-              const size = 11.5 / Math.pow(scale, 0.6);
-              const name = nodeName(node);
-              return (
-                <SvgText
-                  key={`label:${node.id}`}
-                  x={at.x}
-                  y={at.y + nodeRadius(links.get(node.id) ?? 0) + size * 1.15}
-                  fontSize={size}
-                  fontWeight={node.id === focusId ? "600" : "400"}
-                  fill={node.id === focusId ? colors.text : colors.secondary}
-                  fillOpacity={opacity}
-                  textAnchor="middle"
-                >
-                  {name.length > 22 ? `${name.slice(0, 21)}…` : name}
-                </SvgText>
-              );
-            })}
-          </G>
-        </Svg>
-        {linkCount === 0 && (
-          <Text style={[mapStyles.hint, { top: insets.top + MAP_HEADER_HEIGHT + 6 }]} pointerEvents="none">Put bots in a group chat to connect them.</Text>
+      <ScrollView
+        contentContainerStyle={[styles.page, { paddingTop: insets.top + MAP_HEADER_HEIGHT + 10, paddingBottom: insets.bottom + 32 }]}
+        maximumZoomScale={Platform.OS === "ios" ? 2 : 1}
+        scrollIndicatorInsets={{ top: MAP_HEADER_HEIGHT }}
+      >
+        {map.departments.map((department) => (
+          <DepartmentPanel
+            key={department.section.key}
+            department={department}
+            bots={bots}
+            session={session}
+            estimatedWidth={innerWidth}
+            onBot={openBot}
+            onBotDetails={botDetails}
+            onRoom={openRoom}
+            onRoomDetails={roomDetails}
+            {...(admin ? { onComputer: openComputers } : {})}
+          />
+        ))}
+        {map.edges.length > 0 && (
+          <View style={styles.panel}>
+            <Text style={styles.panelName} accessibilityRole="header">Hand-offs</Text>
+            <Text style={styles.panelSub}>Bots passing work to each other right now, and bots that talk directly.</Text>
+            <View style={styles.edges}>
+              {map.edges.slice(0, 12).map((edge) => <EdgeRow key={`${edge.sourceBotId}:${edge.targetBotId}`} edge={edge} names={names} onOpen={openEdge} />)}
+            </View>
+          </View>
         )}
-      </View>
-
+      </ScrollView>
       {header}
-
-      <View style={[mapStyles.bottom, { bottom: Math.max(insets.bottom, 12) }]} pointerEvents="box-none">
-        {focused && (
-          <Glass radius={22} strong style={mapStyles.card}>
-            <View style={mapStyles.cardHead}>
-              <View style={[mapStyles.cardDot, { backgroundColor: nodeColor(focused) }]} />
-              <View style={mapStyles.cardText}>
-                <Text style={mapStyles.cardName} numberOfLines={1}>{nodeName(focused)}</Text>
-                <Text style={mapStyles.cardSub} numberOfLines={1}>{nodeSummary(focused, links.get(focused.id) ?? 0)}</Text>
-              </View>
-              <Pressable accessibilityRole="button" accessibilityLabel="Clear focus" hitSlop={10} onPress={() => focus(null)}>
-                <Icon name="close" size={18} color={colors.muted} />
-              </Pressable>
-            </View>
-            <View style={mapStyles.cardActions}>
-              {(focused.kind !== "computer" || admin) && (
-                <CardButton label={openLabel(focused)} primary onPress={() => open(focused)} onLongPress={() => details(focused)} />
-              )}
-              {focused.kind !== "computer" && <CardButton label="Details" onPress={() => details(focused)} />}
-            </View>
-          </Glass>
-        )}
-        <Legend kinds={legend} />
-      </View>
     </View>
   );
 }
 
-const mapStyles = StyleSheet.create({
-  root: { flex: 1, backgroundColor: CANVAS, overflow: "hidden" },
-  header: { position: "absolute", left: 0, right: 0, top: 0, flexDirection: "row", alignItems: "center", gap: 12, paddingHorizontal: 16, minHeight: MAP_HEADER_HEIGHT },
+const styles = StyleSheet.create({
+  root: { flex: 1, backgroundColor: colors.background, overflow: "hidden" },
+  header: { position: "absolute", left: 0, right: 0, top: 0, flexDirection: "row", alignItems: "center", gap: 12, paddingHorizontal: 16, minHeight: MAP_HEADER_HEIGHT, paddingBottom: 8, backgroundColor: "#0D0E15EB", borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: colors.hairline },
   headerButton: { width: 50, height: 50 },
   headerPress: { flex: 1, alignItems: "center", justifyContent: "center" },
   titleBlock: { flex: 1, alignItems: "center", minWidth: 0 },
   title: { color: colors.text, fontSize: 18, fontWeight: "700", letterSpacing: -0.2 },
   subtitle: { color: colors.muted, fontSize: 13, marginTop: 2 },
-  hint: { position: "absolute", left: 24, right: 24, color: colors.muted, fontSize: 14, textAlign: "center" },
-  empty: { flex: 1, justifyContent: "center" },
-  bottom: { position: "absolute", left: 16, right: 16, alignItems: "center", gap: 10 },
-  card: { alignSelf: "stretch", padding: 14, gap: 12 },
-  cardHead: { flexDirection: "row", alignItems: "center", gap: 12 },
-  cardDot: { width: 14, height: 14, borderRadius: 7 },
+  emptyPage: { flex: 1, justifyContent: "center" },
+  page: { paddingHorizontal: PAGE_PADDING, gap: 14, width: "100%", maxWidth: 720, alignSelf: "center" },
+  panel: { backgroundColor: colors.surface, borderRadius: 22, borderWidth: StyleSheet.hairlineWidth, borderColor: colors.border, padding: PANEL_PADDING, gap: 0 },
+  panelHead: { flexDirection: "row", alignItems: "center", gap: 10, marginBottom: 12 },
+  panelName: { color: colors.text, fontSize: 17, fontWeight: "700", letterSpacing: -0.2 },
+  panelSub: { color: colors.muted, fontSize: 13, marginTop: 2 },
+  computer: { flexDirection: "row", alignItems: "center", gap: 6, maxWidth: 140, paddingHorizontal: 10, paddingVertical: 6, borderRadius: 12, backgroundColor: colors.raised },
+  computerText: { color: colors.secondary, fontSize: 12.5, flexShrink: 1 },
+  card: { flexDirection: "row", alignItems: "center", gap: 10, padding: 10, borderRadius: 16, backgroundColor: colors.raised, borderWidth: StyleSheet.hairlineWidth, borderColor: colors.edge },
+  chiefCard: { padding: 12, gap: 12, borderColor: "#FFC24A40", backgroundColor: "#262531" },
+  pressed: { backgroundColor: colors.pressed },
   cardText: { flex: 1, minWidth: 0 },
-  cardName: { color: colors.text, fontSize: 17, fontWeight: "600" },
-  cardSub: { color: colors.muted, fontSize: 13, marginTop: 2 },
-  cardActions: { flexDirection: "row", gap: 10 },
-  cardButton: { flex: 1, alignItems: "center", justifyContent: "center", paddingVertical: 11, borderRadius: 14, backgroundColor: "#ffffff14" },
-  cardPrimary: { backgroundColor: colors.text },
-  cardButtonText: { color: colors.text, fontSize: 15, fontWeight: "600" },
-  cardPrimaryText: { color: colors.background },
-  legend: { flexDirection: "row", flexWrap: "wrap", justifyContent: "center", columnGap: 12, rowGap: 5, paddingHorizontal: 14, paddingVertical: 8 },
-  legendItem: { flexDirection: "row", alignItems: "center", gap: 5 },
-  legendText: { color: colors.secondary, fontSize: 11 },
-  list: { paddingHorizontal: 20, paddingBottom: 40, gap: 4 },
-  listRow: { flexDirection: "row", alignItems: "center", gap: 12, paddingVertical: 12 },
-  listDot: { width: 12, height: 12, borderRadius: 6 },
-  listName: { color: colors.text, fontSize: 17 },
+  nameRow: { flexDirection: "row", alignItems: "center", gap: 6 },
+  cardName: { color: colors.text, fontSize: 15, fontWeight: "600", flexShrink: 1 },
+  chiefName: { fontSize: 17 },
+  cardRole: { color: colors.muted, fontSize: 12.5, marginTop: 1 },
+  status: { flexDirection: "row", alignItems: "center", gap: 5, marginTop: 3 },
+  statusDot: { width: 7, height: 7, borderRadius: 3.5 },
+  statusText: { fontSize: 12, fontWeight: "600" },
+  chiefs: { gap: 8 },
+  grid: { flexDirection: "row", flexWrap: "wrap", gap: 10 },
+  empty: { color: colors.muted, fontSize: 14, paddingVertical: 6 },
+  rooms: { marginTop: 14, gap: 6 },
+  label: { color: colors.faint, fontSize: 11.5, fontWeight: "700", letterSpacing: 0.8, textTransform: "uppercase", marginBottom: 2 },
+  room: { flexDirection: "row", alignItems: "center", gap: 10, paddingVertical: 8, paddingHorizontal: 10, borderRadius: 14, backgroundColor: colors.background },
+  roomName: { color: colors.text, fontSize: 15, fontWeight: "600" },
+  edges: { marginTop: 12, gap: 8 },
+  edge: { flexDirection: "row", alignItems: "center", gap: 8, paddingVertical: 10, paddingHorizontal: 12, borderRadius: 14, backgroundColor: colors.raised },
+  edgeNames: { flex: 1, flexDirection: "row", alignItems: "center", gap: 4, minWidth: 0 },
+  edgeName: { color: colors.text, fontSize: 14.5, fontWeight: "600", flexShrink: 1 },
+  edgeReason: { color: colors.muted, fontSize: 12.5, maxWidth: 110 },
+  pill: { borderRadius: 999, paddingHorizontal: 9, paddingVertical: 3, backgroundColor: colors.edge },
+  pillRunning: { backgroundColor: "#6FE3A526" },
+  pillQueued: { backgroundColor: colors.warningSoft },
+  pillText: { fontSize: 11.5, fontWeight: "700" },
 });

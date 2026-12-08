@@ -1,5 +1,6 @@
 import { jsonInit, responseError } from "./api";
-import type { TeamComputerInfo, TeamMapSnapshot } from "./map/graph";
+import type { TeamComputerInfo } from "./map/team-layout";
+import type { TeamMapSnapshot } from "./team-map.generated";
 import type { Session } from "./types";
 
 async function read<T>(session: Session, path: string, signal?: AbortSignal): Promise<T> {

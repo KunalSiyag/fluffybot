@@ -19,162 +19,131 @@ registerHooks({
 const phone = join(dirname(fileURLToPath(import.meta.url)), "..");
 const source = (path: string) => pathToFileURL(join(phone, "src", path)).href;
 
-const { buildBotMap, layoutKey, linkCounts, mentionedNames, neighbourhood, nodeRadius, sharesTeamComputer, simulationInput } = await import(source("map/graph.ts"));
-const { ForceSimulation } = await import(source("map/simulation.ts"));
-const { arrowsShown, closesFrom, edgeEnd, fitBounds, gestureStart, labelOpacity, opensFromAnywhere, opensFromEdge, pinchTo, settlesClosed, settlesOpen, toWorld, tween } = await import(source("map/gestures.ts"));
+const { CARD_GAP, MAX_COLUMNS, MIN_CARD_WIDTH, buildPhoneTeamMap, departmentGrid, departmentSummary, reportingLines, roomLead, teamMapSummary } = await import(source("map/team-layout.ts"));
+const { EMPTY_TEAM_MAP_SNAPSHOT } = await import(source("team-map.generated.ts"));
+const { closesFrom, gestureStart, opensFromAnywhere, opensFromEdge, settlesClosed, settlesOpen } = await import(source("map/gestures.ts"));
 const { dockLift, keyboardDuration, keyboardOverlap } = await import(source("components/keyboardLift.ts"));
 
-type AnyBot = { id: string; name: string; hidden?: boolean; section?: string; computer?: string; cloudBackend?: string } & Record<string, unknown>;
+type AnyBot = { id: string; name: string; hidden?: boolean; section?: string; chiefOfStaff?: boolean } & Record<string, unknown>;
+type Section = { key: string; name: string; chiefs: AnyBot[]; members: AnyBot[] };
+type Department = { section: Section; rooms: Array<{ id: string }>; computer: { id: string } | null };
 
 const bot = (id: string, extra: Partial<AnyBot> = {}): AnyBot => ({ id, threadId: `${id}-t`, name: id[0]!.toUpperCase() + id.slice(1), title: "", color: "#5B6CFF", avatarUrl: null, unread: false, ...extra });
 const group = (id: string, memberIds: string[], extra: Record<string, unknown> = {}) => ({
   id, threadId: `${id}-t`, name: id, memberIds, defaultResponder: { kind: "everyone" }, bulletin: "", unread: false, createdAt: 1, working: false, ...extra,
 });
 
-test("mentions match whole names after a boundary, longest first", () => {
-  assert.deepEqual(mentionedNames("thanks @Ada, over to (@Bob Smith)", ["Ada", "Bob Smith", "Bob"]), ["Bob Smith", "Ada"]);
-  assert.deepEqual(mentionedNames("mail ada@Adam.com and @Adams", ["Ada", "Adam"]), []);
-  assert.deepEqual(mentionedNames("@ada please", ["Ada"]), ["Ada"]);
+const team = [
+  bot("fluffy", { chiefOfStaff: true }),
+  bot("mochi"),
+  bot("atlas", { section: "Product", chiefOfStaff: true }),
+  bot("pixel", { section: "Product" }),
+  bot("quill", { section: " Product " }),
+  bot("ledger", { section: "Finance" }),
+  bot("tally", { section: "Finance" }),
+  bot("scout", { section: "Research", chiefOfStaff: true }),
+  bot("old", { section: "Research", hidden: true }),
+];
+
+const keys = (map: { departments: Department[] }) => map.departments.map((department) => department.section.key);
+const ids = (bots: AnyBot[]) => bots.map((item) => item.id);
+
+test("departments group the visible bots by section: General first, then the saved order, Chiefs of Staff apart", () => {
+  const map = buildPhoneTeamMap({ bots: team, groups: [], sections: ["Research", "Product", "Finance"], snapshot: EMPTY_TEAM_MAP_SNAPSHOT });
+  assert.deepEqual(keys(map), ["", "Research", "Product", "Finance"]);
+  const [general, research, product, finance] = map.departments as Department[];
+  assert.equal(general!.section.name, "General");
+  assert.deepEqual([ids(general!.section.chiefs), ids(general!.section.members)], [["fluffy"], ["mochi"]]);
+  assert.deepEqual([ids(product!.section.chiefs), ids(product!.section.members)], [["atlas"], ["pixel", "quill"]], "a padded section name is the same department");
+  assert.deepEqual([ids(research!.section.chiefs), ids(research!.section.members)], [["scout"], []], "a hidden bot is left off the map");
+  assert.deepEqual(ids(finance!.section.chiefs), []);
+  assert.equal(map.botCount, 8);
 });
 
-test("the graph links members to groups, marks the lead, and keeps one link per pair of bots", () => {
-  const bots = [bot("ada"), bot("bob"), bot("cy"), bot("dee", { hidden: true }), bot("eve")];
+test("a department only a saved name or a group chat names still shows, empty", () => {
+  const map = buildPhoneTeamMap({ bots: [bot("ada", { section: "Ops" })], groups: [group("plan", ["ada"], { section: "Design" })], sections: ["Legal"], snapshot: EMPTY_TEAM_MAP_SNAPSHOT });
+  assert.deepEqual(keys(map), ["Legal", "Design", "Ops"]);
+  assert.equal(map.departments[0]!.section.members.length, 0);
+});
+
+test("group chats sit in their department; direct chats and rooms with no visible member stay off", () => {
   const groups = [
-    group("launch", ["ada", "bob", "dee"], { defaultResponder: { kind: "member", botId: "ada" }, messages: [{ id: "m1", role: "bot", kind: "text", text: "@Bob can you take this?", from: { botId: "ada", name: "Ada", color: "" } }] }),
-    group("dm", ["bob", "cy"], { dm: true }),
-    group("ghost", ["dee"]),
+    group("launch", ["atlas", "pixel", "quill"], { section: "Product", defaultResponder: { kind: "member", botId: "atlas" } }),
+    group("budget", ["ledger", "tally"], { section: "Finance" }),
+    group("lounge", ["mochi", "pixel"]),
+    group("pair", ["pixel", "ledger"], { dm: true }),
+    group("ghost", ["old"], { section: "Research" }),
   ];
-  const graph = buildBotMap({
-    bots, groups,
-    snapshot: { collaborations: [], queued: [{ sourceBotId: "cy", targetBotId: "eve", reason: "help" }], running: [{ sourceBotId: "bob", targetBotId: "cy", threadId: "x" }] },
-  });
-  assert.deepEqual(graph.nodes.map((node: { id: string }) => node.id), ["bot:ada", "bot:bob", "bot:cy", "bot:eve", "group:launch"]);
-  const kinds = Object.fromEntries(graph.edges.map((edge: { source: string; target: string; kind: string }) => [`${edge.source}>${edge.target}`, edge.kind]));
-  assert.equal(kinds["bot:ada>group:launch"], "lead");
-  assert.equal(kinds["bot:bob>group:launch"], "member");
-  assert.equal(kinds["bot:ada>bot:bob"], "mention");
-  assert.equal(kinds["bot:bob>bot:cy"], "handoff", "a live hand-off outranks the direct chat between the same two bots");
-  assert.equal(kinds["bot:cy>bot:eve"], "queued");
-  assert.equal(graph.edges.length, 5);
+  const map = buildPhoneTeamMap({ bots: team, groups, sections: ["Product", "Finance", "Research"], snapshot: EMPTY_TEAM_MAP_SNAPSHOT });
+  const rooms = Object.fromEntries((map.departments as Department[]).map((department) => [department.section.key, department.rooms.map((room) => room.id)]));
+  assert.deepEqual(rooms, { "": ["lounge"], Product: ["launch"], Finance: ["budget"], Research: [] });
+  assert.equal(map.roomCount, 3);
+  assert.equal(roomLead(groups[0], team)?.id, "atlas");
+  assert.equal(roomLead(groups[1], team), undefined);
+  assert.equal(roomLead(group("x", ["old"], { defaultResponder: { kind: "member", botId: "old" } }), team), undefined, "a hidden lead is not named");
 });
 
-test("only Auto bots in the computer's team share it", () => {
-  const computer = { id: "c1", name: "Studio", section: "Design", state: "ready" };
-  assert.equal(sharesTeamComputer(bot("a", { section: "Design" }), computer), true);
-  assert.equal(sharesTeamComputer(bot("a", { section: "Design", computer: "cloud" }), computer), false);
-  assert.equal(sharesTeamComputer(bot("a", { section: "Design", cloudBackend: "vps" }), computer), false);
-  assert.equal(sharesTeamComputer(bot("a", { section: "Ops" }), computer), false);
-  assert.equal(sharesTeamComputer(bot("a"), { ...computer, section: "" }), true);
-  assert.equal(sharesTeamComputer(bot("a"), { ...computer, section: null }), false);
-  const graph = buildBotMap({ bots: [bot("a", { section: "Design" }), bot("b")], groups: [], computers: [computer, { ...computer, id: "c2", section: "Empty" }] });
-  assert.deepEqual(graph.nodes.map((node: { id: string }) => node.id), ["bot:a", "bot:b", "computer:c1"]);
+test("a group chat outside any department gets a General department even when every bot has one", () => {
+  const map = buildPhoneTeamMap({ bots: [bot("ada", { section: "Ops" })], groups: [group("lounge", ["ada"])], snapshot: EMPTY_TEAM_MAP_SNAPSHOT });
+  assert.deepEqual(keys(map), ["", "Ops"]);
+  assert.equal(departmentSummary(map.departments[0]), "0 bots · 1 group chat");
 });
 
-test("the layout key ignores status and live links, and changes with structure", () => {
-  const groups = [group("g", ["ada", "bob"])];
-  const before = layoutKey(buildBotMap({ bots: [bot("ada"), bot("bob")], groups }));
-  assert.equal(layoutKey(buildBotMap({ bots: [bot("ada", { busy: true, unread: true }), bot("bob")], groups })), before);
-  assert.notEqual(layoutKey(buildBotMap({ bots: [bot("ada"), bot("bob"), bot("cy")], groups })), before);
-  const live = buildBotMap({ bots: [bot("ada"), bot("bob")], groups, snapshot: { collaborations: [], queued: [], running: [{ sourceBotId: "ada", targetBotId: "bob", threadId: "t" }] } });
-  assert.equal(layoutKey(live), before, "a hand-off starting or ending never moves the map");
-  assert.equal(live.edges.find((edge: { key: string }) => edge.key === "pair:ada~bob")?.kind, "handoff");
+test("a team's shared computer shows on its department", () => {
+  const computers = [{ id: "c1", name: "Studio", section: "Product", state: "ready" }, { id: "c2", name: "Spare", section: null, state: "asleep" }];
+  const map = buildPhoneTeamMap({ bots: team, groups: [], sections: ["Product"], snapshot: EMPTY_TEAM_MAP_SNAPSHOT, computers });
+  assert.deepEqual((map.departments as Department[]).map((department) => department.computer?.id ?? null), [null, "c1", null, null]);
 });
 
-function fixture(size: number) {
-  const bots = Array.from({ length: size }, (_, at) => bot(`b${at}`));
-  const groups = Array.from({ length: Math.ceil(size / 4) }, (_, at) => group(`g${at}`, bots.slice(at * 3, at * 3 + 5).map((item) => item.id)));
-  return buildBotMap({ bots, groups });
-}
-
-function simulate(size: number) {
-  const graph = fixture(size);
-  const input = simulationInput(graph, linkCounts(graph));
-  return { graph, sim: new ForceSimulation(input.nodes, input.links) };
-}
-
-const distance = (a: { x: number; y: number }, b: { x: number; y: number }) => Math.hypot(a.x - b.x, a.y - b.y);
-
-test("the simulation is deterministic and settles: energy falls, then it sleeps", () => {
-  for (const size of [0, 1, 2, 7, 30, 100]) {
-    const one = simulate(size).sim;
-    const two = simulate(size).sim;
-    const early: number[] = [];
-    for (let step = 0; step < 40; step += 1) early.push(one.tick());
-    for (let step = 0; step < 40; step += 1) two.tick();
-    assert.deepEqual([...one.positions()], [...two.positions()], `same seed, same positions at size ${size}`);
-    const steps = one.settle(1000);
-    assert.ok(one.asleep, `size ${size} sleeps (took ${steps} more steps)`);
-    const late = one.tick();
-    if (size > 1) assert.ok(late < Math.max(...early.slice(0, 10)) / 50, `energy falls at size ${size}: ${late} vs ${Math.max(...early)}`);
-    for (const point of one.positions().values()) assert.ok(Number.isFinite(point.x) && Number.isFinite(point.y));
-  }
+test("hand-offs keep one link per pair, the live one replacing a direct chat, live work first, and never name a hidden bot", () => {
+  const snapshot = {
+    collaborations: [{ groupId: "pair", botIds: ["pixel", "ledger"], lastAt: 5 }, { groupId: "gone", botIds: ["pixel", "old"], lastAt: 9 }],
+    queued: [{ sourceBotId: "atlas", targetBotId: "quill", reason: "draft" }],
+    running: [{ sourceBotId: "atlas", targetBotId: "pixel", threadId: "t1" }, { sourceBotId: "ledger", targetBotId: "pixel", threadId: "t2" }],
+  };
+  const map = buildPhoneTeamMap({ bots: team, groups: [], snapshot });
+  assert.deepEqual(map.edges.map((edge: { sourceBotId: string; targetBotId: string; state: string }) => `${edge.sourceBotId}>${edge.targetBotId}:${edge.state}`), [
+    "ledger>pixel:running",
+    "atlas>pixel:running",
+    "atlas>quill:queued",
+  ]);
 });
 
-test("a settled graph has no overlapping nodes and keeps linked nodes closer", () => {
-  const { graph, sim } = simulate(30);
-  sim.settle(1000);
-  const ids = sim.ids;
-  let close = 0;
-  for (let i = 0; i < ids.length; i += 1) {
-    for (let j = i + 1; j < ids.length; j += 1) {
-      const gap = distance(sim.position(ids[i]!)!, sim.position(ids[j]!)!) - sim.radius[i]! - sim.radius[j]!;
-      if (gap < 2) close += 1;
+test("the summary counts bots, departments and group chats", () => {
+  const map = buildPhoneTeamMap({ bots: team, groups: [group("launch", ["atlas"], { section: "Product" })], sections: ["Product", "Finance", "Research"], snapshot: EMPTY_TEAM_MAP_SNAPSHOT });
+  assert.equal(teamMapSummary(map), "8 bots · 4 departments · 1 group chat");
+  assert.equal(teamMapSummary(buildPhoneTeamMap({ bots: [bot("ada")], groups: [], snapshot: EMPTY_TEAM_MAP_SNAPSHOT })), "1 bot · 1 department");
+});
+
+test("member cards fit the panel in equal columns: two on a 393pt iPhone, one on a narrow screen, never overlapping", () => {
+  const iphone = 393 - 16 * 2 - 14 * 2;
+  assert.equal(departmentGrid(6, iphone).columns, 2);
+  assert.equal(departmentGrid(6, 320 - 60).columns, 1);
+  assert.equal(departmentGrid(6, 1000).columns, MAX_COLUMNS);
+  assert.equal(departmentGrid(1, iphone).columns, 1, "a single member takes the full width");
+  for (let width = 200; width <= 900; width += 7) {
+    for (let members = 0; members <= 14; members += 1) {
+      const grid = departmentGrid(members, width);
+      assert.ok(grid.columns >= 1 && grid.columns <= MAX_COLUMNS);
+      assert.ok(grid.columns === 1 || grid.cardWidth >= MIN_CARD_WIDTH, `cards stay readable at ${width}pt`);
+      const row = grid.columns * grid.cardWidth + (grid.columns - 1) * CARD_GAP;
+      assert.ok(Number.isInteger(grid.cardWidth) && row <= width && row > width - grid.columns, `a row fills ${width}pt without spilling over`);
+      assert.equal(grid.rows, Math.ceil(members / grid.columns));
+      assert.equal(grid.drops.length, Math.min(members, grid.columns));
+      grid.drops.forEach((x: number, column: number) => {
+        const left = column * (grid.cardWidth + CARD_GAP);
+        assert.ok(x > left && x < left + grid.cardWidth, "each drop lands inside its column");
+      });
     }
   }
-  assert.equal(close, 0, "nodes keep apart");
-  const linked = graph.layoutEdges.filter((edge: { kind: string }) => edge.kind === "member")
-    .map((edge: { source: string; target: string }) => distance(sim.position(edge.source)!, sim.position(edge.target)!));
-  const mean = (values: number[]) => values.reduce((sum, value) => sum + value, 0) / values.length;
-  const all: number[] = [];
-  for (let i = 0; i < ids.length; i += 1) for (let j = i + 1; j < ids.length; j += 1) all.push(distance(sim.position(ids[i]!)!, sim.position(ids[j]!)!));
-  assert.ok(mean(linked) < mean(all) / 2, `linked ${mean(linked).toFixed(0)} vs all ${mean(all).toFixed(0)}`);
 });
 
-test("dragging pins a node, pulls its neighbours along, and releasing lets the graph sleep again", () => {
-  const { graph, sim } = simulate(12);
-  sim.settle(1000);
-  const id = "group:g0";
-  const neighbours = [...neighbourhood(graph, id)].filter((other) => other !== id && other.startsWith("bot:"));
-  const before = neighbours.map((other) => sim.position(other)!);
-  const target = { x: sim.position(id)!.x + 400, y: sim.position(id)!.y - 300 };
-  sim.pin(id, target.x, target.y);
-  assert.equal(sim.isPinned(id), true);
-  assert.equal(sim.asleep, false, "a drag wakes the simulation");
-  for (let step = 0; step < 120; step += 1) sim.tick();
-  assert.deepEqual(sim.position(id), target, "a held node stays under the finger");
-  neighbours.forEach((other, at) => {
-    assert.ok(distance(sim.position(other)!, target) < distance(before[at]!, target), `${other} follows ${id}`);
-  });
-  sim.release(id);
-  assert.equal(sim.isPinned(id), false);
-  sim.settle(2000);
-  assert.ok(sim.asleep, "released, the graph settles again");
-  assert.notDeepEqual(sim.position(id), target, "the released node rejoins the simulation");
-});
-
-test("a new structure keeps everyone where they were and seeds newcomers by a neighbour", () => {
-  const { graph, sim } = simulate(8);
-  sim.settle(1000);
-  const bigger = buildBotMap({ bots: [...graph.nodes.filter((node: { kind: string }) => node.kind === "bot").map((node: { bot: AnyBot }) => node.bot), bot("zed")], groups: [group("g0", ["b0", "b1", "b2", "b3", "b4", "zed"]), group("g1", ["b3", "b4", "b5", "b6", "b7"])] });
-  const input = simulationInput(bigger, linkCounts(bigger));
-  const next = new ForceSimulation(input.nodes, input.links, sim.positions());
-  assert.deepEqual(next.position("bot:b5"), sim.position("bot:b5"));
-  assert.ok(distance(next.position("bot:zed")!, next.position("group:g0")!) < 80, "the newcomer starts beside its group");
-  assert.ok(next.alpha < 0.5, "a small change only warms the simulation");
-});
-
-test("focus covers the node and its direct links; radius grows gently with links", () => {
-  const graph = buildBotMap({ bots: [bot("ada"), bot("bob"), bot("cy")], groups: [group("g", ["ada", "bob"])] });
-  assert.deepEqual([...neighbourhood(graph, "bot:ada")].sort(), ["bot:ada", "bot:bob", "group:g"]);
-  assert.deepEqual([...neighbourhood(graph, "bot:cy")], ["bot:cy"]);
-  assert.ok(nodeRadius(0) < nodeRadius(1) && nodeRadius(1) < nodeRadius(9) && nodeRadius(400) <= 13);
-});
-
-test("hits find the nearest node within reach", () => {
-  const sim = new ForceSimulation([{ id: "a", radius: 5 }, { id: "b", radius: 5 }], [], new Map([["a", { x: 0, y: 0 }], ["b", { x: 30, y: 0 }]]));
-  assert.equal(sim.nearest({ x: 4, y: 3 }, 4), "a");
-  assert.equal(sim.nearest({ x: 22, y: 0 }, 4), "b");
-  assert.equal(sim.nearest({ x: 15, y: 20 }, 4), null);
+test("reporting lines run from the Chief of Staff's centre to the top of every member column", () => {
+  const grid = departmentGrid(5, 333);
+  const path = reportingLines(grid, 333, 22);
+  assert.equal(path, `M166.5 0V11M80.5 11H251.5M80.5 11V22M251.5 11V22`);
+  assert.equal(reportingLines(departmentGrid(1, 333), 333, 22), "M166.5 0V11M166.5 11V22", "one column is a straight line down");
+  assert.equal(reportingLines(departmentGrid(0, 333), 333, 22), "");
 });
 
 test("swipes: an edge swipe opens early, a swipe elsewhere must be clearly horizontal", () => {
@@ -191,36 +160,10 @@ test("swipes: an edge swipe opens early, a swipe elsewhere must be clearly horiz
   assert.equal(settlesClosed(-170, 0, 390), true);
   assert.equal(settlesClosed(-300, 0.5, 390), false);
   assert.equal(closesFrom({ x: 370, y: 400 }, -20, 4, 390, 100), true);
-  assert.equal(closesFrom({ x: 200, y: 400 }, -20, 4, 390, 100), false, "the middle of the map pans it");
+  assert.equal(closesFrom({ x: 200, y: 400 }, -20, 4, 390, 100), false, "the middle of the map scrolls it");
   assert.equal(closesFrom({ x: 200, y: 60 }, -20, 4, 390, 100), true);
   assert.equal(closesFrom({ x: 370, y: 400 }, -20, 30, 390, 100), false);
   assert.deepEqual(gestureStart({ moveX: 340, moveY: 410, dx: -30, dy: 10 }), { x: 370, y: 400 }, "the start is read from the move, since x0 is only set on grant");
-});
-
-test("a pinch keeps the point under the fingers fixed and clamps the scale", () => {
-  const start = { x: 10, y: 20, scale: 1 };
-  const zoomed = pinchTo(start, { x: 110, y: 220 }, { x: 110, y: 220 }, 100, 200);
-  assert.equal(zoomed.scale, 2);
-  assert.equal((110 - zoomed.x) / zoomed.scale, 100);
-  assert.equal((220 - zoomed.y) / zoomed.scale, 200);
-  assert.deepEqual(pinchTo(start, { x: 0, y: 0 }, { x: 30, y: -5 }, 0, 0), { x: 40, y: 15, scale: 1 });
-  assert.equal(pinchTo(start, { x: 0, y: 0 }, { x: 0, y: 0 }, 10, 1000).scale, 3);
-  assert.equal(pinchTo(start, { x: 0, y: 0 }, { x: 0, y: 0 }, 1000, 1).scale, 0.3);
-  const fit = fitBounds({ minX: -400, minY: -100, maxX: 400, maxY: 300 }, { width: 400, top: 100, bottom: 700 });
-  assert.equal(fit.scale, 0.5);
-  assert.deepEqual(toWorld(fit, { x: 200, y: 400 }), { x: 0, y: 100 }, "the middle of the bounds lands in the middle of the view");
-  assert.deepEqual(tween(start, fit, 1), fit);
-  assert.deepEqual(tween(start, fit, 0), start);
-});
-
-test("labels fade in with zoom, arrows show only up close, and arrows stop at the node's edge", () => {
-  assert.equal(labelOpacity(0.4), 0);
-  assert.equal(labelOpacity(1), 1);
-  assert.ok(labelOpacity(0.7) > 0 && labelOpacity(0.7) < 1);
-  assert.equal(arrowsShown(0.8), false);
-  assert.equal(arrowsShown(1.5), true);
-  assert.deepEqual(edgeEnd({ x: 0, y: 0 }, { x: 100, y: 0 }, 10), { x: 90, y: 0 });
-  assert.deepEqual(edgeEnd({ x: 0, y: 0 }, { x: 5, y: 0 }, 10), { x: 5, y: 0 });
 });
 
 test("the dock rises just above the keyboard and only when covered", () => {

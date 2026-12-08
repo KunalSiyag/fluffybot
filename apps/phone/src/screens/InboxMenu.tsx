@@ -23,7 +23,7 @@ interface Tile {
 const TILES: Tile[] = [
   { label: "New bot", icon: "add", to: "NewBot", tint: colors.accent },
   { label: "Group chat", icon: "people", to: "NewGroup", tint: "#A07BEA" },
-  { label: "Bot map", icon: "git-network", to: "BotMap", tint: "#3CC7B4" },
+  { label: "Team map", icon: "git-network", to: "BotMap", tint: "#3CC7B4" },
   { label: "Apps", icon: "apps", to: "Apps", tint: "#3CC4E0", adminOnly: true },
   { label: "Computers", icon: "desktop", to: "Computers", tint: "#44C98A", adminOnly: true },
   { label: "AI models", icon: "sparkles", to: "Providers", tint: "#F47FB1", adminOnly: true },

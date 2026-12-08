@@ -356,7 +356,7 @@ export function InboxScreen({ navigation }: ScreenProps<"Inbox">) {
         accessibilityElementsHidden
         {...map.swipeFromEdge}
       />
-      <LeftDrawer drawer={map} label="bot map">
+      <LeftDrawer drawer={map} label="team map">
         <BotMap session={session} active={map.open && focused} onClose={map.hide} />
       </LeftDrawer>
     </View>

@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import { setLocale } from "./i18n";
-import { buildTeamMapEdges, buildTeamMapSections, teamMapBotCount, teamMapStatus, type TeamMapSnapshot } from "./team-map";
+import { buildTeamMapEdges, buildTeamMapSections, orderedTeamMapSections, teamMapBotCount, teamMapRooms, teamMapStatus, type TeamMapSnapshot } from "./team-map";
 
 const bots = [
   { id: "chief", name: "Atlas", section: "Work", chiefOfStaff: true, busy: true },
@@ -67,6 +67,23 @@ describe("team map projection", () => {
       label: "Waiting for you",
       tone: "warning",
     });
+  });
+});
+
+describe("team map departments and group chats", () => {
+  it("puts General first, then the saved order, then departments only a bot or a group chat names", () => {
+    const sections = orderedTeamMapSections([...bots, { id: "ops", name: "Ops", section: "Ops" }], ["Work"], [{ section: "Design" }, {}]);
+    expect(sections.map(({ key }) => key)).toEqual(["", "Work", "Design", "Ops"]);
+  });
+
+  it("files each group chat under its department and leaves out direct chats and rooms nobody visible is in", () => {
+    const rooms = [
+      { id: "launch", memberIds: ["chief", "maker"], section: " Work " },
+      { id: "lounge", memberIds: ["home"] },
+      { id: "pair", memberIds: ["chief", "home"], dm: true },
+      { id: "attic", memberIds: ["archived"], section: "Work" },
+    ];
+    expect([...teamMapRooms(rooms, bots)].map(([key, list]) => [key, list.map(({ id }) => id)])).toEqual([["Work", ["launch"]], ["", ["lounge"]]]);
   });
 });
 

@@ -6,7 +6,7 @@ import { api, formatTime, openBot, openThread, useStore, type Bot } from "@/stat
 import {
   EMPTY_TEAM_MAP_SNAPSHOT,
   buildTeamMapEdges,
-  buildTeamMapSections,
+  orderedTeamMapSections,
   teamMapBotCount,
   type TeamMapEdge,
   type TeamMapSnapshot,
@@ -290,11 +290,7 @@ export function TeamMapPage() {
   pendingMoveRef.current = pendingMove;
   useEffect(() => () => pendingMoveRef.current?.resolve(false), []);
   const bots = useMemo(() => state.bots.filter((bot) => !bot.hidden), [state.bots]);
-  const sections = useMemo(() => {
-    const names = [...new Set([...(state.sections ?? []), ...state.groups.flatMap((group) => group.section ? [group.section] : [])])];
-    const order = (key: string) => key === "" ? -1 : names.includes(key) ? names.indexOf(key) : names.length;
-    return buildTeamMapSections(bots, names).sort((a, b) => order(a.key) - order(b.key));
-  }, [bots, state.sections, state.groups]);
+  const sections = useMemo(() => orderedTeamMapSections(bots, state.sections ?? [], state.groups), [bots, state.sections, state.groups]);
   const edges = useMemo(() => buildTeamMapEdges(bots, snapshot), [bots, snapshot]);
   const anyComputer = bots.some((bot) => bot.computer === "cloud" && bot.cloudBackend !== "vps") || computers.some((computer) => computer.section !== null);
   const { show: showComputers, loaded: computersChoiceLoaded, choose: setShowComputers } = useShowComputers(anyComputer);

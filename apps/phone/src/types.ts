@@ -279,6 +279,7 @@ export interface Group {
   unread: boolean;
   createdAt: number;
   dm?: boolean;
+  section?: string;
   busyBotId?: string | null;
   turnStartedAt?: number;
   working: boolean;

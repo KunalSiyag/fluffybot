@@ -11,7 +11,8 @@ import ts from "typescript";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 const readWithLf = (path) => readFileSync(path, "utf8").replaceAll("\r\n", "\n");
-const SOURCES = ["gmi-fluffybot", "brand", "legacy-names", "product-headers", "server-identity", "credentials"];
+const SOURCES = ["gmi-fluffybot", "brand", "legacy-names", "product-headers", "server-identity", "credentials", "team-map"];
+const PHONE_ONLY_SOURCES = new Set(["team-map"]);
 const NODE_PACKAGE_SOURCES = new Set(["brand", "legacy-names", "product-headers", "server-identity"]);
 const IMPORT = /from "\.\/([\w-]+)\.ts"/g;
 
@@ -23,7 +24,7 @@ const copies = SOURCES.flatMap((name) => {
   }).outputText;
   return [
     [`apps/phone/src/${name}.generated.ts`, header + source.replace(IMPORT, 'from "./$1.generated"')],
-    [`electron/${name}.generated.mjs`, header + javascript.replace(IMPORT, 'from "./$1.generated.mjs"')],
+    ...(PHONE_ONLY_SOURCES.has(name) ? [] : [[`electron/${name}.generated.mjs`, header + javascript.replace(IMPORT, 'from "./$1.generated.mjs"')]]),
     ...(NODE_PACKAGE_SOURCES.has(name)
       ? ["companion", "connector"].map((pkg) => [`${pkg}/src/${name}.generated.ts`, header + source.replace(IMPORT, 'from "./$1.generated.ts"')])
       : []),
